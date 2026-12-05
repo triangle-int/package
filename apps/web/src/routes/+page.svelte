@@ -138,6 +138,25 @@
 		if (error) authError = error.message ?? 'Wrong code';
 	}
 
+	// iOS doesn't shrink the layout viewport for the keyboard, so a fixed bottom
+	// sheet ends up behind it. Lift the sheet by the part the keyboard covers.
+	let keyboard = $state(0);
+	$effect(() => {
+		const vv = window.visualViewport;
+		if (!vv) return;
+		const update = () => {
+			keyboard = Math.max(0, Math.round(window.innerHeight - vv.height - vv.offsetTop));
+			if (keyboard > 0) window.scrollTo(0, 0);
+		};
+		vv.addEventListener('resize', update);
+		vv.addEventListener('scroll', update);
+		update();
+		return () => {
+			vv.removeEventListener('resize', update);
+			vv.removeEventListener('scroll', update);
+		};
+	});
+
 	async function signInApple() {
 		await supabase.auth.signInWithOAuth({ provider: 'apple', options: { redirectTo: location.origin } });
 	}
@@ -179,7 +198,7 @@
 	<button class="round" onclick={recenter} aria-label="Center on me">◎</button>
 </div>
 
-<div class="sheet">
+<div class="sheet" class:kb={keyboard > 0} style:bottom="{keyboard}px">
 	{#if $session === undefined}
 		<p>Loading…</p>
 	{:else if !$session}
@@ -286,6 +305,12 @@
 		flex-direction: column;
 		gap: 10px;
 		box-shadow: 0 -4px 24px rgba(0, 0, 0, 0.4);
+		transition: bottom 0.15s ease-out;
+	}
+	/* Keyboard open: the home indicator is hidden behind it, no inset needed. */
+	.sheet.kb {
+		padding-bottom: 12px;
+		border-radius: 18px;
 	}
 	h2 {
 		margin: 0;
