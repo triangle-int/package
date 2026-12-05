@@ -1,6 +1,6 @@
 import { defineConfig } from "drizzle-kit";
 
-// Migrations are plain SQL in rewrite/supabase/migrations. Supabase applies them
+// Migrations are plain SQL in supabase/migrations. Supabase applies them
 // (GitHub integration + Branching); the server never migrates on start.
 export default defineConfig({
   dialect: "postgresql",

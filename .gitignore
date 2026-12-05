@@ -1,0 +1,12 @@
+node_modules/
+build/
+.svelte-kit/
+dist/
+.env
+.env.*
+!.env.example
+*.db
+*.log
+.DS_Store
+.vercel
+.fly
