@@ -64,5 +64,5 @@ Gate for Phase 1: all four work on both phones.
 ## Deployed setup
 
 - `apps/web` → Vercel (`vercel.json`): static build, `/api/*` rewritten to the Fly app. Env vars: `VITE_SUPABASE_URL`, `VITE_SUPABASE_PUBLISHABLE_KEY`.
-- `apps/server` → Fly.io (`fly.toml`, `Dockerfile`), region `fra`. `SUPABASE_URL` in `fly.toml`; secrets go in `fly secrets set`, never in the repo (it's public): `DATABASE_URL`, `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`.
-- Database and auth → Supabase (`eu-central-1`), session pooler for the server.
+- `apps/server` → Fly.io (`fly.toml`, `Dockerfile`), region `arn` (Stockholm). `SUPABASE_URL` in `fly.toml`; secrets go in `fly secrets set`, never in the repo (it's public): `DATABASE_URL`, `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`.
+- Database and auth → Supabase (`eu-north-1`), session pooler for the server.

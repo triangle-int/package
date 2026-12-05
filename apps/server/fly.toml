@@ -1,13 +1,13 @@
 # Bun API server for the Package spike. Secrets (DATABASE_URL, VAPID_PRIVATE_KEY,
 # VAPID_PUBLIC_KEY) are set with `fly secrets set`, never committed: the repo is public.
 app = "packagegame-api"
-primary_region = "fra"
+primary_region = "arn"  # Stockholm, next to Supabase eu-north-1
 
 [build]
   dockerfile = "Dockerfile"
 
 [env]
-  # SUPABASE_URL = "https://<project-ref>.supabase.co"  (public; fill in once the project exists)
+  SUPABASE_URL = "https://jbiabquvfwqekweqjdkr.supabase.co"
   VAPID_SUBJECT = "mailto:admin@packagegame.com"
 
 [http_service]
