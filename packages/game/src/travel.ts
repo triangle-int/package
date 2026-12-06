@@ -114,11 +114,65 @@ export function planeQuote(from: Coords, to: Coords): Quote {
 	};
 }
 
-/** Where a trip is now, from its start, end and times. */
+const rad = Math.PI / 180;
+
+/**
+ * The point a fraction `k` of the way along the great circle from `a` to `b`:
+ * the shortest path over the globe, which is what a plane flies. On the flat
+ * map it shows as an arc.
+ */
+export function greatCirclePoint(a: Coords, b: Coords, k: number): Coords {
+	const φ1 = a.lat * rad, λ1 = a.lng * rad, φ2 = b.lat * rad, λ2 = b.lng * rad;
+	const d = 2 * Math.asin(Math.sqrt(Math.sin((φ2 - φ1) / 2) ** 2 + Math.cos(φ1) * Math.cos(φ2) * Math.sin((λ2 - λ1) / 2) ** 2));
+	if (d < 1e-9) return { lat: a.lat, lng: a.lng };
+	const A = Math.sin((1 - k) * d) / Math.sin(d);
+	const B = Math.sin(k * d) / Math.sin(d);
+	const x = A * Math.cos(φ1) * Math.cos(λ1) + B * Math.cos(φ2) * Math.cos(λ2);
+	const y = A * Math.cos(φ1) * Math.sin(λ1) + B * Math.cos(φ2) * Math.sin(λ2);
+	const z = A * Math.sin(φ1) + B * Math.sin(φ2);
+	return { lat: Math.atan2(z, Math.hypot(x, y)) / rad, lng: Math.atan2(y, x) / rad };
+}
+
+/**
+ * The great circle as a line for the map, `n` segments. Longitudes are kept
+ * continuous (they may pass ±180) so a route over the date line doesn't wrap.
+ */
+export function greatCircleLine(a: Coords, b: Coords, n = 64): [number, number][] {
+	const out: [number, number][] = [];
+	for (let i = 0; i <= n; i++) {
+		const p = greatCirclePoint(a, b, i / n);
+		let lng = p.lng;
+		if (out.length) {
+			const prev = out[out.length - 1][0];
+			while (lng - prev > 180) lng -= 360;
+			while (lng - prev < -180) lng += 360;
+		}
+		out.push([lng, p.lat]);
+	}
+	return out;
+}
+
+/** Compass heading from `a` towards `b`, degrees clockwise from north. */
+export function bearing(a: Coords, b: Coords) {
+	const φ1 = a.lat * rad, φ2 = b.lat * rad, Δλ = (b.lng - a.lng) * rad;
+	const y = Math.sin(Δλ) * Math.cos(φ2);
+	const x = Math.cos(φ1) * Math.sin(φ2) - Math.sin(φ1) * Math.cos(φ2) * Math.cos(Δλ);
+	return (Math.atan2(y, x) / rad + 360) % 360;
+}
+
+const progress = (t: { departsAt: number; arrivesAt: number }, now: number) =>
+	Math.min(1, Math.max(0, (now - t.departsAt) / (t.arrivesAt - t.departsAt || 1)));
+
+/** Where a trip is now, along the great circle from its start to its end. */
 export function travelPosition(
 	t: { from: Coords; to: Coords; departsAt: number; arrivesAt: number },
 	now = Date.now()
 ): Coords {
-	const k = Math.min(1, Math.max(0, (now - t.departsAt) / (t.arrivesAt - t.departsAt || 1)));
-	return { lat: t.from.lat + (t.to.lat - t.from.lat) * k, lng: t.from.lng + (t.to.lng - t.from.lng) * k };
+	return greatCirclePoint(t.from, t.to, progress(t, now));
+}
+
+/** Which way a trip is heading now (it turns along a great circle). */
+export function travelHeading(t: { from: Coords; to: Coords; departsAt: number; arrivesAt: number }, now = Date.now()) {
+	const k = progress(t, now);
+	return bearing(greatCirclePoint(t.from, t.to, Math.min(k, 0.999)), t.to);
 }
