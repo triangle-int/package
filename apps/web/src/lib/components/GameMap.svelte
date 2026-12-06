@@ -1,10 +1,11 @@
 <script lang="ts">
 	import { onMount, untrack } from 'svelte';
 	import * as maplibregl from 'maplibre-gl';
+	import { cellToBoundary } from 'h3-js';
 	import 'maplibre-gl/dist/maplibre-gl.css';
 	// Bundle MapLibre's worker so it loads from our own origin.
 	import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url';
-	import { airportAt, BUILD_RADIUS_M, TAXI_CLASSES, decodePath, distance, greatCircleLine, pathStops, pointAlong, travelHeading, travelPosition, type AirportRow, type Path } from '@package/game';
+	import { airportAt, BUILD_RADIUS_M, cellCenter, cellOf, TAXI_CLASSES, decodePath, distance, greatCircleLine, pathStops, pointAlong, travelHeading, travelPosition, type AirportRow, type Path } from '@package/game';
 	import { game } from '#lib/game.svelte.ts';
 	import { midnightStyle } from '#lib/map/midnight.ts';
 	import { setPlacesMap } from '#lib/map/places.ts';
@@ -91,6 +92,11 @@
 		);
 	}
 
+	function hexagon(cell: string): Feature {
+		const ring = cellToBoundary(cell, true);
+		return { type: 'Feature', properties: {}, geometry: { type: 'Polygon', coordinates: [[...ring, ring[0]]] } };
+	}
+
 	const source = (id: string) => map?.getSource(id) as maplibregl.GeoJSONSource | undefined;
 
 	function bounds() {
@@ -140,6 +146,20 @@
 				type: 'line',
 				source: 'radius',
 				paint: { 'line-color': '#ffc46b', 'line-width': 1.2, 'line-opacity': 0.5 }
+			});
+			// The grid cell under the last tap: where a building would go, or where the taxi stops.
+			map.addSource('cell', { type: 'geojson', data: empty });
+			map.addLayer({
+				id: 'cell',
+				type: 'fill',
+				source: 'cell',
+				paint: { 'fill-color': '#ffc46b', 'fill-opacity': 0.22 }
+			});
+			map.addLayer({
+				id: 'cell-edge',
+				type: 'line',
+				source: 'cell',
+				paint: { 'line-color': '#ffd9a0', 'line-width': 2, 'line-opacity': 0.95 }
 			});
 			map.addLayer({
 				id: 'routes',
@@ -656,7 +676,11 @@
 		if (!ready) return;
 		// A pin where you'll build, where a taxi would take you, or where you're headed.
 		const p = game.panel;
-		const at = p?.kind === 'build' ? p.at : p?.kind === 'travel' && p.to && !game.travel ? p.to : (game.travel?.to ?? null);
+		const tapped = p?.kind === 'build' ? p.at : p?.kind === 'travel' && p.to && !game.travel ? p.to : null;
+		// Outline the cell that was tapped. Buildings sit in the middle of their cell, so the build pin goes there.
+		const cell = tapped ? cellOf(tapped) : null;
+		source('cell')?.setData(cell ? fc([hexagon(cell)]) : empty);
+		const at = p?.kind === 'build' && cell ? cellCenter(cell) : (tapped ?? game.travel?.to ?? null);
 		if (!at) {
 			pinMarker?.remove();
 			pinMarker = null;
