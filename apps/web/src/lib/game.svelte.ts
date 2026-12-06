@@ -1,6 +1,6 @@
 import { areasForView, BOOSTER, decodePath, pathStops, travelPosition } from '@package/game';
 import { supabase } from './auth';
-import { ApiError, get } from './api';
+import { ApiError, get, post } from './api';
 import { errorText } from './errors';
 import type { Building, Kind, Me, OnlinePlayer, Truck } from './types';
 
@@ -18,6 +18,9 @@ export type Panel =
 	| { kind: 'boosters' }
 	| { kind: 'travel'; to?: { lat: number; lng: number }; airport?: string; tab?: 'go' | 'plane' }
 	| { kind: 'profile' };
+
+export type SendPoint = { id: number; lat: number; lng: number; name: string; role: 'from' | 'to' | 'option' };
+export type SendPick = { points: SendPoint[]; focus: { lat: number; lng: number }[]; pick: (id: number) => void };
 
 type Toast = { id: number; text: string; tone: 'info' | 'error' | 'good' };
 
@@ -67,6 +70,11 @@ class Game {
 	pinLabel = $state<string | null>(null);
 	/** The road of the taxi you're about to order (encoded, from its quote), drawn before you go. */
 	previewRoute = $state<string | null>(null);
+	/**
+	 * While the Send sheet is open: the buildings it can pick, drawn and tappable on the map,
+	 * and the spots the camera should keep in view.
+	 */
+	sendPick = $state<SendPick | null>(null);
 	panel = $state<Panel | null>(null);
 	history: Panel[] = [];
 	toasts = $state<Toast[]>([]);
@@ -130,6 +138,11 @@ class Game {
 			this.fail(e);
 			return null;
 		}
+	}
+
+	/** Stop walking where you are now. */
+	stopWalk() {
+		return this.act(post('/api/travel/stop', {}), 'Stopped');
 	}
 
 	async loadMe() {

@@ -9,8 +9,9 @@
 		title,
 		children,
 		closable = true,
-		bare = false
-	}: { title: string; children: Snippet; closable?: boolean; bare?: boolean } = $props();
+		bare = false,
+		height = $bindable(0)
+	}: { title: string; children: Snippet; closable?: boolean; bare?: boolean; height?: number } = $props();
 
 	// With the keyboard open, sit on top of it: anchor to the visible area, not the layout viewport.
 	viewport.start();
@@ -21,6 +22,7 @@
 
 <section
 	class="sheet glass"
+	bind:offsetHeight={height}
 	class:kb
 	style:top={kb ? `${viewport.top + viewport.height - 6}px` : null}
 	style:max-height={kb ? `${viewport.height - 12}px` : null}

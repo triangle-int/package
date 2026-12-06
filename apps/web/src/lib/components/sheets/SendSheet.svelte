@@ -1,47 +1,111 @@
 <script lang="ts">
 	import { untrack } from 'svelte';
-	import { config, distance, itemByName, truckRoute, validRoute, type Discriminator } from '@package/game';
+	import { cityAt, config, distance, itemByName, truckRoute, validRoute, type CityRow, type Discriminator } from '@package/game';
 	import { get, post } from '#lib/api.ts';
 	import { game } from '#lib/game.svelte.ts';
 	import { buildingIcon, buildingImage } from '#lib/images.ts';
 	import { duration, emoji, itemLabel, metres, num, truckEmoji, truckName } from '#lib/format.ts';
 	import type { Building, Stack } from '#lib/types.ts';
 	import Sheet from '../Sheet.svelte';
-	import Select from '../Select.svelte';
 
 	// One screen for a delivery: from, to, what, how many, which vehicle, how often.
+	// Start and end are picked on the map (every option is marked there) or from a strip of
+	// cards that say which city each building is in and how far away it is.
 	// Cost and time are previewed with the same rules the server charges.
 	let { fromId: initialFrom, toId: initialTo }: { fromId?: number; toId?: number } = $props();
 
 	let targets = $state<{ starts: Building[]; destinations: Building[] } | null>(null);
 	let fromId = $state(untrack(() => initialFrom));
 	let toId = $state(untrack(() => initialTo));
+	/** Which end the strip and the map are picking right now; null once both are set. */
+	let slot = $state<'from' | 'to' | null>(untrack(() => (!initialFrom ? 'from' : !initialTo ? 'to' : null)));
 	let stock = $state<Stack[]>([]);
 	let resource = $state<string | null>(null);
 	let count = $state(1);
 	let type = $state(1);
 	let repeat = $state(-1);
 	let busy = $state(false);
+	let height = $state(0);
+	let cities = $state<CityRow[] | null>(null);
 
 	$effect(() => {
 		get<typeof targets>('/api/trucks/targets').then((t) => (targets = t), (e) => game.fail(e));
+		import('@package/game/cities.json').then((m) => (cities = m.default as unknown as CityRow[]));
 	});
 
 	const byId = $derived(new Map([...(targets?.starts ?? []), ...(targets?.destinations ?? [])].map((b) => [b.id, b])));
 	const from = $derived(fromId ? byId.get(fromId) : undefined);
 	const to = $derived(toId ? byId.get(toId) : undefined);
 
-	const label = (b: Building) =>
+	const name = (b: Building) =>
 		b.kind === 'market'
 			? `Market ${b.level}`
 			: b.kind === 'storage'
 				? `Storage ${b.level + 1}`
-				: `Factory ${emoji(b.resource)}`;
+				: b.resource
+					? `${itemLabel(b.resource).replace(/^./, (c) => c.toUpperCase())} factory`
+					: 'Idle factory';
+	const icon = (b: Building) => (b.kind === 'factory' && b.resource ? emoji(b.resource) : '');
 
-	const near = (list: Building[], ref?: Building) =>
+	// Where each building is: its city, worked out once the city list has loaded.
+	const cityOf = $derived.by(() => {
+		const rows = cities;
+		const out = new Map<number, string>();
+		if (rows) for (const b of byId.values()) out.set(b.id, cityAt(rows, b)?.name ?? '');
+		return out;
+	});
+	/** Distance shown on a card: from the other end of the route if it's set, else from you. */
+	const away = (b: Building, other?: Building) => {
+		const ref = other ?? game.position;
+		if (!ref) return '';
+		const m = distance(b, ref);
+		return other ? `${metres(m)} apart` : m < 300 ? 'near you' : `${metres(m)} from you`;
+	};
+	const where = (b: Building, other?: Building) => [cityOf.get(b.id), away(b, other)].filter(Boolean).join(', ');
+
+	const near = (list: Building[], ref?: { lat: number; lng: number } | null) =>
 		ref ? [...list].sort((a, b) => distance(a, ref) - distance(b, ref)) : list;
-	const startList = $derived(near(targets?.starts ?? [], to).filter((b) => !to || (b.id !== to.id && !validRoute(b.kind as Discriminator, to.kind as Discriminator))));
-	const destList = $derived(near(targets?.destinations ?? [], from).filter((b) => !from || (b.id !== from.id && !validRoute(from.kind as Discriminator, b.kind as Discriminator))));
+	const startList = $derived(near(targets?.starts ?? [], to ?? game.position).filter((b) => !to || (b.id !== to.id && !validRoute(b.kind as Discriminator, to.kind as Discriminator))));
+	const destList = $derived(near(targets?.destinations ?? [], from ?? game.position).filter((b) => !from || (b.id !== from.id && !validRoute(from.kind as Discriminator, b.kind as Discriminator))));
+	const options = $derived(slot === 'from' ? startList : slot === 'to' ? destList : []);
+
+	function pick(id: number) {
+		if (slot === 'from') {
+			fromId = id;
+			const f = byId.get(id)!;
+			// A new start can make the chosen end impossible; then pick the end again.
+			if (to && (to.id === id || validRoute(f.kind as Discriminator, to.kind as Discriminator))) toId = undefined;
+			slot = toId ? null : 'to';
+		} else if (slot === 'to') {
+			toId = id;
+			slot = fromId ? null : 'from';
+		}
+	}
+
+	// Mark every option on the map and keep the useful part in view above the sheet.
+	$effect(() => {
+		const opts = options;
+		const f = from;
+		const t = to;
+		const points = [
+			...opts.filter((b) => b.id !== f?.id && b.id !== t?.id).map((b) => ({ id: b.id, lat: b.lat, lng: b.lng, name: name(b), role: 'option' as const })),
+			...(f ? [{ id: f.id, lat: f.lat, lng: f.lng, name: name(f), role: 'from' as const }] : []),
+			...(t ? [{ id: t.id, lat: t.lat, lng: t.lng, name: name(t), role: 'to' as const }] : [])
+		];
+		const chosen = [f, t].filter((b) => b) as Building[];
+		// Picking: the nearest few options and the end already chosen. Done: just the route.
+		// Options far from the nearest one (another city) stay off screen until picked.
+		const close = opts.slice(0, 5).filter((b) => distance(b, opts[0]) < 60_000);
+		const focus = (opts.length ? [...close, ...chosen] : chosen).map((b) => ({ lat: b.lat, lng: b.lng }));
+		game.sendPick = { points, focus, pick: (id) => (slot ? pick(id) : undefined) };
+	});
+	$effect(() => {
+		game.mapInset = height;
+	});
+	$effect(() => () => {
+		game.sendPick = null;
+		game.mapInset = 0;
+	});
 
 	// What's available at the start.
 	$effect(() => {
@@ -100,34 +164,58 @@
 	}
 </script>
 
-<Sheet title="Send a delivery">
+{#snippet end(role: 'from' | 'to', b: Building | undefined, other: Building | undefined)}
+	<button class="end" class:on={slot === role} onclick={() => (slot = slot === role && fromId && toId ? null : role)} aria-pressed={slot === role}>
+		{#if b}
+			<img src={buildingImage(buildingIcon({ ...b, mine: true }))} alt="" />
+		{:else}
+			<span class="empty"></span>
+		{/if}
+		<span class="txt">
+			<small>{role === 'from' ? 'From' : 'To'}</small>
+			{#if b}
+				<b>{name(b)} {icon(b)}</b>
+				<small class="where">{slot ? where(b, other) : where(b)}</small>
+			{:else}
+				<b class="muted">{slot === role ? 'Pick one' : 'Choose'}</b>
+			{/if}
+		</span>
+	</button>
+{/snippet}
+
+<Sheet title="Send a delivery" bind:height>
 	{#if !targets}
 		<p class="muted">Loading...</p>
 	{:else}
-		<label>
-			<span>From</span>
-			<Select
-				bind:value={fromId}
-				label="From"
-				options={startList.map((b) => ({ value: b.id as number | undefined, label: label(b), hint: to ? metres(distance(b, to)) : undefined }))}
-			/>
-		</label>
-		<label>
-			<span>To</span>
-			<Select
-				bind:value={toId}
-				label="To"
-				options={destList.map((b) => ({ value: b.id as number | undefined, label: label(b), hint: from ? metres(distance(from, b)) : undefined }))}
-			/>
-		</label>
+		<div class="ends">
+			{@render end('from', from, to)}
+			<span class="link" class:on={from && to}></span>
+			{@render end('to', to, from)}
+		</div>
 
-		{#if from && to}
-			<div class="route">
-				<img src={buildingImage(buildingIcon({ ...from, mine: true }))} alt="" />
-				<span class="dots">{metres(metresApart)}</span>
-				<img src={buildingImage(buildingIcon({ ...to, mine: true }))} alt="" />
-			</div>
-
+		{#if slot}
+			{#if options.length === 0}
+				<p class="muted">
+					{slot === 'from'
+						? 'Nothing can be sent from here yet. Build a factory or a storage first.'
+						: 'Nowhere to send this. Build a storage, or a market will appear near your factory.'}
+				</p>
+			{:else}
+				<div class="strip">
+					{#each options as b (b.id)}
+						{@const other = slot === 'from' ? to : from}
+						<button class="card" class:on={b.id === (slot === 'from' ? fromId : toId)} onclick={() => pick(b.id)}>
+							<img src={buildingImage(buildingIcon({ ...b, mine: true }))} alt="" />
+							<b>{name(b)} {icon(b)}</b>
+							<small>{cityOf.get(b.id) || ' '}</small>
+							<small class="dist">{away(b, other)}</small>
+						</button>
+					{/each}
+				</div>
+				<small class="muted hint">Or tap a ringed building on the map.</small>
+			{/if}
+		{:else if from && to}
+			<small class="muted hint">Route {metres(metresApart)}. Tap either end to change it.</small>
 			{#if sendable.length === 0}
 				<p class="muted">Nothing here that this destination takes.</p>
 			{:else}
@@ -167,8 +255,6 @@
 					Send for ${num(quote.cost)}
 				</button>
 			{/if}
-		{:else}
-			<p class="muted">Pick where the goods start and where they go.</p>
 		{/if}
 	{/if}
 </Sheet>
@@ -184,21 +270,128 @@
 		opacity: 0.8;
 		text-transform: capitalize;
 	}
-	.route {
+	.ends {
+		display: grid;
+		grid-template-columns: 1fr auto 1fr;
+		align-items: center;
+		gap: 4px;
+	}
+	.end {
+		min-width: 0;
+		min-height: 0;
 		display: flex;
 		align-items: center;
 		gap: 8px;
+		padding: 8px;
+		border-radius: var(--r-md);
+		background: var(--tile);
+		box-shadow: var(--tile-shadow);
+		color: var(--c-text);
+		font-weight: 400;
+		text-align: left;
 	}
-	.route img {
-		width: 44px;
-		height: 44px;
+	.end.on {
+		box-shadow:
+			inset 0 0 0 1.5px var(--c-amber),
+			var(--tile-shadow);
 	}
-	.dots {
-		flex: 1;
-		text-align: center;
-		border-bottom: 1px dashed var(--c-amber);
+	.end img,
+	.empty {
+		flex: none;
+		width: 36px;
+		height: 36px;
+	}
+	.empty {
+		border-radius: 50%;
+		border: 1.5px dashed rgba(255, 255, 255, 0.25);
+	}
+	.txt {
+		min-width: 0;
+		display: flex;
+		flex-direction: column;
+		line-height: 1.25;
+	}
+	.txt b {
+		font-size: 13px;
+		white-space: nowrap;
+		overflow: hidden;
+		text-overflow: ellipsis;
+	}
+	.txt small {
+		font-size: 11px;
+		color: var(--c-text-2);
+		opacity: 1;
+	}
+	.where {
+		white-space: nowrap;
+		overflow: hidden;
+		text-overflow: ellipsis;
+	}
+	.link {
+		width: 14px;
+		border-top: 1.5px dashed rgba(255, 255, 255, 0.2);
+	}
+	.link.on {
+		border-color: var(--c-amber);
+	}
+	.strip {
+		display: flex;
+		gap: 8px;
+		overflow-x: auto;
+		margin: 0 calc(-1 * var(--s-5));
+		padding: 2px var(--s-5) 4px;
+		scroll-snap-type: x proximity;
+		scrollbar-width: none;
+	}
+	.strip::-webkit-scrollbar {
+		display: none;
+	}
+	.card {
+		flex: none;
+		width: 112px;
+		min-height: 0;
+		padding: 8px 6px;
+		border-radius: var(--r-md);
+		display: flex;
+		flex-direction: column;
+		align-items: center;
+		gap: 1px;
+		background: var(--tile);
+		box-shadow: var(--tile-shadow);
+		color: var(--c-text);
+		font-weight: 400;
+		scroll-snap-align: start;
+	}
+	.card.on {
+		box-shadow:
+			inset 0 0 0 1.5px var(--c-amber),
+			var(--tile-shadow);
+	}
+	.card img {
+		width: 40px;
+		height: 40px;
+	}
+	.card b {
 		font-size: 12px;
-		padding-bottom: 2px;
+		max-width: 100%;
+		white-space: nowrap;
+		overflow: hidden;
+		text-overflow: ellipsis;
+	}
+	.card small {
+		max-width: 100%;
+		white-space: nowrap;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		color: var(--c-text-2);
+		opacity: 1;
+	}
+	.hint {
+		margin-top: -8px;
+		font-size: 11px;
+	}
+	.card .dist {
+		color: var(--c-amber);
 	}
 	.vehicles {
 		display: grid;

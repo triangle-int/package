@@ -156,7 +156,10 @@
 			<span class="eta">{minutes(((boarding ? game.travel.departsAt : game.travel.arrivesAt) - game.now) / 1000)}</span>
 		</div>
 		<div class="bar"><i style:width="{done * 100}%"></i></div>
-		<p class="muted small">You can build again once you're there.</p>
+		<p class="muted small">{game.travel.flight ? "You can build again once you've landed." : 'You can build around you on the way.'}</p>
+		{#if game.travel.mode === 'walk'}
+			<button class="secondary" disabled={busy} onclick={async () => { busy = true; await game.stopWalk(); busy = false; }}>Stop</button>
+		{/if}
 	{:else}
 		<div class="addr">
 			<div class="line">
