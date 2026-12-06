@@ -3,9 +3,8 @@ import { db } from "../db";
 import { body, errorResponse, json, str } from "../http";
 import { refresh } from "../game/sync";
 import { botToken, callBot, telegramEnabled, webAppUrl, webhookSecret } from "./bot";
-import { telegramAuthEnabled, telegramSignInToken } from "./auth";
+import { claimTelegramLogin, telegramAuthEnabled, telegramLoginEnabled, telegramSignInToken } from "./auth";
 import { verifyInitData } from "./initdata";
-import { clientId, exchangeLoginCode, loginRedirectUri, telegramLoginEnabled } from "./login";
 import { checkPreCheckout, completePayment, createInvoice, GEM_PACKS, type SuccessfulPayment } from "./stars";
 
 // Telegram requires a /paysupport answer for bots that sell with Stars.
@@ -42,23 +41,26 @@ async function handleUpdate(update: any) {
 
 export const telegramRoutes = {
   /** Which Telegram features this server has turned on, and the gem packs. */
-  "/api/telegram": () =>
+  "/api/telegram": async () =>
     json({
       auth: telegramAuthEnabled,
       payments: telegramEnabled,
       packs: GEM_PACKS,
-      login: telegramAuthEnabled && telegramLoginEnabled ? { clientId, redirectUri: loginRedirectUri } : null,
+      // Website "Log in with Telegram" (Supabase provider custom:telegram) is set up.
+      login: await telegramLoginEnabled(),
     }),
 
-  /** Website login: { code, codeVerifier } from Telegram's OIDC redirect -> one-time Supabase token. */
-  "/api/telegram/login": {
+  /**
+   * Website login, right after Supabase's Telegram login: ties it to the player's one
+   * Telegram account. { tokenHash, type } means "switch to this account"; {} means stay.
+   */
+  "/api/telegram/claim": {
     POST: async (req: Request) => {
       try {
-        if (!telegramAuthEnabled || !telegramLoginEnabled) return json({ error: "telegramDisabled" }, 503);
-        const b = await body(req);
-        const user = await exchangeLoginCode(str(b.code, "code", 2048), str(b.codeVerifier, "codeVerifier", 256));
-        if (!user) return json({ error: "telegramLoginFailed" }, 401);
-        return json(await telegramSignInToken(user));
+        if (!telegramAuthEnabled) return json({ error: "telegramDisabled" }, 503);
+        const user = await requireUser(req);
+        if (!user) return json({ error: "unauthorized" }, 401);
+        return json((await claimTelegramLogin(user.id)) ?? {});
       } catch (e) {
         return errorResponse(e);
       }
