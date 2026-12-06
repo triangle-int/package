@@ -1,4 +1,4 @@
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import {
   airport,
   airportAt,
@@ -8,7 +8,11 @@ import {
   taxiQuote,
   TAXI,
   TAXI_CLASSES,
+  pickupSeconds,
+  taxiClass,
+  taxiSpawn,
   decodePath,
+  distance,
   travelPosition,
   WALK,
   walkQuote,
@@ -25,7 +29,7 @@ import { noRoute, playerPosition, pointAt, routeTo } from "./entities";
 import { roadRoute } from "./router";
 import { notify } from "./events";
 import { cancel, schedule, onJob } from "./jobs";
-import { activeBoosters, charge, getPlayer, lockPlayer } from "./player";
+import { activeBoosters, charge, credit, getPlayer, lockPlayer } from "./player";
 import { refresh } from "./sync";
 import type { Effects } from "./tx";
 
@@ -33,6 +37,11 @@ import type { Effects } from "./tx";
  * Walking, taxis and planes. The player's entity keeps its start point and
  * gets a destination and times, like a truck; a job puts it at the destination
  * on arrival. While travelling you can't build or walk with GPS.
+ *
+ * A taxi doesn't leave at once, like a real one: it appears a few hundred
+ * metres away and drives to you (its own `taxi` entity), waits there, and the
+ * ride starts when you get in (`boardTaxi`). You pay when you order and get it
+ * back if you cancel before getting in or let it wait too long.
  *
  * Planes unlock at `PLANE.minLevel` and only fly between airports: get to one on foot or by taxi, call a
  * plane, and it lands at the airport you picked. It waits at the gate for
@@ -43,11 +52,20 @@ const rows = airportRows as AirportRow[];
 export type Trip = { mode: "walk" | "taxi"; to: Coords; class?: string } | { mode: "plane"; airport: string };
 
 const arriveKey = (entityId: number) => `travel:${entityId}`;
+/** The job that holds a taxi order and sends the taxi away if you don't get in. */
+const taxiKey = (playerId: string) => `taxi:${playerId}`;
+type TaxiOrder = { entityId: number; to: Coords; class: string; cost: number };
+
+async function taxiOrderJob(q: Q, playerId: string) {
+  const [j] = await q.select({ runAt: job.runAt, payload: job.payload }).from(job).where(eq(job.key, taxiKey(playerId)));
+  return j ? { waitUntil: j.runAt, order: j.payload as TaxiOrder } : null;
+}
 
 async function plan(tx: Tx, userId: string, trip: Trip) {
   const here = await playerPosition(tx, userId);
   if (!here) fail("noAccount", 404);
   if (here.arrivesAt) fail("travelling");
+  if (await taxiOrderJob(tx, userId)) fail("taxiOrdered");
   if (trip.mode !== "plane") {
     const walk = trip.mode === "walk";
     const q = walk ? walkQuote(here, trip.to) : taxiQuote(here, trip.to, undefined, trip.class);
@@ -91,6 +109,95 @@ export async function travel(tx: Tx, fx: Effects, userId: string, trip: Trip) {
   const { here, from, to, quote, place, road } = await plan(tx, p.id, trip);
   const cost = boostedCost(await activeBoosters(tx, p.id), quote.cost);
   if (cost > 0) await charge(tx, p, cost);
+  if (trip.mode === "taxi") return orderTaxi(tx, fx, p.id, here, { to, class: taxiClass(trip.class).id, cost });
+  return startTrip(tx, fx, p.id, here, from, to, quote, place, road, cost);
+}
+
+/** Pay, and a taxi starts driving to you along the roads. */
+async function orderTaxi(tx: Tx, fx: Effects, playerId: string, here: Coords, o: Omit<TaxiOrder, "entityId">) {
+  const spawn = taxiSpawn(here);
+  const road = await roadRoute(spawn, here);
+  const now = new Date();
+  const departsAt = now;
+  const arrivesAt = new Date(now.getTime() + pickupSeconds(road?.metres ?? distance(spawn, here), o.class) * 1000);
+  const [t] = await tx
+    .insert(entity)
+    .values({ kind: "taxi", ownerId: playerId, ...pointAt(spawn), ...routeTo(spawn, here, road), departsAt, arrivesAt })
+    .returning({ id: entity.id });
+  await schedule(tx, "taxiLeave", taxiKey(playerId), new Date(arrivesAt.getTime() + TAXI.waitS * 1000), { ...o, entityId: t.id });
+  fx.push(() => refresh(playerId));
+  return { mode: "taxi" as const, cost: o.cost, departsAt, arrivesAt, route: road?.route ?? null, pickup: true };
+}
+
+/** The taxi you ordered, while it drives to you or waits for you; null without one. */
+export async function taxiOrder(q: Q, playerId: string) {
+  const j = await taxiOrderJob(q, playerId);
+  if (!j) return null;
+  const [e] = await q.select().from(entity).where(eq(entity.id, j.order.entityId));
+  if (!e || e.toLat == null || e.toLng == null || !e.departsAt || !e.arrivesAt) return null;
+  return {
+    class: j.order.class,
+    cost: j.order.cost,
+    dest: j.order.to,
+    from: { lat: e.lat, lng: e.lng },
+    to: { lat: e.toLat, lng: e.toLng },
+    route: e.route,
+    departsAt: e.departsAt,
+    arrivesAt: e.arrivesAt,
+    waitUntil: j.waitUntil,
+  };
+}
+
+/** Get in the taxi that's waiting for you: the ride starts now. */
+export async function boardTaxi(tx: Tx, fx: Effects, userId: string) {
+  const p = await lockPlayer(tx, userId);
+  const j = (await taxiOrderJob(tx, p.id)) ?? fail("noTaxi", 404);
+  const [t] = await tx.select().from(entity).where(eq(entity.id, j.order.entityId));
+  if (t?.arrivesAt && t.arrivesAt.getTime() > Date.now()) fail("taxiNotHere");
+  const here = (await playerPosition(tx, p.id)) ?? fail("noAccount", 404);
+  if (here.arrivesAt) fail("travelling");
+  await endTaxi(tx, p.id, j.order.entityId);
+  const road = await roadRoute(here, j.order.to);
+  const quote = taxiQuote(here, j.order.to, road?.metres, j.order.class);
+  return startTrip(tx, fx, p.id, here, null, j.order.to, quote, null, road, j.order.cost);
+}
+
+/** Send the taxi away before getting in, and get your money back. */
+export async function cancelTaxi(tx: Tx, fx: Effects, userId: string) {
+  const p = await lockPlayer(tx, userId);
+  const j = (await taxiOrderJob(tx, p.id)) ?? fail("noTaxi", 404);
+  await endTaxi(tx, p.id, j.order.entityId);
+  if (j.order.cost > 0) await credit(tx, p.id, j.order.cost);
+  fx.push(() => refresh(p.id));
+  return { refunded: j.order.cost };
+}
+
+async function endTaxi(tx: Tx, playerId: string, entityId: number) {
+  await tx.delete(entity).where(and(eq(entity.id, entityId), eq(entity.kind, "taxi")));
+  await cancel(tx, taxiKey(playerId));
+}
+
+onJob("taxiLeave", async (tx, fx, o: TaxiOrder, row) => {
+  const playerId = row.key!.slice("taxi:".length);
+  await tx.delete(entity).where(and(eq(entity.id, o.entityId), eq(entity.kind, "taxi")));
+  if (o.cost > 0) await credit(tx, playerId, o.cost);
+  fx.push(() => refresh(playerId));
+  fx.push(() => notify(playerId, "🚕 Your taxi left", "It waited, but you didn't get in. Your money is back."));
+});
+
+async function startTrip(
+  tx: Tx,
+  fx: Effects,
+  playerId: string,
+  here: { id: number } & Coords,
+  from: Coords | null,
+  to: Coords,
+  quote: Quote,
+  place: string | null,
+  road: Awaited<ReturnType<typeof roadRoute>>,
+  cost: number,
+) {
+  const p = { id: playerId };
   const now = new Date();
   const departsAt = new Date(now.getTime() + quote.boardingSeconds * 1000);
   const arrivesAt = new Date(now.getTime() + quote.seconds * 1000);

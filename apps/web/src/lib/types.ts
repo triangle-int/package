@@ -27,6 +27,18 @@ export type Me = {
 		arrivesAt: string;
 		mode: 'walk' | 'taxi' | 'plane';
 	} | null;
+	/** A taxi you ordered: it drives from `from` to you (`to`), then waits until `waitUntil` for you to get in. */
+	taxi?: {
+		class: string;
+		cost: number;
+		dest: Coords;
+		from: Coords;
+		to: Coords;
+		route?: string | null;
+		departsAt: string;
+		arrivesAt: string;
+		waitUntil: string;
+	} | null;
 };
 
 export type Building = {

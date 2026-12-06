@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { and, eq, sql } from "drizzle-orm";
-import { cellCenter, cellOf, cellsInRadius, config, decodePath, encodePath, factoryUpgradeResources, pathLength, PLANE, resourcesOfLevel, type Path } from "@package/game";
+import { cellCenter, cellOf, cellsInRadius, config, decodePath, distance, encodePath, factoryUpgradeResources, pathLength, PLANE, resourcesOfLevel, type Path } from "@package/game";
 import { makeUser } from "./db";
 import { db } from "../src/db";
 import { building, entity, inventoryItem, job, player, trade, truck } from "../src/db/schema";
@@ -14,7 +14,7 @@ import { addToBuilding } from "../src/game/inventory";
 import { drain } from "../src/game/jobs";
 import { buyTrade, setTradePrice, soloBuy, soloSell } from "../src/game/markets";
 import { createSchedule, deliveryTargets, sendTruck, trucksInView } from "../src/game/trucks";
-import { stopWalk, travel, travelQuote } from "../src/game/travel";
+import { boardTaxi, cancelTaxi, stopWalk, travel, travelQuote, type Trip } from "../src/game/travel";
 import { inTx } from "../src/game/tx";
 
 const HOME = { lat: 42.8746, lng: 74.5698 }; // Bishkek
@@ -37,6 +37,19 @@ async function newPlayer() {
   await inTx((tx) => createAccount(tx, id, `player${++n}`, config.avatars[0], HOME));
   return id;
 }
+
+/** The ordered taxi has driven up to the player. */
+const taxiHere = (id: string) =>
+  db
+    .update(entity)
+    .set({ departsAt: new Date(Date.now() - 60_000), arrivesAt: new Date(Date.now() - 1000) })
+    .where(and(eq(entity.ownerId, id), eq(entity.kind, "taxi")));
+/** Order a taxi, let it arrive, get in. */
+const ride = async (id: string, trip: Omit<Extract<Trip, { mode: "walk" | "taxi" }>, "mode">) => {
+  const o = await inTx((tx, fx) => travel(tx, fx, id, { mode: "taxi", ...trip }));
+  await taxiHere(id);
+  return { ...(await inTx((tx, fx) => boardTaxi(tx, fx, id))), cost: o.cost };
+};
 
 describe("account", () => {
   test("starts with the original balance and rejects taken nicknames", async () => {
@@ -270,12 +283,54 @@ describe("travel", () => {
     await drain();
   };
 
+  test("a taxi drives to you first; get in to go, or cancel for your money back", async () => {
+    const id = await newPlayer();
+    const to = near(0.05, 0.31);
+    const before = await money(id);
+    const o = await inTx((tx, fx) => travel(tx, fx, id, { mode: "taxi", to, class: "comfort" }));
+    expect(await money(id)).toBe(before - BigInt(o.cost));
+    const m = (await me(db, id))!;
+    expect(m.travel).toBeNull();
+    expect(m.taxi!.class).toBe("comfort");
+    expect(m.taxi!.to.lat).toBeCloseTo(HOME.lat, 6);
+    expect(distance(m.taxi!.from, HOME)).toBeGreaterThan(150);
+    expect(distance(m.taxi!.from, HOME)).toBeLessThan(850);
+    // One taxi at a time, and you can't get in before it's there.
+    expect(await code(inTx((tx, fx) => travel(tx, fx, id, { mode: "taxi", to })))).toBe("taxiOrdered");
+    expect(await code(inTx((tx, fx) => boardTaxi(tx, fx, id)))).toBe("taxiNotHere");
+    // Cancel: money back, taxi gone.
+    expect((await inTx((tx, fx) => cancelTaxi(tx, fx, id))).refunded).toBe(o.cost);
+    expect(await money(id)).toBe(before);
+    expect((await me(db, id))!.taxi).toBeNull();
+    expect((await db.select().from(entity).where(and(eq(entity.ownerId, id), eq(entity.kind, "taxi")))).length).toBe(0);
+
+    // Order again, it arrives, get in: now you're riding.
+    await inTx((tx, fx) => travel(tx, fx, id, { mode: "taxi", to }));
+    await taxiHere(id);
+    const t = await inTx((tx, fx) => boardTaxi(tx, fx, id));
+    expect(t.mode).toBe("taxi");
+    const after = (await me(db, id))!;
+    expect(after.taxi).toBeNull();
+    expect(after.travel!.mode).toBe("taxi");
+    expect(await code(inTx((tx, fx) => boardTaxi(tx, fx, id)))).toBe("noTaxi");
+  });
+
+  test("a taxi that waits too long leaves and refunds you", async () => {
+    const id = await newPlayer();
+    const before = await money(id);
+    await inTx((tx, fx) => travel(tx, fx, id, { mode: "taxi", to: near(0.03) }));
+    await db.update(job).set({ runAt: new Date(0) }).where(eq(job.key, `taxi:${id}`));
+    await drain();
+    expect(await money(id)).toBe(before);
+    expect((await me(db, id))!.taxi).toBeNull();
+  });
+
   test("taxi: pays, builds around where you are on the way, can't walk with GPS, arrives", async () => {
     const id = await newPlayer();
     const to = near(0.05, 0.31);
     const before = await money(id);
     const q = await db.transaction((tx) => travelQuote(tx, id, { mode: "taxi", to }));
-    const t = await inTx((tx, fx) => travel(tx, fx, id, { mode: "taxi", to }));
+    const t = await ride(id, { to });
     expect(t.cost).toBe(q.cost);
     expect(await money(id)).toBe(before - BigInt(q.cost));
     // Just left: still at home, so home is in reach.
@@ -313,7 +368,7 @@ describe("travel", () => {
     expect(exp.cost).toBeGreaterThan(eco.cost);
     expect(exp.seconds).toBeLessThan(eco.seconds);
     const before = await money(id);
-    const t = await inTx((tx, fx) => travel(tx, fx, id, { mode: "taxi", to, class: "express" }));
+    const t = await ride(id, { to, class: "express" });
     expect(t.cost).toBe(exp.cost);
     expect(await money(id)).toBe(before - BigInt(exp.cost));
     expect(Math.round((t.arrivesAt.getTime() - t.departsAt.getTime()) / 1000)).toBe(exp.seconds);
@@ -353,7 +408,7 @@ describe("travel", () => {
     expect((await me(db, id))!.travel).toBeNull();
     expect((await db.select().from(job).where(eq(job.key, `travel:${e.id}`))).length).toBe(0);
 
-    await inTx((tx, fx) => travel(tx, fx, id, { mode: "taxi", to: near(0.05) }));
+    await ride(id, { to: near(0.05) });
     expect(await code(inTx((tx, fx) => stopWalk(tx, fx, id)))).toBe("notWalking");
   });
 
@@ -367,7 +422,7 @@ describe("travel", () => {
     // The city centre has no airport: get to Manas first.
     expect(await code(inTx((tx, fx) => travel(tx, fx, id, { mode: "plane", airport: "ALA" })))).toBe("notAtAirport");
     const manas = { lat: 43.0613, lng: 74.4776 };
-    await inTx((tx, fx) => travel(tx, fx, id, { mode: "taxi", to: { lat: manas.lat + 0.005, lng: manas.lng } }));
+    await ride(id, { to: { lat: manas.lat + 0.005, lng: manas.lng } });
     await arrive(id);
 
     expect(await code(inTx((tx, fx) => travel(tx, fx, id, { mode: "plane", airport: "FRU" })))).toBe("sameAirport");
@@ -416,7 +471,7 @@ describe("road routes", () => {
     const to = near(0.03, 0.04);
     const straight = await db.transaction((tx) => travelQuote(tx, id, { mode: "taxi", to }));
     expect(straight.route).toBeNull();
-    const t = await withRouter(() => inTx((tx, fx) => travel(tx, fx, id, { mode: "taxi", to })));
+    const t = await withRouter(() => ride(id, { to }));
     expect(t.cost).toBe(straight.cost);
     const path = decodePath(t.route!);
     expect(path.length).toBe(3);
@@ -433,7 +488,7 @@ describe("road routes", () => {
   test("no road (or no router) falls back to a straight line", async () => {
     const id = await newPlayer();
     await go(id, { lat: 0, lng: 10 });
-    const t = await withRouter(() => inTx((tx, fx) => travel(tx, fx, id, { mode: "taxi", to: { lat: 0.01, lng: 10 } })));
+    const t = await withRouter(() => ride(id, { to: { lat: 0.01, lng: 10 } }));
     expect(t.route).toBeNull();
     const [row] = await db.execute<{ n: number }>(
       sql`select extensions.st_npoints(path::extensions.geometry) as n from entity where owner_id = ${id} and kind = 'player'`,
