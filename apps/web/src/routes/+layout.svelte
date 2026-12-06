@@ -3,6 +3,7 @@
 	import '#lib/styles/theme.css';
 	import { onMount } from 'svelte';
 	import { initTelegram, telegram } from '#lib/telegram.ts';
+	import { initAnalytics } from '#lib/analytics.ts';
 	import type { LayoutProps } from './$types';
 	let { children }: LayoutProps = $props();
 
@@ -18,6 +19,7 @@
 		(window as unknown as { __booted?: boolean }).__booted = true;
 		document.getElementById('boot-error')?.remove();
 		if (!location.pathname.startsWith('/auth/telegram')) initTelegram();
+		initAnalytics().catch((e) => console.warn('[analytics]', e));
 	});
 </script>
 

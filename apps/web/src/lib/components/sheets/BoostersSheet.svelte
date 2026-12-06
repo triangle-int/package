@@ -8,6 +8,7 @@
 	import Gem from '../Gem.svelte';
 	import Star from '../Star.svelte';
 	import Icon, { type IconName } from '../Icon.svelte';
+	import { track } from '#lib/analytics.ts';
 	import { buyGems, haptic, telegram, telegramInfo, type GemPack } from '#lib/telegram.ts';
 
 	// Gem packs for Telegram Stars, only inside the Telegram Mini App.
@@ -18,6 +19,7 @@
 	async function buy(p: GemPack) {
 		try {
 			const status = await buyGems(p.id);
+			track('gems_checkout', { pack: p.id, gems: p.gems, stars: p.stars, status });
 			if (status === 'paid') {
 				haptic('success');
 				game.toast(`+${p.gems} gems`, 'good');

@@ -4,6 +4,7 @@ import { ApiError, get, post } from './api';
 import { errorText } from './errors';
 import type { Building, Kind, Me, OnlinePlayer, Truck } from './types';
 import { sfx, type Sound } from './sfx';
+import { setPlayer } from './analytics';
 
 export type Bounds = { minLat: number; minLng: number; maxLat: number; maxLng: number };
 
@@ -192,6 +193,7 @@ class Game {
 	async loadMe() {
 		try {
 			this.me = await get<Me | null>('/api/me');
+			if (this.me) setPlayer({ nickname: this.me.nickname, avatar: this.me.avatar, level: this.me.level });
 			this.banned = false;
 		} catch (e) {
 			if (e instanceof ApiError && e.code === 'banned') this.banned = true;

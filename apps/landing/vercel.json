@@ -3,7 +3,12 @@
   "installCommand": "bun install",
   "buildCommand": "bun run build",
   "outputDirectory": "build",
-  "rewrites": [{ "source": "/api/public/:path*", "destination": "https://packagegame-api.fly.dev/api/public/:path*" }],
+  "rewrites": [
+    { "source": "/ingest/static/:path*", "destination": "https://us-assets.i.posthog.com/static/:path*" },
+    { "source": "/ingest/array/:path*", "destination": "https://us-assets.i.posthog.com/array/:path*" },
+    { "source": "/ingest/:path*", "destination": "https://us.i.posthog.com/:path*" },
+    { "source": "/api/public/:path*", "destination": "https://packagegame-api.fly.dev/api/public/:path*" }
+  ],
   "headers": [
     { "source": "/_app/immutable/(.*)", "headers": [{ "key": "Cache-Control", "value": "public, max-age=31536000, immutable" }] }
   ]

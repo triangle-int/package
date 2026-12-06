@@ -1,6 +1,7 @@
 <!-- Sign-in options, shown in the main menu card after a signed-out player taps Play. -->
 <script lang="ts">
 	import { supabase } from '#lib/auth.ts';
+	import { track } from '#lib/analytics.ts';
 	import { startTelegramLogin, telegramInfo, telegramLoginError, type TelegramInfo } from '#lib/telegram.ts';
 
 	let { onBack }: { onBack: () => void } = $props();
@@ -19,6 +20,7 @@
 	async function sendCode() {
 		busy = true;
 		error = null;
+		track('sign_in_started', { method: 'email' });
 		const { error: e } = await supabase.auth.signInWithOtp({ email, options: { shouldCreateUser: true } });
 		busy = false;
 		if (e) error = e.message ?? 'Could not send the code';
@@ -33,13 +35,13 @@
 		if (e) error = e.message ?? 'Wrong code';
 	}
 
-	const apple = () => supabase.auth.signInWithOAuth({ provider: 'apple', options: { redirectTo: location.origin } });
+	const apple = () => (track('sign_in_started', { method: 'apple' }), supabase.auth.signInWithOAuth({ provider: 'apple', options: { redirectTo: location.origin } }));
 </script>
 
 <div class="signin">
 	{#if !withEmail}
 		{#if tgLogin}
-			<button class="telegram" onclick={() => tgLogin && startTelegramLogin(tgLogin)}>Log in with Telegram</button>
+			<button class="telegram" onclick={() => tgLogin && (track('sign_in_started', { method: 'telegram' }), startTelegramLogin(tgLogin))}>Log in with Telegram</button>
 		{/if}
 		<button class={tgLogin ? 'secondary' : ''} onclick={apple}>Sign in with Apple</button>
 		<div class="links">

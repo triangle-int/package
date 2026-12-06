@@ -29,6 +29,7 @@
 		"@package/game": "workspace:*",
 		"@supabase/supabase-js": "^2.120.0",
 		"h3-js": "^4.5.0",
-		"maplibre-gl": "^6.21.0"
+		"maplibre-gl": "^6.21.0",
+		"posthog-js": "^1.457.11"
 	}
 }

@@ -28,7 +28,7 @@ sw.addEventListener('activate', (event) => {
 sw.addEventListener('fetch', (event) => {
 	const url = new URL(event.request.url);
 	if (event.request.method !== 'GET' || url.origin !== sw.location.origin) return;
-	if (url.pathname.startsWith('/api/') || url.pathname.startsWith('/audio/')) return;
+	if (url.pathname.startsWith('/api/') || url.pathname.startsWith('/audio/') || url.pathname.startsWith('/ingest/')) return;
 	event.respondWith(
 		caches.open(CACHE).then(async (cache) => {
 			if (ASSETS.includes(url.pathname) || url.pathname.startsWith('/img/')) {
