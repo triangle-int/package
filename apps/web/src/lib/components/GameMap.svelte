@@ -348,6 +348,7 @@
 			loadAirports().catch(() => {});
 		});
 		map.on('moveend', onMove);
+		let lastTap = -Infinity;
 		map.on('click', (e) => {
 			// Choosing a delivery: taps pick from the highlighted buildings and do nothing else.
 			const send = game.sendPick;
@@ -379,6 +380,13 @@
 			}
 			const at = { lat: e.lngLat.lat, lng: e.lngLat.lng };
 			if (!game.position) return;
+			// Rapid taps: ignore a tap on the cell that's already open, and taps closer than 250 ms apart,
+			// so a burst doesn't open (and load) a sheet per click.
+			const now = performance.now();
+			const open = game.panel;
+			const openAt = open?.kind === 'build' ? open.at : open?.kind === 'travel' && !open.airport ? open.to : null;
+			if (now - lastTap < 250 || (openAt && cellOf(openAt) === cellOf(at))) return;
+			lastTap = now;
 			game.close();
 			sfx.play('pin');
 			// Inside the circle you build; anywhere else, a taxi takes you there.
@@ -812,7 +820,8 @@
 			pinMarker = new maplibregl.Marker({ element: div, anchor: 'bottom' }).setLngLat([at.lng, at.lat]).addTo(map);
 		} else pinMarker.setLngLat([at.lng, at.lat]);
 		// The bubble over the pin: ride time while ordering, arrival time on the way.
-		const label = game.travel ? `arrive at ${clock(game.travel.arrivesAt)}` : game.pinLabel;
+		// A build pin has no bubble, even on the way somewhere.
+		const label = p?.kind === 'build' ? null : game.travel ? `arrive at ${clock(game.travel.arrivesAt)}` : game.pinLabel;
 		const el = pinMarker.getElement().querySelector<HTMLElement>('.pin-label')!;
 		el.textContent = label ?? '';
 		el.hidden = !label;

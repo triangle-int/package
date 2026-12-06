@@ -143,14 +143,36 @@ class Game {
 		this.panel = null;
 	}
 
+	private toastTimers = new Map<number, ReturnType<typeof setTimeout>>();
 	toast(text: string, tone: Toast['tone'] = 'info') {
+		const ms = tone === 'error' ? 4500 : 3000;
+		const hide = (id: number) => {
+			clearTimeout(this.toastTimers.get(id));
+			this.toastTimers.set(
+				id,
+				setTimeout(() => {
+					this.toastTimers.delete(id);
+					this.toasts = this.toasts.filter((t) => t.id !== id);
+				}, ms)
+			);
+		};
+		// The same message again (a burst of failed requests): keep the one on screen up longer instead of stacking.
+		const same = this.toasts.find((t) => t.text === text && t.tone === tone);
+		if (same) return hide(same.id);
 		sfx.playQuiet('notification');
 		const id = ++this.toastId;
 		this.toasts.push({ id, text, tone });
-		setTimeout(() => (this.toasts = this.toasts.filter((t) => t.id !== id)), tone === 'error' ? 4500 : 3000);
+		hide(id);
+		// At most three at once; the oldest goes first.
+		while (this.toasts.length > 3) {
+			const old = this.toasts.shift()!;
+			clearTimeout(this.toastTimers.get(old.id));
+			this.toastTimers.delete(old.id);
+		}
 	}
 	/** Shows an API error as a toast. Returns false so callers can `return game.fail(e)`. */
 	fail(e: unknown) {
+		if (e instanceof ApiError && e.code === 'aborted') return false;
 		this.toast(e instanceof ApiError ? errorText(e.code) : String(e), 'error');
 		return false;
 	}
@@ -201,20 +223,24 @@ class Game {
 		}
 	}
 
+	private mapLoad: AbortController | null = null;
 	async loadMap(b: Bounds = this.bounds!) {
 		if (!b) return;
 		this.bounds = b;
 		this.sendView();
+		// Only the latest view matters: drop a load that's still on its way.
+		this.mapLoad?.abort();
+		const ctl = (this.mapLoad = new AbortController());
 		try {
 			const q = new URLSearchParams(Object.entries(b).map(([k, v]) => [k, v.toFixed(5)]));
-			const data = await get<{ buildings: Building[]; trucks: Truck[]; players: OnlinePlayer[] }>(`/api/map?${q}`);
+			const data = await get<{ buildings: Building[]; trucks: Truck[]; players: OnlinePlayer[] }>(`/api/map?${q}`, ctl.signal);
 			this.buildings = data.buildings;
 			this.trucks = data.trucks;
 			this.players = data.players;
 			this.version++;
 		} catch (e) {
 			// Zoomed out too far: keep what we have.
-			if (!(e instanceof ApiError && e.code === 'viewTooLarge')) throw e;
+			if (!(e instanceof ApiError && (e.code === 'viewTooLarge' || e.code === 'aborted'))) throw e;
 		}
 	}
 

@@ -74,19 +74,23 @@
 		const t = to;
 		taxi = null;
 		if (tab !== 'go' || !t || game.travel) return;
-		post<TaxiQuote>('/api/travel/quote', { mode: 'taxi', to: t }).then(
+		const ctl = new AbortController();
+		post<TaxiQuote>('/api/travel/quote', { mode: 'taxi', to: t }, ctl.signal).then(
 			(q) => (taxi = q),
 			() => {}
 		);
+		return () => ctl.abort();
 	});
 	$effect(() => {
 		const d = dest;
 		flight = null;
 		if (tab !== 'plane' || !d || game.travel) return;
-		post<Quote>('/api/travel/quote', { mode: 'plane', airport: d.id }).then(
+		const ctl = new AbortController();
+		post<Quote>('/api/travel/quote', { mode: 'plane', airport: d.id }, ctl.signal).then(
 			(q) => (flight = q),
 			(e) => game.fail(e)
 		);
+		return () => ctl.abort();
 	});
 
 	// Close by, walking is the default pick, like the cheapest class in a taxi app.

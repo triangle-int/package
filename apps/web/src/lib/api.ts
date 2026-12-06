@@ -10,15 +10,23 @@ export class ApiError extends Error {
 }
 
 /** Calls the game API with the current access token. Throws ApiError with the server's code. */
-export async function call<T = unknown>(method: string, path: string, body?: unknown): Promise<T> {
+export async function call<T = unknown>(method: string, path: string, body?: unknown, signal?: AbortSignal): Promise<T> {
 	const { data } = await supabase.auth.getSession();
 	const headers: Record<string, string> = {};
 	if (data.session) headers.Authorization = `Bearer ${data.session.access_token}`;
 	if (body !== undefined) headers['Content-Type'] = 'application/json';
+	const send = () => fetch(path, { method, headers, signal, body: body === undefined ? undefined : JSON.stringify(body) });
 	let res: Response;
 	try {
-		res = await fetch(path, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
+		res = await send().catch(async (e) => {
+			// A dropped connection on a read: try once more before calling it offline.
+			if (method !== 'GET' || signal?.aborted) throw e;
+			await new Promise((r) => setTimeout(r, 400));
+			return send();
+		});
 	} catch {
+		// Cancelled on purpose (the sheet closed, a newer request replaced it): not an error to show.
+		if (signal?.aborted) throw new ApiError('aborted', 0);
 		throw new ApiError('network', 0);
 	}
 	const json = await res.json().catch(() => null);
@@ -32,6 +40,6 @@ export async function call<T = unknown>(method: string, path: string, body?: unk
 	return json as T;
 }
 
-export const get = <T>(path: string) => call<T>('GET', path);
-export const post = <T>(path: string, body: unknown = {}) => call<T>('POST', path, body);
+export const get = <T>(path: string, signal?: AbortSignal) => call<T>('GET', path, undefined, signal);
+export const post = <T>(path: string, body: unknown = {}, signal?: AbortSignal) => call<T>('POST', path, body, signal);
 export const del = <T>(path: string) => call<T>('DELETE', path);
