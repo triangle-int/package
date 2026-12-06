@@ -119,6 +119,8 @@
 		overflow-x: auto;
 		margin: 0 calc(-1 * var(--s-5));
 		padding: 2px var(--s-5) 4px;
+		/* Snap stops keep the same inset as the padding, so the first card isn't pulled to the edge. */
+		scroll-padding-inline: var(--s-5);
 		scrollbar-width: none;
 	}
 	.strip::-webkit-scrollbar {
