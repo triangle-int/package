@@ -1,0 +1,153 @@
+// Telegram Mini App adapter. The same PWA runs inside Telegram when opened from
+// the bot's Play button; this file is the only place that knows about it.
+//  - initTelegram(): loads Telegram's script (only inside Telegram), sets colors,
+//    stops swipe-to-close from fighting map pans, and signs the player in.
+//  - buyGems(): Telegram Stars purchase.
+//  - backButton(): Telegram's native back button.
+import type { EmailOtpType } from '@supabase/supabase-js';
+import { writable } from 'svelte/store';
+import { post } from '#lib/api.ts';
+import { supabase } from '#lib/auth.ts';
+
+type WebApp = {
+	initData: string;
+	initDataUnsafe: { user?: { id: number } };
+	version: string;
+	platform: string;
+	ready(): void;
+	expand(): void;
+	isVersionAtLeast(v: string): boolean;
+	disableVerticalSwipes?(): void;
+	setHeaderColor?(c: string): void;
+	setBackgroundColor?(c: string): void;
+	setBottomBarColor?(c: string): void;
+	openInvoice(url: string, cb?: (status: InvoiceStatus) => void): void;
+	BackButton: { show(): void; hide(): void; onClick(f: () => void): void; offClick(f: () => void): void };
+	HapticFeedback?: { impactOccurred(s: 'light' | 'medium' | 'heavy'): void; notificationOccurred(t: 'error' | 'success' | 'warning'): void };
+};
+export type InvoiceStatus = 'paid' | 'cancelled' | 'failed' | 'pending';
+
+declare global {
+	interface Window {
+		Telegram?: { WebApp: WebApp };
+	}
+}
+
+export type TelegramState = { active: boolean; signingIn: boolean; error: string | null };
+export const telegram = writable<TelegramState>({ active: false, signingIn: false, error: null });
+
+let app: WebApp | null = null;
+const BG = '#181a22';
+const FLAG = 'package.telegram';
+
+/** Telegram puts launch params in the URL hash; remember them across in-app navigation. */
+function launchedFromTelegram() {
+	if (location.hash.includes('tgWebAppData') || location.search.includes('tgWebAppData')) {
+		sessionStorage.setItem(FLAG, '1');
+		return true;
+	}
+	return sessionStorage.getItem(FLAG) === '1';
+}
+
+function loadScript(): Promise<void> {
+	return new Promise((resolve, reject) => {
+		const s = document.createElement('script');
+		s.src = 'https://telegram.org/js/telegram-web-app.js?59';
+		s.onload = () => resolve();
+		s.onerror = () => reject(new Error('Telegram script failed to load'));
+		document.head.appendChild(s);
+	});
+}
+
+export async function initTelegram() {
+	if (app || typeof window === 'undefined' || !launchedFromTelegram()) return;
+	try {
+		await loadScript();
+	} catch (e) {
+		telegram.set({ active: false, signingIn: false, error: String(e) });
+		return;
+	}
+	const wa = window.Telegram?.WebApp;
+	if (!wa?.initData) return;
+	app = wa;
+	document.documentElement.classList.add('tg');
+	wa.ready();
+	wa.expand();
+	// Swipe-down closes the Mini App on mobile, which clashes with dragging the map.
+	if (wa.isVersionAtLeast('7.7')) wa.disableVerticalSwipes?.();
+	if (wa.isVersionAtLeast('6.1')) {
+		wa.setHeaderColor?.(BG);
+		wa.setBackgroundColor?.(BG);
+	}
+	if (wa.isVersionAtLeast('7.10')) wa.setBottomBarColor?.(BG);
+	telegram.set({ active: true, signingIn: false, error: null });
+	await signIn(wa);
+}
+
+const tgEmail = (id: number) => `tg${id}@telegram.packagegame.com`;
+
+/** Signs in as this Telegram account, unless already signed in as it. */
+async function signIn(wa: WebApp) {
+	const tgId = wa.initDataUnsafe.user?.id;
+	if (!tgId) return;
+	const { data } = await supabase.auth.getSession();
+	if (data.session?.user.email === tgEmail(tgId)) return;
+	telegram.update((s) => ({ ...s, signingIn: true, error: null }));
+	try {
+		const res = await fetch('/api/telegram/auth', {
+			method: 'POST',
+			headers: { 'Content-Type': 'application/json' },
+			body: JSON.stringify({ initData: wa.initData })
+		});
+		const body = await res.json();
+		if (!res.ok) throw new Error(body?.error ?? `HTTP ${res.status}`);
+		const { error } = await supabase.auth.verifyOtp({ token_hash: body.tokenHash, type: body.type as EmailOtpType });
+		if (error) throw error;
+		telegram.update((s) => ({ ...s, signingIn: false }));
+	} catch (e) {
+		console.error('[telegram] sign-in failed', e);
+		telegram.update((s) => ({ ...s, signingIn: false, error: e instanceof Error ? e.message : String(e) }));
+	}
+}
+
+export type GemPack = { id: string; gems: number; stars: number };
+
+/** Gem packs and which Telegram features the server has on. */
+export async function telegramInfo(): Promise<{ auth: boolean; payments: boolean; packs: GemPack[] }> {
+	const res = await fetch('/api/telegram');
+	return res.ok ? res.json() : { auth: false, payments: false, packs: [] };
+}
+
+/**
+ * Buys a gem pack with Telegram Stars. Resolves with Telegram's status; gems arrive
+ * through the usual live player update once Telegram confirms payment to the server.
+ * Outside Telegram the invoice opens in the Telegram app instead.
+ */
+export async function buyGems(packId: string): Promise<InvoiceStatus> {
+	const body = await post<{ link: string }>('/api/telegram/invoice', { pack: packId });
+	if (!app) {
+		window.open(body.link, '_blank');
+		return 'pending';
+	}
+	const wa = app;
+	return new Promise((resolve) => wa.openInvoice(body.link, resolve));
+}
+
+/** Shows Telegram's back button while `onBack` is set; returns a cleanup. No-op outside Telegram. */
+export function backButton(onBack: () => void): () => void {
+	if (!app) return () => {};
+	const b = app.BackButton;
+	b.onClick(onBack);
+	b.show();
+	return () => {
+		b.offClick(onBack);
+		b.hide();
+	};
+}
+
+export function haptic(kind: 'light' | 'medium' | 'heavy' | 'success' | 'error' | 'warning' = 'light') {
+	const h = app?.HapticFeedback;
+	if (!h) return;
+	if (kind === 'success' || kind === 'error' || kind === 'warning') h.notificationOccurred(kind);
+	else h.impactOccurred(kind);
+}

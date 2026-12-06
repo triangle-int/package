@@ -1,4 +1,4 @@
-# Bun API server for Package. Deploy from the repo root: `fly deploy`. Secrets (DATABASE_URL, VAPID_PRIVATE_KEY,
+# Bun API server for Package. Deploy from the repo root: `fly deploy`. Secrets (DATABASE_URL, VAPID_PRIVATE_KEY, TELEGRAM_BOT_TOKEN, SUPABASE_SECRET_KEY,
 # VAPID_PUBLIC_KEY) are set with `fly secrets set`, never committed: the repo is public.
 app = "packagegame-api"
 primary_region = "arn"  # Stockholm, next to Supabase eu-north-1
