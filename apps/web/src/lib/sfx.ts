@@ -1,4 +1,4 @@
-// Sound effects from the original game (static/sfx, converted from its WAV/MP3 to small AAC).
+// Sound effects (static/sfx): soft synth sounds with a little reverb, made for the game.
 // Web Audio instead of <audio> elements: short sounds start without lag, can overlap,
 // and iOS only needs the context unlocked once by a tap. Muted together with the music.
 
