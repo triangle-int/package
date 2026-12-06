@@ -59,6 +59,8 @@ class Game {
 				? { lat: this.me.lat, lng: this.me.lng }
 				: null
 	);
+	/** A label on the map pin (the taxi screen puts the ride time there). */
+	pinLabel = $state<string | null>(null);
 	panel = $state<Panel | null>(null);
 	history: Panel[] = [];
 	toasts = $state<Toast[]>([]);

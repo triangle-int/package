@@ -7,6 +7,8 @@
 	import { BUILD_RADIUS_M, distance, greatCircleLine, travelHeading, travelPosition } from '@package/game';
 	import { game } from '#lib/game.svelte.ts';
 	import { midnightStyle } from '#lib/map/midnight.ts';
+	import { setPlacesMap } from '#lib/map/places.ts';
+	import { clock } from '#lib/format.ts';
 	import { avatarImage, buildingIcon, buildingImage, truckImage } from '#lib/images.ts';
 
 	/** Below this zoom the view is too large to load buildings. */
@@ -189,8 +191,10 @@
 
 		// Trucks move along straight lines; redraw their positions a few times a second.
 		const timer = setInterval(drawTrucks, 250);
+		setPlacesMap(map);
 		return () => {
 			clearInterval(timer);
+			setPlacesMap(null);
 			map.remove();
 		};
 	});
@@ -257,9 +261,15 @@
 	$effect(() => {
 		if (!ready) return;
 		const myId = game.me?.id;
+		// A taxi you're about to order: draw its route before you go, like a taxi app does.
+		const p = game.panel;
+		const preview =
+			p?.kind === 'travel' && p.to && !game.travel && game.position
+				? [{ from: game.position, to: p.to, ownerId: myId, flight: false }]
+				: [];
 		source('routes')?.setData(
 			fc(
-				[...game.trucks, ...(game.travel ? [{ ...game.travel, ownerId: myId }] : [])].map((t) => ({
+				[...game.trucks, ...(game.travel ? [{ ...game.travel, ownerId: myId }] : []), ...preview].map((t) => ({
 					type: 'Feature' as const,
 					properties: { mine: t.ownerId === myId },
 					geometry: {
@@ -313,6 +323,25 @@
 		placeMe(g);
 		source('radius')?.setData(fc([circle(g, BUILD_RADIUS_M)]));
 		if (follow && !untrack(() => game.showcase)) map.easeTo({ center: [g.lng, g.lat], zoom: Math.max(map.getZoom(), 15.5), pitch: Math.max(map.getPitch(), PITCH) });
+	});
+
+	// Ordering a taxi: frame you and the pin above the sheet, like a taxi app shows the whole ride.
+	$effect(() => {
+		const p = game.panel;
+		const from = untrack(() => game.position);
+		if (!ready || p?.kind !== 'travel' || !p.to || untrack(() => game.travel) || !from) return;
+		const to = p.to;
+		const t = setTimeout(() => {
+			const sheet = document.querySelector('.sheet')?.getBoundingClientRect().height ?? 360;
+			map.fitBounds(
+				[
+					[Math.min(from.lng, to.lng), Math.min(from.lat, to.lat)],
+					[Math.max(from.lng, to.lng), Math.max(from.lat, to.lat)]
+				],
+				{ padding: { top: 140, bottom: sheet + 70, left: 50, right: 50 }, maxZoom: 16.5, pitch: map.getPitch(), bearing: map.getBearing(), duration: 700 }
+			);
+		}, 60);
+		return () => clearTimeout(t);
 	});
 
 	// Show the whole flight. The arc bulges towards the pole, so fit all of it, not just its two ends.
@@ -387,8 +416,16 @@
 		if (!pinMarker) {
 			const div = document.createElement('div');
 			div.className = 'pin';
+			const label = document.createElement('span');
+			label.className = 'pin-label';
+			div.append(label);
 			pinMarker = new maplibregl.Marker({ element: div, anchor: 'bottom' }).setLngLat([at.lng, at.lat]).addTo(map);
 		} else pinMarker.setLngLat([at.lng, at.lat]);
+		// The bubble over the pin: ride time while ordering, arrival time on the way.
+		const label = game.travel ? `arrive at ${clock(game.travel.arrivesAt)}` : game.pinLabel;
+		const el = pinMarker.getElement().querySelector<HTMLElement>('.pin-label')!;
+		el.textContent = label ?? '';
+		el.hidden = !label;
 	});
 
 	export function recenter() {
@@ -455,7 +492,30 @@
 		width: 30px;
 		height: 30px;
 	}
+	:global(.pin-label) {
+		position: absolute;
+		left: 50%;
+		bottom: calc(100% + 6px);
+		transform: translateX(-50%);
+		white-space: nowrap;
+		padding: 6px 12px;
+		border-radius: 14px;
+		background: linear-gradient(180deg, rgba(40, 41, 46, 0.96), rgba(10, 10, 12, 0.96));
+		box-shadow:
+			inset 0 1px 0 rgba(255, 255, 255, 0.14),
+			0 6px 18px rgba(0, 0, 0, 0.6);
+		color: #f0f0f0;
+		font:
+			600 14px/1.1 Inter,
+			system-ui,
+			sans-serif;
+		font-variant-numeric: tabular-nums;
+	}
+	:global(.pin-label[hidden]) {
+		display: none;
+	}
 	:global(.pin) {
+		position: relative;
 		width: 36px;
 		height: 36px;
 		background: url('/img/buildings/pin.webp') center / contain no-repeat;

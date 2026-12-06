@@ -17,3 +17,12 @@ export function duration(seconds: number) {
 }
 export const until = (iso: string, now = Date.now()) => duration((new Date(iso).getTime() - now) / 1000);
 export const metres = (m: number) => (m < 1000 ? `${Math.round(m)} m` : `${(m / 1000).toFixed(m < 10_000 ? 1 : 0)} km`);
+
+/** Whole minutes, the way taxi apps show time: "40 s", "12 min", "1 h 5 min". */
+export function minutes(seconds: number) {
+	if (seconds < 59.5) return `${Math.max(1, Math.round(seconds))} s`;
+	const m = Math.round(seconds / 60);
+	return m < 60 ? `${m} min` : `${Math.floor(m / 60)} h${m % 60 ? ` ${m % 60} min` : ''}`;
+}
+/** A time of day on the player's clock, e.g. "19:32". */
+export const clock = (ms: number) => new Date(ms).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });

@@ -24,6 +24,18 @@ export const TAXI = {
 	kmh: 60
 };
 
+/**
+ * Taxi classes, like a real ride-hailing app: pay more to get there faster.
+ * Economy is the base TAXI price and speed.
+ */
+export const TAXI_CLASSES = [
+	{ id: 'economy', name: 'Economy', emoji: '🚕', price: 1, kmh: TAXI.kmh },
+	{ id: 'comfort', name: 'Comfort', emoji: '🚙', price: 1.6, kmh: 80 },
+	{ id: 'express', name: 'Express', emoji: '🏎️', price: 3, kmh: 120 }
+] as const;
+export type TaxiClass = (typeof TAXI_CLASSES)[number]['id'];
+export const taxiClass = (id: string | undefined) => TAXI_CLASSES.find((c) => c.id === id) ?? TAXI_CLASSES[0];
+
 export const PLANE = {
 	base: 1000,
 	perKm: 2,
@@ -90,16 +102,18 @@ export function findCities(rows: CityRow[], search: string, opts: { limit?: numb
 	return out;
 }
 
-export type Quote = { mode: 'taxi' | 'plane'; metres: number; cost: number; seconds: number };
+export type Quote = { mode: 'taxi' | 'plane'; metres: number; cost: number; seconds: number; class?: TaxiClass };
 
-export function taxiQuote(from: Coords, to: Coords): Quote {
+export function taxiQuote(from: Coords, to: Coords, cls?: string): Quote {
+	const c = taxiClass(cls);
 	const metres = distance(from, to);
 	const km = metres / 1000;
 	return {
 		mode: 'taxi',
+		class: c.id,
 		metres,
-		cost: Math.max(TAXI.min, Math.round(km * TAXI.perKm)),
-		seconds: Math.max(30, Math.round((km / TAXI.kmh) * 3600))
+		cost: Math.round(Math.max(TAXI.min, km * TAXI.perKm) * c.price),
+		seconds: Math.max(30, Math.round((km / c.kmh) * 3600))
 	};
 }
 

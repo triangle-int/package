@@ -1,4 +1,4 @@
-import { MAX_VIEW_M, TRUCK_TYPES } from "@package/game";
+import { MAX_VIEW_M, TRUCK_TYPES, taxiClass } from "@package/game";
 import { requireUser, type AuthUser } from "../auth";
 import { db, type Tx } from "../db";
 import { getBuilding } from "./entities";
@@ -36,7 +36,12 @@ type Ctx = {
 type MutCtx = Ctx & { tx: Tx; fx: Effects };
 
 function trip(b: Record<string, unknown>): Trip {
-  if (b.mode === "taxi") return { mode: "taxi", to: coords((b.to ?? {}) as Record<string, unknown>) };
+  if (b.mode === "taxi")
+    return {
+      mode: "taxi",
+      to: coords((b.to ?? {}) as Record<string, unknown>),
+      class: typeof b.class === "string" ? taxiClass(b.class).id : undefined,
+    };
   if (b.mode === "plane") return { mode: "plane", cityId: int(b.cityId, "cityId", 0) };
   return fail("invalid_mode", 400);
 }

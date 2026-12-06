@@ -1,5 +1,5 @@
 import { eq } from "drizzle-orm";
-import { boostedCost, city, cityAt, planeQuote, taxiQuote, TAXI, type CityRow, type Coords } from "@package/game";
+import { boostedCost, city, cityAt, planeQuote, taxiQuote, TAXI, TAXI_CLASSES, type CityRow, type Quote, type Coords } from "@package/game";
 import cityRows from "@package/game/cities.json";
 import type { Tx } from "../db";
 import { entity } from "../db/schema";
@@ -18,7 +18,7 @@ import type { Effects } from "./tx";
  */
 const rows = cityRows as CityRow[];
 
-export type Trip = { mode: "taxi"; to: Coords } | { mode: "plane"; cityId: number };
+export type Trip = { mode: "taxi"; to: Coords; class?: string } | { mode: "plane"; cityId: number };
 
 const arriveKey = (entityId: number) => `travel:${entityId}`;
 
@@ -27,7 +27,7 @@ async function plan(tx: Tx, userId: string, trip: Trip) {
   if (!here) fail("noAccount", 404);
   if (here.arrivesAt) fail("travelling");
   if (trip.mode === "taxi") {
-    const q = taxiQuote(here, trip.to);
+    const q = taxiQuote(here, trip.to, trip.class);
     if (q.metres > TAXI.maxM) fail("tooFarForTaxi");
     return { here, to: trip.to, quote: q, place: null };
   }
@@ -37,10 +37,16 @@ async function plan(tx: Tx, userId: string, trip: Trip) {
   return { here, to: { lat: dest.lat, lng: dest.lng }, quote: planeQuote(here, dest), place: `${dest.name}, ${dest.country}` };
 }
 
-/** Price and time before you go, with boosters applied. */
+/**
+ * Price and time before you go, with boosters applied. A taxi quote also
+ * lists every class (`options`), so the app can show them side by side.
+ */
 export async function travelQuote(tx: Tx, userId: string, trip: Trip) {
-  const { quote } = await plan(tx, userId, trip);
-  return { ...quote, cost: boostedCost(await activeBoosters(tx, userId), quote.cost) };
+  const { here, quote } = await plan(tx, userId, trip);
+  const boosters = await activeBoosters(tx, userId);
+  const boost = (q: Quote) => ({ ...q, cost: boostedCost(boosters, q.cost) });
+  if (trip.mode !== "taxi") return boost(quote);
+  return { ...boost(quote), options: TAXI_CLASSES.map((c) => boost(taxiQuote(here, trip.to, c.id))) };
 }
 
 export async function travel(tx: Tx, fx: Effects, userId: string, trip: Trip) {
