@@ -2,6 +2,7 @@ import { join, normalize } from "node:path";
 import { requireUser, verifyToken } from "./auth";
 import { attachServer, setView, socketClosed, socketOpened, type SocketData } from "./game/events";
 import { startWorker } from "./game/jobs";
+import { playAreas } from "./game/area";
 import { gameRoutes } from "./game/routes";
 import { PUBLIC_TOPIC, startPulse, worldSnapshot } from "./game/live";
 import { errorResponse, json } from "./http";
@@ -42,6 +43,8 @@ const server = Bun.serve<SocketData | PendingSocket>({
   hostname: process.env.HOST ?? "0.0.0.0",
   routes: {
     "/api/health": () => json({ ok: true }),
+    // Where the game can be played right now (empty: everywhere). Public: the sign-up screen needs it.
+    "/api/play-area": async () => json({ areas: await playAreas() }),
     "/api/push/vapid": () => json({ publicKey: vapidPublicKey }),
     "/api/push/subscribe": {
       POST: async (req: Request) => {

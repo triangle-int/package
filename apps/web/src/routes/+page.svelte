@@ -18,6 +18,11 @@
 		if ($session === null) game.menu = true;
 	});
 
+	// Where the game is open: the sign-up city list and the map edge need it.
+	$effect(() => {
+		game.loadAreas().catch(() => {});
+	});
+
 	// Signed in: load the player, then keep a live connection.
 	$effect(() => {
 		if (!$session) return;

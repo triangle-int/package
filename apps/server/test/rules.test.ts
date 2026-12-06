@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { areaOf, areasForView, isArea, truckRoute } from "@package/game";
+import { areaOf, areasForView, inPlayArea, isArea, MOSCOW, parsePlayAreas, truckRoute } from "@package/game";
 
 test("a city-sized view maps to a few dozen live-update areas", () => {
   const view = { minLat: 42.82, minLng: 74.52, maxLat: 42.92, maxLng: 74.66 };
@@ -55,4 +55,18 @@ test("airports: where you are, nearest, search", async () => {
   const q = planeQuote(nearest!, findAirports(rows, "ALA")[0]!);
   expect(q.boardingSeconds).toBeGreaterThan(0);
   expect(q.seconds).toBeGreaterThan(q.boardingSeconds);
+});
+
+test("play area: inside, outside, and a broken flag payload falls back to Moscow", () => {
+  
+  expect(inPlayArea([], { lat: 42.87, lng: 74.57 })).toBe(true);
+  expect(inPlayArea([MOSCOW], { lat: 55.9775, lng: 37.3867 })).toBe(true); // Sheremetyevo
+  expect(inPlayArea([MOSCOW], { lat: 55.5533, lng: 38.15 })).toBe(true); // Zhukovsky
+  expect(inPlayArea([MOSCOW], { lat: 59.93, lng: 30.33 })).toBe(false); // St Petersburg
+  const spb = { name: "St Petersburg", lat: 59.93, lng: 30.33, radiusM: 30000 };
+  expect(parsePlayAreas(JSON.stringify({ areas: [MOSCOW, spb] }))).toEqual([MOSCOW, spb]);
+  expect(parsePlayAreas([spb])).toEqual([spb]);
+  expect(parsePlayAreas("not json")).toEqual([MOSCOW]);
+  expect(parsePlayAreas(null)).toEqual([MOSCOW]);
+  expect(parsePlayAreas({ areas: [{ name: "x" }] })).toEqual([MOSCOW]);
 });

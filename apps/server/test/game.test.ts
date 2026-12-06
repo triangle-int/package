@@ -16,6 +16,7 @@ import { buyTrade, setTradePrice, soloBuy, soloSell } from "../src/game/markets"
 import { createSchedule, deliveryTargets, sendTruck, trucksInView } from "../src/game/trucks";
 import { boardTaxi, cancelTaxi, stopWalk, travel, travelQuote, type Trip } from "../src/game/travel";
 import { inTx } from "../src/game/tx";
+import { setPlayAreasForTest } from "../src/game/area";
 import { buildSnapshot } from "../src/game/live";
 
 const HOME = { lat: 42.8746, lng: 74.5698 }; // Bishkek
@@ -516,7 +517,36 @@ describe("road routes", () => {
     expect(view.map((t) => t.id)).toContain(sent.truck.id);
     expect(view.find((t) => t.id === sent.truck.id)!.route).toBe(sent.truck.route);
   });
+});
 
+
+describe("play area", () => {
+  // A small circle around Moscow; the rest of the tests run with the whole world open.
+  const MSK = { name: "Moscow", lat: 55.752, lng: 37.6178, radiusM: 45_000 };
+
+  test("outside the area you can't sign up, build or travel; inside you can", async () => {
+    const id = await newPlayer(); // in Bishkek, before the area is set
+    await setMoney(id, 1_000_000);
+    setPlayAreasForTest([MSK]);
+    try {
+      const other = await makeUser();
+      expect(await code(inTx((tx) => createAccount(tx, other, "outsider", config.avatars[0], HOME)))).toBe("outsidePlayArea");
+      expect(await code(inTx((tx, fx) => buildBusiness(tx, fx, id, HOME)))).toBe("outsidePlayArea");
+      expect(await code(inTx((tx, fx) => travel(tx, fx, id, { mode: "taxi", to: near(0.01) })))).toBe("outsidePlayArea");
+      expect(await code(go(id, near(0.001)))).toBe("outsidePlayArea");
+
+      const inside = await makeUser();
+      await inTx((tx) => createAccount(tx, inside, "insider", config.avatars[0], { lat: 55.75, lng: 37.62 }));
+      await setMoney(inside, 1_000_000);
+      const b = await inTx((tx, fx) => buildBusiness(tx, fx, inside, { lat: 55.7501, lng: 37.6201 }));
+      expect(b.id).toBeGreaterThan(0);
+    } finally {
+      setPlayAreasForTest([]);
+    }
+  });
+});
+
+describe("public world", () => {
   test("the public world shows buildings, trucks and the feed without owner ids", async () => {
     const id = await newPlayer();
     await setMoney(id, 1_000_000);

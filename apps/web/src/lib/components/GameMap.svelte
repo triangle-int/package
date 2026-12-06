@@ -175,6 +175,15 @@
 					'line-opacity': ['interpolate', ['linear'], ['zoom'], GRID_MIN_ZOOM, 0, GRID_MIN_ZOOM + 1, 0.13, 18, 0.18]
 				}
 			});
+			// Outside the play area the map is dimmed, with a line along its edge.
+			map.addSource('area', { type: 'geojson', data: empty });
+			map.addLayer({ id: 'area-mask', type: 'fill', source: 'area', paint: { 'fill-color': '#05060d', 'fill-opacity': 0.55 } });
+			map.addLayer({
+				id: 'area-edge',
+				type: 'line',
+				source: 'area',
+				paint: { 'line-color': '#ffc46b', 'line-width': 2, 'line-opacity': 0.6, 'line-dasharray': [3, 2] }
+			});
 			map.addSource('radius', { type: 'geojson', data: empty });
 			map.addSource('routes', { type: 'geojson', data: empty });
 			map.addSource('buildings', { type: 'geojson', data: empty });
@@ -674,6 +683,19 @@
 		playersDirty = moving;
 		source('players')?.setData(fc([...glides.values()].map((g) => { const p = glideAt(g, now); return pt(p.lng, p.lat, { icon: g.icon }); })));
 	}
+
+	// The play area: the whole world with a hole for each open area.
+	$effect(() => {
+		const areas = game.areas;
+		if (!ready) return;
+		if (!areas.length) {
+			source('area')?.setData(empty);
+			return;
+		}
+		const world: [number, number][] = [[-180, -85], [180, -85], [180, 85], [-180, 85], [-180, -85]];
+		const holes = areas.map((a) => (circle(a, a.radiusM).geometry as { coordinates: [number, number][][] }).coordinates[0]);
+		source('area')?.setData({ type: 'Feature', properties: {}, geometry: { type: 'Polygon', coordinates: [world, ...holes] } });
+	});
 
 	// My character: avatar marker and build radius. The camera follows until the map is dragged.
 	// During a trip a frame loop below moves the marker, so this only handles standing still.
