@@ -2,7 +2,7 @@
 	import { onMount, untrack } from 'svelte';
 	import { sfx } from '#lib/sfx.ts';
 	import * as maplibregl from 'maplibre-gl';
-	import { cellToBoundary } from 'h3-js';
+	import { cellToBoundary, directedEdgeToBoundary, getDirectedEdgeDestination, gridDisk, originToDirectedEdges } from 'h3-js';
 	import 'maplibre-gl/dist/maplibre-gl.css';
 	// Bundle MapLibre's worker so it loads from our own origin.
 	import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url';
@@ -100,6 +100,38 @@
 
 	const source = (id: string) => map?.getSource(id) as maplibregl.GeoJSONSource | undefined;
 
+	// The faint grid of building cells, drawn around the centre of the view once you're close enough to build.
+	const GRID_MIN_ZOOM = 14;
+	let gridCell = '';
+	function updateGrid() {
+		if (!source('grid')) return;
+		const zoom = map.getZoom();
+		if (zoom < GRID_MIN_ZOOM) {
+			if (gridCell) source('grid')?.setData(empty);
+			gridCell = '';
+			return;
+		}
+		const c = map.getCenter();
+		const centre = cellOf({ lat: c.lat, lng: c.lng });
+		// About a screen and a half around the centre; more rings when zoomed out (and pitched views see further).
+		const k = Math.min(45, Math.round(22 * 2 ** (15 - zoom)));
+		const key = `${centre}:${k}`;
+		if (key === gridCell) return;
+		gridCell = key;
+		const cells = gridDisk(centre, k);
+		const inGrid = new Set(cells);
+		const lines: [number, number][][] = [];
+		for (const cell of cells) {
+			for (const e of originToDirectedEdges(cell)) {
+				// Each shared edge once, so overlapping lines don't look brighter.
+				const other = getDirectedEdgeDestination(e);
+				if (inGrid.has(other) && other < cell) continue;
+				lines.push(directedEdgeToBoundary(e, true) as [number, number][]);
+			}
+		}
+		source('grid')?.setData({ type: 'Feature', properties: {}, geometry: { type: 'MultiLineString', coordinates: lines } });
+	}
+
 	function bounds() {
 		const b = map.getBounds();
 		return { minLat: b.getSouth(), minLng: b.getWest(), maxLat: b.getNorth(), maxLng: b.getEast() };
@@ -109,6 +141,7 @@
 		const c = map.getCenter();
 		game.center = { lat: c.lat, lng: c.lng };
 		zoomedOut = map.getZoom() < MIN_ZOOM;
+		updateGrid();
 		// The map API needs a player; the menu's city tour runs before sign-in too.
 		if (!game.me) return;
 		if (!zoomedOut) game.loadMap(bounds()).catch((e) => game.fail(e));
@@ -130,6 +163,18 @@
 		game.center = { lat: c.lat, lng: c.lng };
 		map.on('dragstart', () => (follow = false));
 		map.on('load', () => {
+			map.addSource('grid', { type: 'geojson', data: empty });
+			map.addLayer({
+				id: 'grid',
+				type: 'line',
+				source: 'grid',
+				minzoom: GRID_MIN_ZOOM,
+				paint: {
+					'line-color': '#ffffff',
+					'line-width': 1,
+					'line-opacity': ['interpolate', ['linear'], ['zoom'], GRID_MIN_ZOOM, 0, GRID_MIN_ZOOM + 1, 0.13, 18, 0.18]
+				}
+			});
 			map.addSource('radius', { type: 'geojson', data: empty });
 			map.addSource('routes', { type: 'geojson', data: empty });
 			map.addSource('buildings', { type: 'geojson', data: empty });

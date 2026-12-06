@@ -84,7 +84,7 @@ export type EntityKind = (typeof STATIC_KINDS)[number] | "truck" | "player" | "t
  *   generated from it and GiST-indexed for radius and box queries.
  * - Movers also have `to_lat`/`to_lng` and `departs_at`/`arrives_at`; clients
  *   interpolate between them. `path` (generated, GiST) finds routes crossing a view.
- * - `cell` is the H3 resolution-9 cell (as bigint); static kinds take one cell each.
+ * - `cell` is the H3 resolution-10 cell (as bigint); static kinds take one cell each.
  * - `area` is the H3 resolution-6 cell for live-update subscriptions.
  */
 export const entity = pgTable(
