@@ -153,3 +153,33 @@ export type MarketOrder = {
 
 export type Listing = ShopGood & { min: number; average: number; max: number; sellers: number; rank: number };
 export type MyShop = SellerStats & { listings: Listing[]; earnedToday: number; soldToday: number };
+
+export type PostTemplate = 'fresh' | 'deal' | 'bulk' | 'local';
+export type PromoAudience = 'city' | 'country' | 'followers';
+export type FeedPost = {
+	id: number;
+	template: PostTemplate;
+	name: string;
+	price: number;
+	count: number;
+	tradeId: number | null;
+	marketId: number | null;
+	market: string | null;
+	city: string | null;
+	createdAt: string;
+	onSale: boolean;
+	livePrice: number | null;
+	liveCount: number;
+	slot: 'promoted' | 'newShop' | 'organic';
+	promoted: boolean;
+	author: Owner & SellerStats & { createdAt?: string; following: boolean };
+	promoAudience?: PromoAudience | null;
+	promoUntil?: string | null;
+};
+export type MyPosts = { left: number; perDay: number; posts: FeedPost[] };
+export type PromoQuote = {
+	hours: number;
+	city: { cost: number; running: number; name: string | null };
+	country: { cost: number; running: number; name: string | null };
+	followers: { cost: number; running: number; followers: number };
+};

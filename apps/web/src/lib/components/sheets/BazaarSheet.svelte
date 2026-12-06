@@ -4,15 +4,28 @@
 	import { get, post } from '#lib/api.ts';
 	import { game } from '#lib/game.svelte.ts';
 	import { emoji, itemLabel, num, until } from '#lib/format.ts';
-	import type { MarketOrder, MyShop, Shop } from '#lib/types.ts';
+	import type { FeedPost, MarketOrder, MyPosts, MyShop, Shop } from '#lib/types.ts';
 	import Sheet from '../Sheet.svelte';
 	import Select from '../Select.svelte';
 	import ShopCard from './bazaar/ShopCard.svelte';
 	import Steps from './bazaar/Steps.svelte';
 	import Stars from './bazaar/Stars.svelte';
+	import PostCard from './bazaar/PostCard.svelte';
 
-	let { tab: initial }: { tab?: 'shops' | 'orders' | 'mine' } = $props();
-	let tab = $state<'shops' | 'orders' | 'mine'>(untrack(() => initial ?? 'shops'));
+	type Tab = 'feed' | 'shops' | 'orders' | 'mine';
+	let { tab: initial }: { tab?: Tab } = $props();
+	let tab = $state<Tab>(untrack(() => initial ?? 'feed'));
+
+	// ---- Feed
+	let posts = $state<{ city: string | null; items: FeedPost[] } | null>(null);
+	let myPosts = $state<MyPosts | null>(null);
+	$effect(() => {
+		game.version;
+		if (tab !== 'feed') return;
+		get<{ city: string | null; items: FeedPost[] }>('/api/bazaar/feed').then((d) => (posts = d), (e) => game.fail(e));
+		get<MyPosts>('/api/bazaar/posts').then((d) => (myPosts = d), () => {});
+	});
+	const myLive = $derived((myPosts?.posts ?? []).filter((p) => p.onSale).slice(0, 2));
 
 	// ---- Shops
 	type Filter = 'city' | 'following' | 'top' | 'all';
@@ -85,12 +98,27 @@
 
 <Sheet title="Bazaar">
 	<div class="tabs">
+		<button class:on={tab === 'feed'} onclick={() => (tab = 'feed')}>Feed</button>
 		<button class:on={tab === 'shops'} onclick={() => (tab = 'shops')}>Shops</button>
-		<button class:on={tab === 'orders'} onclick={() => (tab = 'orders')}>My orders</button>
+		<button class:on={tab === 'orders'} onclick={() => (tab = 'orders')}>Orders</button>
 		<button class:on={tab === 'mine'} onclick={() => (tab = 'mine')}>My shop</button>
 	</div>
 
-	{#if tab === 'shops'}
+	{#if tab === 'feed'}
+		{#if !posts}<p class="muted">Loading...</p>{/if}
+		{#if posts && posts.items.length === 0}
+			<p class="muted">
+				No posts {posts.city ? `in ${posts.city} ` : ''}yet. Put goods on sale in My shop and post about them to be the first.
+			</p>
+		{/if}
+		{#each posts?.items ?? [] as p (p.id)}
+			<PostCard {p} />
+		{/each}
+		{#if myLive.length}
+			<h3>Your posts</h3>
+			{#each myLive as p (p.id)}<PostCard {p} own />{/each}
+		{/if}
+	{:else if tab === 'shops'}
 		<Select
 			bind:value={find}
 			options={findOptions}
@@ -188,6 +216,7 @@
 					{#if l.min > 0}<button class="secondary small" onclick={() => (prices[l.id] = Math.max(1, l.rank === 1 ? l.min : l.min - 1))}>Lowest</button>{/if}
 					{#if l.average > 0}<button class="secondary small" onclick={() => (prices[l.id] = l.average)}>Avg</button>{/if}
 					{#if l.price > 0}<button class="secondary small" onclick={() => setPrice(l.id, 0, 'Taken off sale')}>Stop</button>{/if}
+					{#if l.price > 0}<button class="secondary small" onclick={() => game.open({ kind: 'post', tradeId: l.id })}>📣 Post</button>{/if}
 					<span class="grow"></span>
 					<button class="small" onclick={() => setPrice(l.id, prices[l.id] ?? 1, l.price > 0 ? 'Price set' : 'On sale')}>{l.price > 0 ? 'Save' : 'Sell'}</button>
 				</div>

@@ -12,6 +12,7 @@
 	import BazaarSheet from './sheets/BazaarSheet.svelte';
 	import ShopSheet from './sheets/ShopSheet.svelte';
 	import ItemSheet from './sheets/ItemSheet.svelte';
+	import PostSheet from './sheets/PostSheet.svelte';
 	import SoloSheet from './sheets/SoloSheet.svelte';
 	import BoostersSheet from './sheets/BoostersSheet.svelte';
 	import ProfileSheet from './sheets/ProfileSheet.svelte';
@@ -42,6 +43,8 @@
 			<ShopSheet id={p.id} />
 		{:else if p.kind === 'item'}
 			<ItemSheet name={p.name} to={p.to} />
+		{:else if p.kind === 'post'}
+			<PostSheet tradeId={p.tradeId} id={p.id} />
 		{:else if p.kind === 'solo'}
 			<SoloSheet />
 		{:else if p.kind === 'boosters'}
