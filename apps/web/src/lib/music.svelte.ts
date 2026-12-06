@@ -104,8 +104,19 @@ class Music {
 	private onVisibility = () => {
 		if (!this.loop) return;
 		if (document.hidden) this.loop.pause();
-		else if (this.wanted && this.on) this.loop.play().catch(() => {});
+		else if (this.wanted && this.on) this.loop.play().catch(() => this.playOnTap());
 	};
+
+	/** iOS may refuse to restart audio when the app comes back: try again on the next touch. */
+	private playOnTap() {
+		const retry = () => {
+			document.removeEventListener('pointerdown', retry, true);
+			document.removeEventListener('touchend', retry, true);
+			if (this.wanted && this.on) this.loop?.play().catch(() => {});
+		};
+		document.addEventListener('pointerdown', retry, true);
+		document.addEventListener('touchend', retry, true);
+	}
 
 	private stopFade() {
 		if (this.fade) clearInterval(this.fade);
