@@ -47,9 +47,10 @@
 		display: flex;
 		align-items: center;
 		gap: 6px;
-		background: var(--panel-2);
+		background: var(--tile);
+		box-shadow: var(--tile-shadow);
 		padding: 6px 8px;
-		border-radius: 12px;
+		border-radius: var(--r-sm);
 	}
 	.e {
 		font-size: 22px;

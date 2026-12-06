@@ -135,7 +135,7 @@
 							<span class="v">{truckEmoji(t)}</span>
 							<b>{truckName(t)}</b>
 							<small>⏱ {duration(q.duration)}</small>
-							<small>💵 {num(q.cost)}</small>
+							<small>${num(q.cost)}</small>
 							<small>{q.trucks}× {config.truckCapacity[t]}</small>
 						</button>
 					{/each}
@@ -150,7 +150,7 @@
 				</div>
 
 				<button disabled={busy || !resource || count < 1 || (game.me?.money ?? 0) < quote.cost} onclick={send}>
-					Send for 💵 {num(quote.cost)}
+					Send for ${num(quote.cost)}
 				</button>
 			{/if}
 		{:else}
@@ -182,7 +182,7 @@
 	.dots {
 		flex: 1;
 		text-align: center;
-		border-bottom: 2px dashed var(--accent);
+		border-bottom: 1px dashed var(--c-amber);
 		font-size: 12px;
 		padding-bottom: 2px;
 	}
@@ -192,19 +192,22 @@
 		gap: 6px;
 	}
 	.vehicle {
+		border-radius: var(--r-md);
 		display: flex;
 		flex-direction: column;
 		align-items: center;
 		gap: 2px;
-		background: var(--panel-2);
-		color: var(--text);
+		background: var(--tile);
+		box-shadow: var(--tile-shadow);
+		color: var(--c-text);
 		font-weight: 400;
 		border: 2px solid transparent;
 		padding: 8px 4px;
 		text-transform: capitalize;
 	}
 	.vehicle.on {
-		border-color: var(--accent);
+		border-color: var(--c-amber);
+		background: rgba(255, 196, 107, 0.08);
 	}
 	.v {
 		font-size: 24px;

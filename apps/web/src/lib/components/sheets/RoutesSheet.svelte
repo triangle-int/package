@@ -56,9 +56,10 @@
 		display: flex;
 		align-items: center;
 		gap: 10px;
-		background: var(--panel-2);
+		background: var(--tile);
+		box-shadow: var(--tile-shadow);
 		padding: 8px 10px;
-		border-radius: 12px;
+		border-radius: var(--r-sm);
 		font-size: 14px;
 	}
 	.grow {

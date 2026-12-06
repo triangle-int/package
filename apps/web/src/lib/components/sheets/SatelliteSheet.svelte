@@ -15,7 +15,7 @@
 		busy = true;
 		const r = await game.act(post<{ money: number; businesses: number }>(`/api/satellite/${id}/collect`));
 		busy = false;
-		if (r) game.toast(`+💵 ${num(r.money)} from ${r.businesses} businesses`, 'good');
+		if (r) game.toast(`+$${num(r.money)} from ${r.businesses} businesses`, 'good');
 	}
 </script>
 

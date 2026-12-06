@@ -83,7 +83,7 @@
 					<b>{o.title}</b>
 					<small>{o.note}</small>
 				</span>
-				<span class="price">💵 {num(o.price)}</span>
+				<span class="price">${num(o.price)}</span>
 			</button>
 		{/each}
 	{/if}
@@ -91,11 +91,14 @@
 
 <style>
 	.option {
+		border-radius: var(--r-md);
+		padding: 8px 12px;
 		display: flex;
 		align-items: center;
 		gap: 10px;
-		background: var(--panel-2);
-		color: var(--text);
+		background: var(--tile);
+		box-shadow: var(--tile-shadow);
+		color: var(--c-text);
 		text-align: left;
 		font-weight: 400;
 	}

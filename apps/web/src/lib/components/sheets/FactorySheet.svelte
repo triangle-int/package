@@ -57,7 +57,7 @@
 		<div class="stats">
 			<span>Level <b>{f.level}</b></span>
 			<span>{emoji(f.resource)} {num(factoryPerMinute(f.level, game.boosters))}/min</span>
-			<span>Fee 💵 {num(boostedCost(game.boosters, factoryDailyFee(f.level)))}/day</span>
+			<span>Fee ${num(boostedCost(game.boosters, factoryDailyFee(f.level)))}/day</span>
 		</div>
 		<div class="card">
 			<ItemRow name={f.resource} count={stock} />
@@ -97,12 +97,15 @@
 		gap: 8px;
 	}
 	.pick {
+		border-radius: var(--r-md);
+		padding: 10px 4px;
 		display: flex;
 		flex-direction: column;
 		align-items: center;
 		gap: 4px;
-		background: var(--panel-2);
-		color: var(--text);
+		background: var(--tile);
+		box-shadow: var(--tile-shadow);
+		color: var(--c-text);
 		font-weight: 400;
 	}
 	.pick span {
