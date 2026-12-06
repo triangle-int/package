@@ -151,15 +151,14 @@
 
 	// ---- Camera: a slow tour of where players are, cut short by new events --------
 
-	/** Cities to show while the world is still quiet. */
+	/** Moscow (the first season's play area) while the world is still quiet. */
 	const SHOWCASE: Focus[] = [
-		{ lat: 55.7539, lng: 37.6208, label: 'Moscow' },
-		{ lat: 59.9343, lng: 30.3351, label: 'Saint Petersburg' },
-		{ lat: 55.7963, lng: 49.1088, label: 'Kazan' },
-		{ lat: 42.8746, lng: 74.5698, label: 'Bishkek' },
-		{ lat: 43.2389, lng: 76.8897, label: 'Almaty' },
-		{ lat: 53.9006, lng: 27.559, label: 'Minsk' },
-		{ lat: 41.2995, lng: 69.2401, label: 'Tashkent' }
+		{ lat: 55.7525, lng: 37.6231, label: 'Moscow' },
+		{ lat: 55.7494, lng: 37.5396, label: 'Moscow City' },
+		{ lat: 55.7298, lng: 37.6034, label: 'Gorky Park' },
+		{ lat: 55.8263, lng: 37.6377, label: 'VDNKh' },
+		{ lat: 55.7601, lng: 37.6187, label: 'Teatralnaya' },
+		{ lat: 55.7766, lng: 37.6553, label: 'Three Stations' }
 	];
 
 	/** Where players have built the most: the busiest ~10 km squares. */
@@ -231,7 +230,7 @@
 		map = new maplibregl.Map({
 			container: el,
 			style: midnightStyle,
-			center: [62, 50],
+			center: [37.62, 55.75],
 			zoom: touch ? 1.4 : 2.1,
 			pitch: 0,
 			maxPitch: 70,

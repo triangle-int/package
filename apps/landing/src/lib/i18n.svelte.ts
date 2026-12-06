@@ -8,11 +8,11 @@ export type Lang = 'en' | 'ru';
 const en = {
 	title: 'Package: build a delivery empire on the real map',
 	description:
-		'A multiplayer tycoon on the real world map. Open businesses, run factories, send trucks down real roads and trade with other players. Watch the world live, right now.',
+		'A multiplayer tycoon on the real map of Moscow. Open businesses, run factories, send trucks down real roads and trade with other players. Watch the world live, right now.',
 	live: 'Live',
 	connecting: 'Connecting',
 	h1: 'Build a delivery empire on the real map',
-	lead: 'Open businesses on real streets, run factories, send trucks down real roads and trade with players around the world. Everything on this map is happening right now.',
+	lead: 'Open businesses on real streets, run factories, send trucks down real roads and trade with other players. Everything on this map is happening right now.',
 	play: 'Play in browser',
 	telegram: 'Play in Telegram',
 	free: 'Free to play. No download.',
@@ -35,16 +35,16 @@ const en = {
 	day: 'd',
 	featuresTitle: 'One map. Every player. In real time.',
 	features: [
-		['🏪', 'Businesses that earn while you sleep', 'Put a business on any street of a real city. It makes money around the clock; collect it and upgrade it to earn more.'],
+		['🏪', 'Businesses that earn while you sleep', 'Put a business on any street of the city. It makes money around the clock; collect it and upgrade it to earn more.'],
 		['🏭', 'Factories and real roads', 'Produce resources and send trucks between your buildings. They drive real roads, and everyone sees them move.'],
 		['📈', 'Markets run by players', 'Sell what you make to other players or to the state market. Prices come from the people who play.'],
-		['✈️', 'Taxi across town, fly across the world', 'No GPS needed. Ride a taxi around your city or fly to any airport and build there.'],
+		['✈️', 'Taxi across town, planes from the airport', 'No GPS needed. Ride a taxi anywhere in the city, or head to the airport and fly.'],
 		['🛰️', 'Satellites', 'Collect from many businesses at once and reach further across the city.'],
 		['🤝', 'A world you share', 'Every building, truck and plane belongs to a real player. Find your neighbours and outgrow them.']
 	],
 	stepsTitle: 'Start in a minute',
 	steps: [
-		['1', 'Pick your city', 'Any city with 100 000 people or more, anywhere in the world.'],
+		['1', 'Start in Moscow', 'The first season is in Moscow, so every player is close by. More cities later.'],
 		['2', 'Build your first business', 'Tap a spot on the street and it starts earning.'],
 		['3', 'Grow', 'Factories, warehouses, trucks, markets and flights to other cities.']
 	],
@@ -57,11 +57,11 @@ const en = {
 const ru: typeof en = {
 	title: 'Package: построй империю доставки на настоящей карте',
 	description:
-		'Многопользовательский тайкун на карте реального мира. Открывай бизнесы, запускай заводы, отправляй грузовики по настоящим дорогам и торгуй с другими игроками. Смотри, что происходит прямо сейчас.',
+		'Многопользовательский тайкун на настоящей карте Москвы. Открывай бизнесы, запускай заводы, отправляй грузовики по настоящим дорогам и торгуй с другими игроками. Смотри, что происходит прямо сейчас.',
 	live: 'В эфире',
 	connecting: 'Подключение',
 	h1: 'Построй империю доставки на настоящей карте',
-	lead: 'Открывай бизнесы на реальных улицах, запускай заводы, отправляй грузовики по настоящим дорогам и торгуй с игроками со всего мира. Все, что на этой карте, происходит прямо сейчас.',
+	lead: 'Открывай бизнесы на реальных улицах, запускай заводы, отправляй грузовики по настоящим дорогам и торгуй с другими игроками. Все, что на этой карте, происходит прямо сейчас.',
 	play: 'Играть в браузере',
 	telegram: 'Играть в Telegram',
 	free: 'Бесплатно. Без скачивания.',
@@ -84,16 +84,16 @@ const ru: typeof en = {
 	day: ' д',
 	featuresTitle: 'Одна карта. Все игроки. В реальном времени.',
 	features: [
-		['🏪', 'Бизнес, который зарабатывает, пока ты спишь', 'Поставь бизнес на любой улице настоящего города. Он приносит деньги круглые сутки: собирай их и улучшай его, чтобы зарабатывать больше.'],
+		['🏪', 'Бизнес, который зарабатывает, пока ты спишь', 'Поставь бизнес на любой улице города. Он приносит деньги круглые сутки: собирай их и улучшай его, чтобы зарабатывать больше.'],
 		['🏭', 'Заводы и настоящие дороги', 'Производи ресурсы и отправляй грузовики между своими зданиями. Они едут по реальным дорогам, и все видят, как они движутся.'],
 		['📈', 'Рынки, где цены задают игроки', 'Продавай то, что производишь, другим игрокам или государственному рынку. Цены задают сами игроки.'],
-		['✈️', 'Такси по городу, самолеты по миру', 'GPS не нужен. Катайся на такси по своему городу или лети в любой аэропорт и строй там.'],
+		['✈️', 'Такси по городу, самолеты из аэропорта', 'GPS не нужен. Езжай на такси в любую точку города или отправляйся в аэропорт и лети.'],
 		['🛰️', 'Спутники', 'Собирай деньги сразу со многих бизнесов и дотягивайся дальше по городу.'],
 		['🤝', 'Общий мир', 'Каждое здание, грузовик и самолет принадлежат живому игроку. Найди соседей и обгони их.']
 	],
 	stepsTitle: 'Начни за минуту',
 	steps: [
-		['1', 'Выбери город', 'Любой город от 100 000 жителей, в любой точке мира.'],
+		['1', 'Начни в Москве', 'Первый сезон проходит в Москве, так что все игроки рядом. Другие города позже.'],
 		['2', 'Построй первый бизнес', 'Нажми на место на улице, и он начнет зарабатывать.'],
 		['3', 'Расти', 'Заводы, склады, грузовики, рынки и перелеты в другие города.']
 	],
