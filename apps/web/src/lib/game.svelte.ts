@@ -1,4 +1,4 @@
-import { areasForView, BOOSTER, decodePath, distance, pathStops, TAXI, travelPosition } from '@package/game';
+import { areasForView, BOOSTER, decodePath, pathStops, travelPosition } from '@package/game';
 import { supabase } from './auth';
 import { ApiError, get } from './api';
 import { errorText } from './errors';
@@ -16,7 +16,7 @@ export type Panel =
 	| { kind: 'trades' }
 	| { kind: 'solo' }
 	| { kind: 'boosters' }
-	| { kind: 'travel'; to?: { lat: number; lng: number } }
+	| { kind: 'travel'; to?: { lat: number; lng: number }; airport?: string; tab?: 'go' | 'plane' }
 	| { kind: 'profile' };
 
 type Toast = { id: number; text: string; tone: 'info' | 'error' | 'good' };
@@ -47,8 +47,8 @@ class Game {
 		return {
 			from: t.from,
 			to: t.to,
-			/** Taxi rides are short; anything longer is a flight. */
-			flight: distance(t.from, t.to) > TAXI.maxM,
+			mode: t.mode,
+			flight: t.mode === 'plane',
 			path,
 			stops: path ? pathStops(path) : undefined,
 			departsAt: new Date(t.departsAt).getTime(),

@@ -41,7 +41,7 @@
 		{:else if p.kind === 'boosters'}
 			<BoostersSheet />
 		{:else if p.kind === 'travel'}
-			<TravelSheet to={p.to} />
+			<TravelSheet to={p.to} airport={p.airport} tab={p.tab} />
 		{:else if p.kind === 'profile'}
 			<ProfileSheet />
 		{/if}

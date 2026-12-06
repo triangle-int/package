@@ -38,3 +38,21 @@ test("new players start inside the city they picked", async () => {
   expect(findCities(rows, "", { skip: 0 })[0]!.id).toBe(1);
   expect(city(rows, -1)).toBeNull();
 });
+
+test("airports: where you are, nearest, search", async () => {
+  const { airportAt, findAirports, nearestAirports, planeQuote, AIRPORT } = await import("@package/game");
+  const rows = (await import("@package/game/airports.json")).default as import("@package/game").AirportRow[];
+  const bishkek = { lat: 42.8746, lng: 74.5698 };
+  expect(airportAt(rows, bishkek)).toBeNull();
+  const [nearest] = nearestAirports(rows, bishkek, 1);
+  expect(nearest!.id).toBe("FRU");
+  expect(airportAt(rows, { lat: 43.07, lng: 74.48 })!.id).toBe("FRU");
+  expect(nearest!.metres).toBeGreaterThan(AIRPORT.radiusM);
+  expect(findAirports(rows, "ala")[0]!.id).toBe("ALA");
+  expect(findAirports(rows, "moscow").map((a) => a.id)).toContain("SVO");
+  expect(findAirports(rows, "", { country: "KG", limit: 2 }).map((a) => a.country)).toEqual(["KG", "KG"]);
+  expect(findAirports(rows, "fru", { skip: "FRU" }).some((a) => a.id === "FRU")).toBe(false);
+  const q = planeQuote(nearest!, findAirports(rows, "ALA")[0]!);
+  expect(q.boardingSeconds).toBeGreaterThan(0);
+  expect(q.seconds).toBeGreaterThan(q.boardingSeconds);
+});
