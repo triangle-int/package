@@ -4,7 +4,6 @@
 	import GameMap from '#lib/components/GameMap.svelte';
 	import Hud from '#lib/components/Hud.svelte';
 	import Panels from '#lib/components/Panels.svelte';
-	import SignIn from '#lib/components/SignIn.svelte';
 	import CreateAccount from '#lib/components/CreateAccount.svelte';
 	import Toasts from '#lib/components/Toasts.svelte';
 	import Sheet from '#lib/components/Sheet.svelte';
@@ -12,6 +11,11 @@
 	import { supabase } from '#lib/auth.ts';
 
 	let map: GameMap | undefined = $state();
+
+	// Signing in happens on the main menu, so signing out goes back to it.
+	$effect(() => {
+		if ($session === null) game.menu = true;
+	});
 
 	// Signed in: load the player, then keep a live connection.
 	$effect(() => {
@@ -29,8 +33,6 @@
 	<MainMenu />
 {:else if $session === undefined || ($session && game.me === undefined && !game.banned)}
 	<div class="loading glass">Loading...</div>
-{:else if !$session}
-	<SignIn />
 {:else if game.banned}
 	<Sheet title="Banned" closable={false}>
 		<p>This account is banned. If you think this is a mistake, contact us.</p>

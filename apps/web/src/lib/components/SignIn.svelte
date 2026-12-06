@@ -1,6 +1,6 @@
+<!-- Sign-in options, shown in the main menu card while signed out. -->
 <script lang="ts">
 	import { supabase } from '#lib/auth.ts';
-	import Sheet from './Sheet.svelte';
 	import { startTelegramLogin, telegramInfo, telegramLoginError, type TelegramInfo } from '#lib/telegram.ts';
 
 	let tgLogin = $state<TelegramInfo['login']>(null);
@@ -32,11 +32,10 @@
 	const apple = () => supabase.auth.signInWithOAuth({ provider: 'apple', options: { redirectTo: location.origin } });
 </script>
 
-<Sheet title="Welcome to Package" closable={false}>
-	<p class="muted">Build businesses and factories in cities around the world, and ship goods between them.</p>
+<div class="signin">
 	{#if !codeSent}
 		<form class="row" onsubmit={(e) => (e.preventDefault(), sendCode())}>
-			<input type="email" placeholder="you@example.com" bind:value={email} required autocomplete="email" />
+			<input type="email" placeholder="Email" bind:value={email} required autocomplete="email" />
 			<button disabled={busy}>Email me a code</button>
 		</form>
 		{#if tgLogin}
@@ -59,9 +58,18 @@
 	{/if}
 	{#if error}<p class="err">{error}</p>{/if}
 	{#if $telegramLoginError}<p class="err">{$telegramLoginError}</p>{/if}
-</Sheet>
+</div>
 
 <style>
+	.signin {
+		display: flex;
+		flex-direction: column;
+		gap: var(--s-3);
+	}
+	.signin .err {
+		font-size: var(--t-sm);
+		text-align: center;
+	}
 	.telegram {
 		background: #2aabee;
 		color: #fff;
