@@ -9,7 +9,7 @@ import { entityCols, inBox, playerPosition, pointAt, type Bounds } from "./entit
 import { onlinePlayers } from "./events";
 import { playerInventory } from "./inventory";
 import { assertNotBanned, getPlayer, lockPlayer, startingPlayer } from "./player";
-import { travelMode } from "./travel";
+import { taxiOrder, travelMode } from "./travel";
 
 /** A random starting spot inside the city a new player picked. */
 export function startIn(cityId: number) {
@@ -44,10 +44,11 @@ export async function me(q: Q, userId: string) {
   const p = await getPlayer(q, userId);
   if (!p) return null;
   await assertNotBanned(q, userId);
-  const [inventory, boosters, at] = await Promise.all([
+  const [inventory, boosters, at, taxi] = await Promise.all([
     playerInventory(q, userId),
     listBoosters(q, userId),
     playerPosition(q, userId),
+    taxiOrder(q, userId),
   ]);
   const travel =
     at?.arrivesAt && at.departsAt
@@ -60,7 +61,7 @@ export async function me(q: Q, userId: string) {
           mode: await travelMode(q, at.id),
         }
       : null;
-  return { ...p, lat: at?.lat ?? 0, lng: at?.lng ?? 0, travel, inventory, boosters };
+  return { ...p, lat: at?.lat ?? 0, lng: at?.lng ?? 0, travel, taxi, inventory, boosters };
 }
 
 /**

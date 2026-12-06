@@ -48,7 +48,21 @@
 	<span class="gems" aria-label="Gems"><Gem size={15} /> {num(me.gems)}</span>
 </div>
 
-{#if game.travel}
+{#if game.taxi && !game.travel}
+	<div class="trip">
+		<button class="secondary" onclick={() => game.open({ kind: 'travel' })}>
+			<Icon name="taxi" size={16} />
+			{#if game.taxi.here}
+				Your taxi is here
+			{:else}
+				Taxi arrives in <span class="eta">{duration((game.taxi.arrivesAt - game.now) / 1000)}</span>
+			{/if}
+		</button>
+		{#if game.taxi.here}
+			<button class="stop" onclick={() => game.boardTaxi()}>Get in</button>
+		{/if}
+	</div>
+{:else if game.travel}
 	<div class="trip">
 	<button class="secondary" onclick={() => game.open({ kind: 'travel' })}>
 		{#if game.travel.flight && game.now < game.travel.departsAt}

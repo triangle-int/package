@@ -2,10 +2,11 @@
 	import { onMount, untrack } from 'svelte';
 	import { sfx } from '#lib/sfx.ts';
 	import * as maplibregl from 'maplibre-gl';
+	import { cellToBoundary } from 'h3-js';
 	import 'maplibre-gl/dist/maplibre-gl.css';
 	// Bundle MapLibre's worker so it loads from our own origin.
 	import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url';
-	import { airportAt, BUILD_RADIUS_M, decodePath, distance, greatCircleLine, pathStops, pointAlong, travelHeading, travelPosition, type AirportRow, type Path } from '@package/game';
+	import { airportAt, BUILD_RADIUS_M, cellCenter, cellOf, TAXI_CLASSES, decodePath, distance, greatCircleLine, pathStops, pointAlong, travelHeading, travelPosition, type AirportRow, type Path } from '@package/game';
 	import { game } from '#lib/game.svelte.ts';
 	import { midnightStyle } from '#lib/map/midnight.ts';
 	import { setPlacesMap } from '#lib/map/places.ts';
@@ -92,6 +93,11 @@
 		);
 	}
 
+	function hexagon(cell: string): Feature {
+		const ring = cellToBoundary(cell, true);
+		return { type: 'Feature', properties: {}, geometry: { type: 'Polygon', coordinates: [[...ring, ring[0]]] } };
+	}
+
 	const source = (id: string) => map?.getSource(id) as maplibregl.GeoJSONSource | undefined;
 
 	function bounds() {
@@ -141,6 +147,20 @@
 				type: 'line',
 				source: 'radius',
 				paint: { 'line-color': '#ffc46b', 'line-width': 1.2, 'line-opacity': 0.5 }
+			});
+			// The grid cell under the last tap: where a building would go, or where the taxi stops.
+			map.addSource('cell', { type: 'geojson', data: empty });
+			map.addLayer({
+				id: 'cell',
+				type: 'fill',
+				source: 'cell',
+				paint: { 'fill-color': '#ffc46b', 'fill-opacity': 0.22 }
+			});
+			map.addLayer({
+				id: 'cell-edge',
+				type: 'line',
+				source: 'cell',
+				paint: { 'line-color': '#ffd9a0', 'line-width': 2, 'line-opacity': 0.95 }
 			});
 			map.addLayer({
 				id: 'routes',
@@ -317,11 +337,20 @@
 			map.on('mouseleave', layer, () => (map.getCanvas().style.cursor = ''));
 		}
 
-		// Trucks move along straight lines; redraw their positions a few times a second.
-		const timer = setInterval(drawTrucks, 250);
+		// One frame loop moves everything that moves: trucks, other players, and my own trip.
+		let frame = 0;
+		const tick = () => {
+			const now = Date.now();
+			for (const f of movers) f(now);
+			frame = requestAnimationFrame(tick);
+		};
+		frame = requestAnimationFrame(tick);
+		movers.add(drawTrucks);
+		movers.add(drawPlayers);
 		setPlacesMap(map);
 		return () => {
-			clearInterval(timer);
+			cancelAnimationFrame(frame);
+			movers.clear();
 			setPlacesMap(null);
 			map.remove();
 		};
@@ -450,13 +479,15 @@
 		const myId = game.me?.id;
 		// A taxi you're about to order: draw its route before you go, like a taxi app does.
 		const p = game.panel;
+		// The taxi you ordered, on its way to you.
+		const pickupLine = pickup && !pickupHere ? [{ from: pickup.from, to: pickup.to, ownerId: myId, flight: false, route: pickup.route ?? null }] : [];
 		const preview =
-			p?.kind === 'travel' && p.to && !game.travel && game.position
+			p?.kind === 'travel' && p.to && !game.travel && !game.me?.taxi && game.position
 				? [{ from: game.position, to: p.to, ownerId: myId, flight: false, route: game.previewRoute }]
 				: [];
 		source('routes')?.setData(
 			fc(
-				[...game.trucks, ...(game.travel ? [{ ...game.travel, ownerId: myId }] : []), ...preview].map((t) => ({
+				[...game.trucks, ...(game.travel ? [{ ...game.travel, ownerId: myId }] : []), ...preview, ...pickupLine].map((t) => ({
 					type: 'Feature' as const,
 					properties: { mine: t.ownerId === myId },
 					geometry: {
@@ -475,7 +506,44 @@
 			)
 		);
 		for (const type of new Set(game.trucks.map((t) => t.type))) ensureImage(`t:${type}`, truckImage(type));
-		drawTrucks();
+	});
+
+	// The taxi you ordered: a car emoji that drives to you along its road, then waits beside you.
+	const pickup = $derived(game.me?.taxi ?? null);
+	const pickupHere = $derived(!!game.taxi?.here);
+	$effect(() => {
+		const t = pickup;
+		if (!ready || !t) return;
+		const div = document.createElement('div');
+		div.className = 'taxi-car';
+		div.textContent = TAXI_CLASSES.find((c) => c.id === t.class)?.emoji ?? '🚕';
+		// A little to the side, so it pulls up next to your avatar rather than on top of it.
+		const marker = new maplibregl.Marker({ element: div, offset: [24, -4] }).setLngLat([t.from.lng, t.from.lat]).addTo(map);
+		// Show where it's coming from and you, like a taxi app does after you order.
+		if (!untrack(() => game.taxi?.here)) {
+			const sheet = document.querySelector('.sheet')?.getBoundingClientRect().height ?? 200;
+			map.fitBounds(
+				[
+					[Math.min(t.from.lng, t.to.lng), Math.min(t.from.lat, t.to.lat)],
+					[Math.max(t.from.lng, t.to.lng), Math.max(t.from.lat, t.to.lat)]
+				],
+				{ padding: { top: 170, bottom: sheet + 60, left: 60, right: 60 }, maxZoom: 16.5, pitch: map.getPitch(), bearing: map.getBearing(), duration: 700 }
+			);
+		}
+		let frame = 0;
+		const step = () => {
+			const g = untrack(() => game.taxi);
+			if (g) {
+				const at = travelPosition(g, Date.now());
+				marker.setLngLat([at.lng, at.lat]);
+			}
+			frame = requestAnimationFrame(step);
+		};
+		frame = requestAnimationFrame(step);
+		return () => {
+			cancelAnimationFrame(frame);
+			marker.remove();
+		};
 	});
 
 	// Decoded truck roads, kept while trucks are on the map so frames don't decode again.
@@ -491,9 +559,15 @@
 		return r;
 	}
 
-	function drawTrucks() {
+	// Everything that moves registers here and is called once per animation frame.
+	const movers = new Set<(now: number) => void>();
+
+	let hadTrucks = false;
+	function drawTrucks(now: number) {
 		if (!ready) return;
-		const now = Date.now();
+		// Nothing to move: skip the GeoJSON upload, but clear the last frame once.
+		if (!game.trucks.length && !hadTrucks) return;
+		hadTrucks = game.trucks.length > 0;
 		source('trucks')?.setData(
 			fc(
 				game.trucks.map((t) => {
@@ -513,13 +587,44 @@
 		);
 	}
 
+	// Other players: the server only sends where they are now, so glide from where we drew
+	// them last to the new spot instead of jumping.
+	const GLIDE_MS = 1000;
+	type Glide = { from: { lat: number; lng: number }; to: { lat: number; lng: number }; at: number; icon: string };
+	const glides = new Map<string, Glide>();
+	let playersDirty = false;
+	function glideAt(g: Glide, now: number) {
+		const k = Math.min(1, (now - g.at) / GLIDE_MS);
+		const e = k * (2 - k); // ease out
+		return { lat: g.from.lat + (g.to.lat - g.from.lat) * e, lng: g.from.lng + (g.to.lng - g.from.lng) * e };
+	}
 	$effect(() => {
 		if (!ready) return;
-		const list = game.players.map((p) => ({ p, icon: `a:${p.avatar}` }));
-		Promise.all(list.map(({ p, icon }) => ensureImage(icon, avatarImage(p.avatar)))).then(() =>
-			source('players')?.setData(fc(list.map(({ p, icon }) => pt(p.lng, p.lat, { icon }))))
-		);
+		const list = game.players;
+		const now = Date.now();
+		Promise.all(list.map((p) => ensureImage(`a:${p.avatar}`, avatarImage(p.avatar)))).then(() => {
+			const seen = new Set<string>();
+			for (const p of list) {
+				seen.add(p.id);
+				const old = glides.get(p.id);
+				const to = { lat: p.lat, lng: p.lng };
+				const icon = `a:${p.avatar}`;
+				if (!old) glides.set(p.id, { from: to, to, at: now, icon });
+				else if (old.to.lat !== to.lat || old.to.lng !== to.lng) glides.set(p.id, { from: glideAt(old, now), to, at: now, icon });
+				else old.icon = icon;
+			}
+			for (const id of glides.keys()) if (!seen.has(id)) glides.delete(id);
+			playersDirty = true;
+		});
 	});
+	function drawPlayers(now: number) {
+		if (!ready) return;
+		let moving = false;
+		for (const g of glides.values()) if (now - g.at < GLIDE_MS) moving = true;
+		if (!moving && !playersDirty) return;
+		playersDirty = moving;
+		source('players')?.setData(fc([...glides.values()].map((g) => { const p = glideAt(g, now); return pt(p.lng, p.lat, { icon: g.icon }); })));
+	}
 
 	// My character: avatar marker and build radius. The camera follows until the map is dragged.
 	// During a trip a frame loop below moves the marker, so this only handles standing still.
@@ -535,7 +640,7 @@
 	$effect(() => {
 		const p = game.panel;
 		const from = untrack(() => game.position);
-		if (!ready || p?.kind !== 'travel' || !p.to || untrack(() => game.travel) || !from) return;
+		if (!ready || p?.kind !== 'travel' || !p.to || untrack(() => game.travel || game.me?.taxi) || !from) return;
 		const to = p.to;
 		const t = setTimeout(() => {
 			const sheet = document.querySelector('.sheet')?.getBoundingClientRect().height ?? 360;
@@ -587,9 +692,8 @@
 		let drawn = 0;
 		chase = false;
 		if (flight && follow && !untrack(() => game.showcase)) fitRoute(t);
-		let frame = 0;
-		const step = () => {
-			const g = travelPosition(t, Date.now());
+		const step = (now: number) => {
+			const g = travelPosition(t, now);
 			placeMe(g);
 			// The build circle comes along on foot and by taxi, redrawn a few times a second.
 			if (!flight && performance.now() - drawn > 200) {
@@ -599,13 +703,12 @@
 			const el = me?.getElement();
 			el?.classList.add(flight ? 'flying' : t.mode === 'walk' ? 'walking' : 'riding');
 			// The plane emoji is turned 45deg in CSS to point north; turn it to the plane's heading on the map.
-			if (flight) el?.style.setProperty('--heading', `${travelHeading(t, Date.now()) - map.getBearing()}deg`);
+			if (flight) el?.style.setProperty('--heading', `${travelHeading(t, now) - map.getBearing()}deg`);
 			if (follow && (!flight || chase) && !map.isMoving()) map.jumpTo({ center: [g.lng, g.lat] });
-			frame = requestAnimationFrame(step);
 		};
-		frame = requestAnimationFrame(step);
+		movers.add(step);
 		return () => {
-			cancelAnimationFrame(frame);
+			movers.delete(step);
 			me?.getElement().classList.remove('flying', 'riding', 'walking');
 		};
 	});
@@ -619,7 +722,11 @@
 		if (!ready) return;
 		// A pin where you'll build, where a taxi would take you, or where you're headed.
 		const p = game.panel;
-		const at = p?.kind === 'build' ? p.at : p?.kind === 'travel' && p.to && !game.travel ? p.to : (game.travel?.to ?? null);
+		const tapped = p?.kind === 'build' ? p.at : p?.kind === 'travel' && p.to && !game.travel ? p.to : null;
+		// Outline the cell that was tapped. Buildings sit in the middle of their cell, so the build pin goes there.
+		const cell = tapped ? cellOf(tapped) : null;
+		source('cell')?.setData(cell ? fc([hexagon(cell)]) : empty);
+		const at = p?.kind === 'build' && cell ? cellCenter(cell) : (tapped ?? game.travel?.to ?? null);
 		if (!at) {
 			pinMarker?.remove();
 			pinMarker = null;
@@ -702,6 +809,11 @@
 		width: 44px;
 		height: 44px;
 		filter: drop-shadow(0 2px 4px rgba(0, 0, 0, 0.7));
+	}
+	:global(.taxi-car) {
+		font-size: 30px;
+		line-height: 1;
+		filter: drop-shadow(0 3px 6px rgba(0, 0, 0, 0.7));
 	}
 	:global(.pin-label) {
 		position: absolute;

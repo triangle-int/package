@@ -59,6 +59,22 @@ class Game {
 			arrivesAt: new Date(t.arrivesAt).getTime()
 		};
 	});
+	/** A taxi you ordered, driving to you (`here` false) or waiting for you to get in. */
+	taxi = $derived.by(() => {
+		const t = this.me?.taxi;
+		if (!t) return null;
+		const path = t.route ? decodePath(t.route) : null;
+		const arrivesAt = new Date(t.arrivesAt).getTime();
+		return {
+			...t,
+			path,
+			stops: path ? pathStops(path) : undefined,
+			departsAt: new Date(t.departsAt).getTime(),
+			arrivesAt,
+			waitUntil: new Date(t.waitUntil).getTime(),
+			here: this.now >= arrivesAt
+		};
+	});
 	/** Where the player's character is: game state on the server, moved by taxi, plane or (opted in) GPS. */
 	position = $derived(
 		this.travel
@@ -95,6 +111,11 @@ class Game {
 	constructor() {
 		// While a trip is on, move the character and pick up the arrival a moment after it lands.
 		setInterval(() => {
+			if (this.me?.taxi) {
+				this.now = Date.now();
+				// The taxi gives up waiting: pick up the refund.
+				if (this.now > new Date(this.me.taxi.waitUntil).getTime() + 2000 && this.now % 5000 < 1000) this.loadMe().catch(() => {});
+			}
 			if (!this.travel) return;
 			this.now = Date.now();
 			if (this.now > this.travel.arrivesAt + 2000 && this.now % 5000 < 1000) this.loadMe().catch(() => {});
@@ -146,6 +167,13 @@ class Game {
 	/** Stop walking where you are now. */
 	stopWalk() {
 		return this.act(post('/api/travel/stop', {}), 'Stopped');
+	}
+	/** Get in the taxi that's waiting for you. */
+	boardTaxi() {
+		return this.act(post('/api/travel/board', {}), '🚕 On your way');
+	}
+	cancelTaxi() {
+		return this.act(post('/api/travel/cancel', {}), 'Taxi cancelled, money back');
 	}
 
 	async loadMe() {
