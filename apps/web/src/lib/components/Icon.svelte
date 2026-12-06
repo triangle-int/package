@@ -13,6 +13,9 @@
 		tag: 'M3 12V4h8l10 10-8 8z M8 7.2a1.8 1.8 0 1 0 0.01 0z',
 		factory: 'M3 20V10l5 3v-3l5 3V5h7v15z',
 		close: 'M6 6l12 12 M18 6L6 18',
+		sound: 'M4 10v4h4l5 4V6L8 10z M16 9a4 4 0 0 1 0 6 M18.5 6.5a7.5 7.5 0 0 1 0 11',
+		muted: 'M4 10v4h4l5 4V6L8 10z M16 10l4 4 M20 10l-4 4',
+		news: 'M21 4L3 11l6 2 2 6 3-4 5 4z M9 13l8-6',
 		back: 'M15 5l-7 7 7 7'
 	} as const;
 	export type IconName = keyof typeof paths;

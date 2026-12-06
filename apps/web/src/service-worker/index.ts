@@ -5,7 +5,10 @@ const sw = self as unknown as ServiceWorkerGlobalScope;
 const CACHE = `package-${version}`;
 const abs = (p: string) => '/' + p.replace(/^\//, '');
 // Game art (static/img) is cached on first use instead of at install, to keep installs small.
-const ASSETS = [...immutable, ...assets].map((f) => abs(f.path)).filter((p) => !p.startsWith('/img/'));
+// Music (static/audio) is streamed and never cached: it is large and the browser asks for ranges.
+const ASSETS = [...immutable, ...assets]
+	.map((f) => abs(f.path))
+	.filter((p) => !p.startsWith('/img/') && !p.startsWith('/audio/'));
 
 sw.addEventListener('install', (event) => {
 	event.waitUntil(caches.open(CACHE).then((c) => c.addAll(ASSETS)).then(() => sw.skipWaiting()));
@@ -24,7 +27,7 @@ sw.addEventListener('activate', (event) => {
 sw.addEventListener('fetch', (event) => {
 	const url = new URL(event.request.url);
 	if (event.request.method !== 'GET' || url.origin !== sw.location.origin) return;
-	if (url.pathname.startsWith('/api/')) return;
+	if (url.pathname.startsWith('/api/') || url.pathname.startsWith('/audio/')) return;
 	event.respondWith(
 		caches.open(CACHE).then(async (cache) => {
 			if (ASSETS.includes(url.pathname) || url.pathname.startsWith('/img/')) {

@@ -22,6 +22,7 @@ type WebApp = {
 	setBackgroundColor?(c: string): void;
 	setBottomBarColor?(c: string): void;
 	openInvoice(url: string, cb?: (status: InvoiceStatus) => void): void;
+	openTelegramLink?(url: string): void;
 	BackButton: { show(): void; hide(): void; onClick(f: () => void): void; offClick(f: () => void): void };
 	HapticFeedback?: { impactOccurred(s: 'light' | 'medium' | 'heavy'): void; notificationOccurred(t: 'error' | 'success' | 'warning'): void };
 };
@@ -217,4 +218,10 @@ export function haptic(kind: 'light' | 'medium' | 'heavy' | 'success' | 'error' 
 	if (!h) return;
 	if (kind === 'success' || kind === 'error' || kind === 'warning') h.notificationOccurred(kind);
 	else h.impactOccurred(kind);
+}
+
+/** Opens a t.me link: inside Telegram without leaving the Mini App, elsewhere in a new tab. */
+export function openTelegramLink(url: string) {
+	if (app?.openTelegramLink) app.openTelegramLink(url);
+	else window.open(url, '_blank', 'noopener');
 }

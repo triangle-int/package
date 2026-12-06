@@ -33,6 +33,10 @@ class Game {
 	center = $state<{ lat: number; lng: number } | null>(null);
 	/** Set to move the map somewhere (the city picker on the create-player screen). */
 	lookAt = $state<{ lat: number; lng: number; zoom: number } | null>(null);
+	/** The main menu is up: shown on every launch until the player taps Play. */
+	menu = $state(true);
+	/** While the menu is up, the camera idles over this city, turning slowly. */
+	showcase = $state<{ lat: number; lng: number; bearing: number } | null>(null);
 	/** Ticks every second while travelling, so the character moves along. */
 	now = $state(Date.now());
 	travel = $derived(

@@ -8,6 +8,7 @@
 	import CreateAccount from '#lib/components/CreateAccount.svelte';
 	import Toasts from '#lib/components/Toasts.svelte';
 	import Sheet from '#lib/components/Sheet.svelte';
+	import MainMenu from '#lib/components/MainMenu.svelte';
 	import { supabase } from '#lib/auth.ts';
 
 	let map: GameMap | undefined = $state();
@@ -24,7 +25,9 @@
 	<GameMap bind:this={map} />
 {/key}
 
-{#if $session === undefined || ($session && game.me === undefined && !game.banned)}
+{#if game.menu}
+	<MainMenu />
+{:else if $session === undefined || ($session && game.me === undefined && !game.banned)}
 	<div class="loading glass">Loading...</div>
 {:else if !$session}
 	<SignIn />
