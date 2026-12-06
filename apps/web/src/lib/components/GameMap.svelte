@@ -413,10 +413,17 @@
 <div class="map" bind:this={el}></div>
 
 <style>
+	/* In the installed iOS PWA a fixed inset: 0 stops above the home indicator, leaving a black
+	   strip. Reach past it by the bottom safe area so the map runs edge to edge. */
 	.map {
 		position: fixed;
 		inset: 0;
+		bottom: calc(-1 * env(safe-area-inset-bottom));
 		background: #000;
+	}
+	.map :global(.maplibregl-ctrl-bottom-left),
+	.map :global(.maplibregl-ctrl-bottom-right) {
+		bottom: env(safe-area-inset-bottom);
 	}
 	:global(.me.flying)::after,
 	:global(.me.riding)::after {
