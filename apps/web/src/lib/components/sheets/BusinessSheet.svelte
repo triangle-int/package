@@ -64,7 +64,7 @@
 				<p class="muted">
 					{capIn > 0 ? `Stops filling in ${duration(capIn)}` : 'Full: collect to keep earning'}
 				</p>
-				<button disabled={ready <= 0} onclick={() => game.act(post(`/api/business/${id}/collect`), `+$${num(ready)}`, 'cash')}>
+				<button disabled={ready <= 0} onclick={() => game.act(post(`/api/business/${id}/collect`), `+$${num(ready)}`, 'collect')}>
 					Collect
 				</button>
 			</div>

@@ -28,8 +28,10 @@ const SOUNDS = {
 	/** A truck set off on its route. */
 	connection: 'connection',
 	/** Any message that pops up. */
-	notification: 'notification'
-} as const;
+	notification: 'notification',
+	/** Collecting a business: one of five soft beeps (C6 to C7), picked at random each time. */
+	collect: ['collect-1', 'collect-2', 'collect-3', 'collect-4', 'collect-5']
+} as const satisfies Record<string, string | readonly string[]>;
 
 export type Sound = keyof typeof SOUNDS;
 
@@ -37,8 +39,19 @@ const VOLUME = 0.7;
 
 let ctx: AudioContext | null = null;
 let out: GainNode | null = null;
-const buffers = new Map<Sound, Promise<AudioBuffer | null>>();
+const buffers = new Map<string, Promise<AudioBuffer | null>>();
+const lastPick = new Map<Sound, string>();
 let last = 0;
+
+/** The file to play: the sound's own, or for a group a random one that isn't the last one played. */
+function pick(name: Sound): string {
+	const files: string | readonly string[] = SOUNDS[name];
+	if (typeof files === 'string') return files;
+	const others = files.filter((f) => f !== lastPick.get(name));
+	const file = others[Math.floor(Math.random() * others.length)];
+	lastPick.set(name, file);
+	return file;
+}
 
 function context() {
 	if (ctx) return ctx;
@@ -51,17 +64,17 @@ function context() {
 	return ctx;
 }
 
-function load(name: Sound) {
-	let p = buffers.get(name);
+function load(file: string) {
+	let p = buffers.get(file);
 	if (!p) {
 		const c = context();
 		p = c
-			? fetch(`/sfx/${SOUNDS[name]}.m4a`)
+			? fetch(`/sfx/${file}.m4a`)
 					.then((r) => r.arrayBuffer())
 					.then((b) => c.decodeAudioData(b))
 					.catch(() => null)
 			: Promise.resolve(null);
-		buffers.set(name, p);
+		buffers.set(file, p);
 	}
 	return p;
 }
@@ -85,7 +98,7 @@ export function play(name: Sound) {
 	if (!c || !out) return;
 	last = performance.now();
 	if (c.state !== 'running') c.resume().catch(() => {});
-	load(name).then((buf) => {
+	load(pick(name)).then((buf) => {
 		if (!buf || !out || !music.on) return;
 		const src = c.createBufferSource();
 		src.buffer = buf;
@@ -102,7 +115,7 @@ export function playQuiet(name: Sound, within = 600) {
 /** Fetches and decodes the sounds ahead of time so the first one isn't late. */
 export function preload() {
 	if (!context()) return;
-	for (const name of Object.keys(SOUNDS) as Sound[]) load(name);
+	for (const files of Object.values(SOUNDS)) for (const file of [files].flat()) load(file);
 }
 
 export const sfx = { play, playQuiet, preload };
