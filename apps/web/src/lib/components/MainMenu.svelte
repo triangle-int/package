@@ -161,7 +161,7 @@
 		display: flex;
 		flex-direction: column;
 		align-items: center;
-		padding: calc(env(safe-area-inset-top) + 12vh) 16px calc(env(safe-area-inset-bottom) + 16px);
+		padding: calc(var(--safe-top) + 12vh) 16px calc(var(--safe-bottom) + 16px);
 		box-sizing: border-box;
 		transition: opacity 0.38s ease;
 	}
@@ -348,7 +348,7 @@
 	}
 	.corner {
 		position: absolute;
-		top: calc(env(safe-area-inset-top) + 12px);
+		top: calc(var(--safe-top) + 12px);
 		right: 12px;
 		display: flex;
 		gap: var(--s-2);

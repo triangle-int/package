@@ -102,7 +102,7 @@
 	}
 	.body {
 		overflow-y: auto;
-		padding: var(--s-3) var(--s-5) calc(env(safe-area-inset-bottom) + var(--s-5));
+		padding: var(--s-3) var(--s-5) calc(var(--safe-bottom) + var(--s-5));
 		display: flex;
 		flex-direction: column;
 		gap: var(--s-4);

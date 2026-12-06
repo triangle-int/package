@@ -18,6 +18,10 @@
 :root {
 	color-scheme: dark;
 
+	/* Insets for notches and, in Telegram fullscreen, Telegram's own buttons (telegram.ts). */
+	--safe-top: env(safe-area-inset-top);
+	--safe-bottom: env(safe-area-inset-bottom);
+
 	/* Ground and surfaces */
 	--c-bg: #000;
 	--c-surface-hi: rgba(32, 33, 38, 0.88);
