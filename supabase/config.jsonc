@@ -500,5 +500,25 @@
       // and column/key alignment. Set to "null" to emit raw, unformatted SQL.
       // "format_options": "{\"keywordCase\":\"upper\",\"indent\":2,\"maxWidth\":180,\"commaStyle\":\"trailing\"}",
     }
+  },
+
+  // Production project. On pushes to main, the Supabase GitHub integration applies the
+  // base config above merged with these overrides (auth URLs and code-only emails).
+  "remotes": {
+    "production": {
+      "project_id": "jbiabquvfwqekweqjdkr",
+      "auth": {
+        "site_url": "https://play.packagegame.com",
+        "additional_redirect_urls": ["https://play.packagegame.com", "http://localhost:5173"],
+        "email": {
+          "otp_length": 6,
+          "otp_expiry": 600,
+          "template": {
+            "magic_link": { "subject": "Your Package sign-in code", "content_path": "./supabase/templates/code.html" },
+            "confirmation": { "subject": "Your Package sign-in code", "content_path": "./supabase/templates/code.html" }
+          }
+        }
+      }
+    }
   }
 }
