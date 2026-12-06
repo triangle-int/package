@@ -1,0 +1,40 @@
+<script lang="ts">
+	import { del, get } from '#lib/api.ts';
+	import { game } from '#lib/game.svelte.ts';
+	import type { Building, Stack } from '#lib/types.ts';
+	import Sheet from '../Sheet.svelte';
+	import ItemRow from '../ItemRow.svelte';
+	import Demolish from './Demolish.svelte';
+
+	let { id }: { id: number } = $props();
+	let s = $state<(Building & { inventory: Stack[] }) | null>(null);
+	let notMine = $state(false);
+
+	$effect(() => {
+		game.version;
+		get<typeof s>(`/api/storage/${id}`).then(
+			(d) => (s = d),
+			() => (notMine = true)
+		);
+	});
+</script>
+
+<Sheet title={s ? `Storage ${s.level + 1}` : 'Storage'}>
+	{#if notMine}
+		<p class="muted">Another player’s storage.</p>
+	{:else if !s}
+		<p class="muted">Loading…</p>
+	{:else}
+		{#if s.inventory.length === 0}
+			<p class="muted">Empty. Send goods here from a factory or a market.</p>
+		{/if}
+		{#each s.inventory as i (i.name)}
+			<ItemRow name={i.name} count={i.count} />
+		{/each}
+		<div class="row">
+			<button class="secondary" onclick={() => game.open({ kind: 'send', fromId: id })}>🚚 Send from here</button>
+			<button class="secondary" onclick={() => game.open({ kind: 'send', toId: id })}>📥 Bring here</button>
+		</div>
+		<Demolish onConfirm={() => game.act(del(`/api/buildings/${id}`), 'Demolished').then((r) => r && game.close())} />
+	{/if}
+</Sheet>

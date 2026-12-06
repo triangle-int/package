@@ -1,0 +1,36 @@
+// Server error codes (kept from the original game) to readable messages.
+const messages: Record<string, string> = {
+	unauthorized: 'Please sign in again.',
+	noAccount: 'Create your player first.',
+	banned: 'This account is banned.',
+	notEnoughMoney: 'Not enough money.',
+	notEnoughGems: 'Not enough gems.',
+	notEnoughResources: 'Not enough resources.',
+	incorrectInventory: 'Not enough of that resource there.',
+	cellTaken: 'Someone already built on this spot.',
+	tooFarAway: 'Choose a spot closer to you.',
+	tooManyStorages: 'You have all the storages your level allows.',
+	tooManyFactories: 'You have all the factories your level allows.',
+	tooManySatellites: 'You need 5 businesses for each satellite.',
+	truckGoingToThisBuilding: 'A truck is on its way here. Wait for it to arrive.',
+	maxLevelReached: 'Already at the top level.',
+	factoryAlreadyToggled: 'The factory is already in that state.',
+	factoryResourceNotSet: 'Pick what the factory makes first.',
+	factoryResourceAlreadySet: 'This factory already has a product.',
+	invalidResource: 'That resource can’t be made here.',
+	invalidStart: 'Trucks can leave from factories, storages and markets.',
+	invalidDestination: 'Trucks can go to storages and markets.',
+	invalidTargets: 'That route isn’t allowed.',
+	invalidMarketResource: 'This market doesn’t trade that resource.',
+	storageNotFound: 'Build a storage first.',
+	nicknameTaken: 'That nickname is taken.',
+	invalid_nickname: 'Nicknames are 3 to 15 letters, numbers, spaces, dots or underscores.',
+	accountExists: 'You already have a player.',
+	ownTrade: 'That’s your own listing.',
+	tradeNotFound: 'That listing is gone.',
+	notBooster: 'That isn’t a booster.',
+	viewTooLarge: 'Zoom in to see buildings.',
+	network: 'No connection to the server.'
+};
+
+export const errorText = (code: string) => messages[code] ?? `Something went wrong (${code}).`;
