@@ -95,6 +95,8 @@ export async function initTelegram() {
 	for (const e of ['safeAreaChanged', 'contentSafeAreaChanged', 'fullscreenChanged', 'viewportChanged'])
 		wa.onEvent?.(e, () => applyInsets(wa));
 	telegram.set({ active: true, signingIn: false, error: null });
+	// If the session gets dropped (e.g. the account was deleted), sign in as this Telegram user again.
+	window.addEventListener('package:session-expired', () => signIn(wa));
 	await signIn(wa);
 }
 
