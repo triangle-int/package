@@ -57,6 +57,13 @@
       "when": 1796595177761,
       "tag": "20261206221257_social",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1796599438531,
+      "tag": "20261206232358_telegram_notify",
+      "breakpoints": true
     }
   ]
 }

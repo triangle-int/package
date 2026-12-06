@@ -1,5 +1,6 @@
 import type { Server, ServerWebSocket } from "bun";
 import { sendToUser } from "../push";
+import { sendTelegramNotice } from "../telegram/notify";
 
 import { areaOf, isArea, MAX_AREAS, type Coords } from "@package/game";
 
@@ -51,6 +52,11 @@ export function setView(ws: ServerWebSocket<SocketData>, cells: unknown) {
   ws.data.areas = next;
 }
 
-/** Web push to all of a player's devices. */
-export const notify = (userId: string, title: string, body: string, url = "/") =>
+/**
+ * Web push to all of a player's devices, plus a Telegram bot message for Telegram
+ * players who aren't in the game right now (they'd see it live anyway).
+ */
+export const notify = (userId: string, title: string, body: string, url = "/") => {
   sendToUser(userId, { title, body, url }).catch((e) => console.error("[notify]", e));
+  if (!connections.has(userId)) sendTelegramNotice(userId, title, body).catch((e) => console.error("[notify] telegram", e));
+};

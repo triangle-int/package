@@ -7,6 +7,7 @@ import { telegramAuthEnabled, telegramSignInToken } from "./auth";
 import { verifyInitData } from "./initdata";
 import { clientId, exchangeLoginCode, loginRedirectUri, telegramLoginEnabled } from "./login";
 import { capture } from "../analytics";
+import { playerForTelegram, setTelegramNotify } from "./notify";
 import { checkPreCheckout, completePayment, createInvoice, GEM_PACKS, type SuccessfulPayment } from "./stars";
 
 // Telegram requires a /paysupport answer for bots that sell with Stars.
@@ -41,6 +42,20 @@ async function handleUpdate(update: any) {
       reply_markup: {
         inline_keyboard: [[mainAppLink ? { text: "▶️ Play", url: mainAppLink } : { text: "▶️ Play", web_app: { url: webAppUrl } }]],
       },
+    });
+  } else if (text.startsWith("/notifications")) {
+    const p = await playerForTelegram(Number(msg.from?.id));
+    if (!p) {
+      await callBot("sendMessage", { chat_id: msg.chat.id, text: "Open the game first to create your account. Tap /start." });
+      return;
+    }
+    // Toggles. Profile in the game has the same switch.
+    await setTelegramNotify(p.id, !p.telegramNotify);
+    await callBot("sendMessage", {
+      chat_id: msg.chat.id,
+      text: p.telegramNotify
+        ? "🔕 Notifications off. Send /notifications to turn them back on."
+        : "🔔 Notifications on: deliveries, sales, taxis, flights, level ups and factory fees.",
     });
   } else if (text.startsWith("/paysupport")) {
     await callBot("sendMessage", { chat_id: msg.chat.id, text: SUPPORT_TEXT });

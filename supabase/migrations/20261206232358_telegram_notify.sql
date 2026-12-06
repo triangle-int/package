@@ -1,0 +1,1 @@
+ALTER TABLE "player" ADD COLUMN "telegram_notify" boolean DEFAULT true NOT NULL;

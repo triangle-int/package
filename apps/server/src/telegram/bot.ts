@@ -53,6 +53,7 @@ export async function setupBot() {
     await callBot("setMyCommands", {
       commands: [
         { command: "start", description: "Play Package" },
+        { command: "notifications", description: "Turn game notifications on or off" },
         { command: "paysupport", description: "Help with a purchase" },
       ],
     });

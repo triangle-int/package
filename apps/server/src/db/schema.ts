@@ -48,6 +48,8 @@ export const player = pgTable(
     level: integer("level").notNull().default(0),
     experience: money("experience").notNull().default(sql`0`),
     tutorial: text("tutorial"),
+    /** Game notifications as Telegram bot messages (Telegram accounts only). */
+    telegramNotify: boolean("telegram_notify").notNull().default(true),
     createdAt: ts("created_at").notNull().defaultNow(),
   },
   (t) => [uniqueIndex("player_nickname_idx").on(sql`lower(${t.nickname})`)],

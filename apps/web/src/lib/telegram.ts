@@ -11,7 +11,7 @@ import { supabase } from '#lib/auth.ts';
 
 type WebApp = {
 	initData: string;
-	initDataUnsafe: { user?: { id: number } };
+	initDataUnsafe: { user?: { id: number; allows_write_to_pm?: boolean } };
 	version: string;
 	platform: string;
 	ready(): void;
@@ -23,6 +23,7 @@ type WebApp = {
 	setBottomBarColor?(c: string): void;
 	openInvoice(url: string, cb?: (status: InvoiceStatus) => void): void;
 	openTelegramLink?(url: string): void;
+	requestWriteAccess?(cb?: (granted: boolean) => void): void;
 	isFullscreen?: boolean;
 	safeAreaInset?: Insets;
 	contentSafeAreaInset?: Insets;
@@ -98,6 +99,27 @@ export async function initTelegram() {
 	// If the session gets dropped (e.g. the account was deleted), sign in as this Telegram user again.
 	window.addEventListener('package:session-expired', () => signIn(wa));
 	await signIn(wa);
+	// Game notifications come as bot messages; ask once if the bot may write.
+	if (!localStorage.getItem(ASKED_WRITE)) {
+		localStorage.setItem(ASKED_WRITE, '1');
+		void allowBotMessages();
+	}
+}
+
+const ASKED_WRITE = 'package.telegramWriteAsked';
+
+/** Lets the bot message this player (Telegram asks once; no-op outside Telegram or if already allowed). */
+export function allowBotMessages(): Promise<boolean> {
+	const wa = app;
+	if (!wa?.requestWriteAccess || !wa.isVersionAtLeast('6.9')) return Promise.resolve(false);
+	if (wa.initDataUnsafe.user?.allows_write_to_pm) return Promise.resolve(true);
+	return new Promise((resolve) => {
+		try {
+			wa.requestWriteAccess!((granted) => resolve(granted));
+		} catch {
+			resolve(false);
+		}
+	});
 }
 
 function applyInsets(wa: WebApp) {

@@ -15,6 +15,10 @@ export type Me = {
 	level: number;
 	experience: number;
 	tutorial: string | null;
+	/** Signed in with Telegram: the bot can message them. */
+	telegram: boolean;
+	/** Game notifications as Telegram bot messages (Telegram players only). */
+	telegramNotify: boolean;
 	inventory: { storages: { id: number; slot: number; items: Stack[] }[]; market: MarketGoods[] };
 	boosters: { type: string; endsAt: string }[];
 	/** A walk, taxi ride or flight in progress. A plane waits at the gate until `departsAt`. */

@@ -3,7 +3,7 @@ import { requireUser, type AuthUser } from "../auth";
 import { db, type Tx } from "../db";
 import { getBuilding } from "./entities";
 import { body, bool, coords, errorResponse, fail, int, json, num, str } from "../http";
-import { createAccount, me, startIn, playersInView, setLocation, setTutorial } from "./account";
+import { createAccount, me, startIn, playersInView, setLocation, setNotifications, setTutorial } from "./account";
 import { activateBooster, buyBooster } from "./boosters";
 import {
   buildBusiness,
@@ -171,6 +171,10 @@ export const gameRoutes = {
       },
       { needsAccount: false, ...t("account_created", (b, p) => ({ city_id: b.cityId, avatar: b.avatar, $set: { nickname: p?.nickname, avatar: p?.avatar } })) },
     ),
+  },
+  /** { telegram: boolean }: game notifications as Telegram bot messages. */
+  "/api/me/notifications": {
+    POST: act(async ({ tx, user, body }) => setNotifications(tx, user.id, bool((await body()).telegram, "telegram"))),
   },
   "/api/me/location": { POST: act(async ({ tx, user, body }) => setLocation(tx, user.id, coords(await body()))) },
   "/api/me/tutorial": {
