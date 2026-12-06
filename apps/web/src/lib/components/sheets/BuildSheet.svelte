@@ -10,11 +10,25 @@
 
 	let { at }: { at: { lat: number; lng: number } } = $props();
 	let mine = $state<Building[] | null>(null);
+	let failed = $state(false);
+	let tries = $state(0);
 	let busy = $state(false);
 
 	$effect(() => {
 		game.version;
-		get<Building[]>('/api/buildings').then((b) => (mine = b), (e) => game.fail(e));
+		tries;
+		failed = false;
+		// Closed or reopened before it answered: drop the old request.
+		const ctl = new AbortController();
+		get<Building[]>('/api/buildings', ctl.signal).then(
+			(b) => (mine = b),
+			(e) => {
+				if (ctl.signal.aborted) return;
+				failed = true;
+				game.fail(e);
+			}
+		);
+		return () => ctl.abort();
 	});
 
 	const count = (kind: string) => mine?.filter((b) => b.kind === kind).length ?? 0;
@@ -79,7 +93,9 @@
 </script>
 
 <Sheet title="Build here">
-	{#if !mine}
+	{#if !mine && failed}
+		<p class="muted">Couldn't load. <button class="retry" onclick={() => tries++}>Try again</button></p>
+	{:else if !mine}
 		<p class="muted">Loading...</p>
 	{:else}
 		<div class="strip">
@@ -109,6 +125,14 @@
 </Sheet>
 
 <style>
+	.retry {
+		background: none;
+		border: none;
+		padding: 0;
+		color: var(--c-amber);
+		font: inherit;
+		cursor: pointer;
+	}
 	.strip {
 		display: flex;
 		gap: 8px;
