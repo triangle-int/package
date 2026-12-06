@@ -16,7 +16,7 @@
 			const status = await buyGems(p.id);
 			if (status === 'paid') {
 				haptic('success');
-				game.toast(`+${p.gems} 💎`, 'good');
+				game.toast(`+◆ ${p.gems}`, 'good');
 				setTimeout(() => game.loadMe().catch(() => {}), 1500);
 			} else if (status === 'failed') game.toast('Payment failed', 'error');
 		} catch (e) {
@@ -35,7 +35,7 @@
 			<div class="row"><span class="grow">Get gems with Telegram Stars</span></div>
 			<div class="packs">
 				{#each packs as p (p.id)}
-					<button class="secondary" onclick={() => buy(p)}>💎 {p.gems} · ⭐ {p.stars}</button>
+					<button class="secondary" onclick={() => buy(p)}>◆ {p.gems} · ⭐ {p.stars}</button>
 				{/each}
 			</div>
 		</div>
@@ -51,7 +51,7 @@
 			{#if on}<p class="good">Active, {until(on.endsAt)} left</p>{/if}
 			<div class="row">
 				<button class="secondary" onclick={() => game.act(post('/api/boosters/buy', { name: b.name }), 'Bought: it’s in your storage')}>
-					Buy for 💎 {b.price}
+					Buy for ◆ {b.price}
 				</button>
 				<button disabled={owned(b.name) < 1} onclick={() => game.act(post('/api/boosters/activate', { name: b.name }), 'Activated')}>
 					Activate ({owned(b.name)})
@@ -63,6 +63,7 @@
 
 <style>
 	.e {
+		flex: none !important;
 		font-size: 26px;
 	}
 	.grow {
@@ -75,7 +76,7 @@
 		gap: 8px;
 	}
 	.good {
-		color: #8fd19e;
+		color: var(--c-good);
 		margin: 0;
 		font-size: 13px;
 	}

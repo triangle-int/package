@@ -48,13 +48,15 @@
 		overflow-y: auto;
 	}
 	.avatar {
-		background: var(--panel-2);
+		background: var(--tile);
+		box-shadow: var(--tile-shadow);
 		padding: 4px;
-		border-radius: 12px;
+		border-radius: var(--r-sm);
 		border: 2px solid transparent;
 	}
 	.avatar.on {
-		border-color: var(--accent);
+		border-color: var(--c-amber);
+		background: rgba(255, 196, 107, 0.08);
 	}
 	.avatar img {
 		width: 100%;

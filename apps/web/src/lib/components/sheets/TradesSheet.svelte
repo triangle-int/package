@@ -45,7 +45,7 @@
 		{#if !trades}<p class="muted">Loading…</p>{:else if trades.length === 0}<p class="muted">No listings.</p>{/if}
 		{#each trades ?? [] as t (t.id)}
 			<ItemRow name={t.name} count={t.count}>
-				<span class="price">💵 {num(t.price)}</span>
+				<span class="price">${num(t.price)}</span>
 			</ItemRow>
 			{#if t.owner.id !== game.me?.id}
 				<div class="row buyrow">

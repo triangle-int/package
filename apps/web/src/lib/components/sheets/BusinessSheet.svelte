@@ -50,7 +50,7 @@
 	{:else}
 		<div class="stats">
 			<span>Level <b>{b.level}</b>{b.level >= businessMaxLevel ? ' (max)' : ''}</span>
-			<span>💵 {num(businessMoneyPerMinute(b.level))}/min</span>
+			<span>${num(businessMoneyPerMinute(b.level))}/min</span>
 			<span>Tax {Math.round(data.tax * 100)}%</span>
 		</div>
 		{#if !mine}
@@ -58,12 +58,12 @@
 		{:else}
 			<div class="card">
 				<div class="row">
-					<span>Ready to collect</span><b>💵 {num(ready)}</b>
+					<span>Ready to collect</span><b>${num(ready)}</b>
 				</div>
 				<p class="muted">
 					{capIn > 0 ? `Stops filling in ${duration(capIn)}` : 'Full: collect to keep earning'}
 				</p>
-				<button disabled={ready <= 0} onclick={() => game.act(post(`/api/business/${id}/collect`), `+💵 ${num(ready)}`)}>
+				<button disabled={ready <= 0} onclick={() => game.act(post(`/api/business/${id}/collect`), `+$${num(ready)}`)}>
 					Collect
 				</button>
 			</div>

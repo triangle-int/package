@@ -96,7 +96,7 @@
 				<div class="stats">
 					<span>{metres(quote.metres)}</span>
 					<span>⏱ {duration(quote.seconds)}</span>
-					<span>💵 {num(quote.cost)}</span>
+					<span>${num(quote.cost)}</span>
 				</div>
 			</div>
 			<button disabled={busy || (game.me?.money ?? 0) < quote.cost} onclick={go}>
@@ -116,14 +116,20 @@
 		margin: 8px 0;
 	}
 	.city {
+		flex: none;
+		border-radius: var(--r-sm);
+		padding: 0 12px;
 		display: flex;
 		justify-content: space-between;
-		background: var(--panel-2, rgba(255, 255, 255, 0.06));
+		align-items: center;
+		background: var(--tile);
+		box-shadow: var(--tile-shadow);
 		color: inherit;
 		font-weight: 500;
 		text-align: left;
 	}
 	.city.on {
-		outline: 2px solid var(--accent, #e6aa3c);
+		outline: 1px solid var(--c-amber);
+		background: rgba(255, 196, 107, 0.08);
 	}
 </style>
