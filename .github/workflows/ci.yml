@@ -26,3 +26,35 @@ jobs:
       - run: bun test --cwd apps/server
         env:
           TEST_ADMIN_URL: postgres://postgres@localhost:5432/postgres
+
+  # Deploys the server to Fly after the checks pass on main. Needs the repo
+  # secret FLY_API_TOKEN (`fly tokens create deploy -a packagegame-api`); until
+  # it exists the job is skipped, not failed. App secrets stay in Fly.
+  deploy:
+    needs: check
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    concurrency:
+      group: fly-deploy
+      cancel-in-progress: false
+    env:
+      FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+        if: env.FLY_API_TOKEN != ''
+      - uses: superfly/flyctl-actions/setup-flyctl@master
+        if: env.FLY_API_TOKEN != ''
+      - name: fly deploy
+        if: env.FLY_API_TOKEN != ''
+        run: flyctl deploy --remote-only --app packagegame-api
+      - name: Check the live API
+        if: env.FLY_API_TOKEN != ''
+        run: |
+          for i in $(seq 1 12); do
+            curl -fsS https://packagegame-api.fly.dev/api/health && exit 0
+            sleep 5
+          done
+          exit 1
+      - name: No token yet
+        if: env.FLY_API_TOKEN == ''
+        run: echo "::notice::FLY_API_TOKEN isn't set, so the server wasn't deployed."

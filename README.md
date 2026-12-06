@@ -75,5 +75,5 @@ Use https://play.packagegame.com once deployed. Locally, web push needs HTTPS, s
 ## Deployed setup
 
 - `apps/web` → Vercel (`vercel.json`): static build, `/api/*` rewritten to the Fly app. Env vars: `VITE_SUPABASE_URL`, `VITE_SUPABASE_PUBLISHABLE_KEY`.
-- `apps/server` → Fly.io: run `fly deploy` from the repo root (`fly.toml` there, `apps/server/Dockerfile`), region `arn` (Stockholm). `SUPABASE_URL` in `fly.toml`; secrets go in `fly secrets set`, never in the repo (it's public): `DATABASE_URL`, `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`.
+- `apps/server` → Fly.io: deployed by CI on every push to `main` once the checks pass (needs the repo secret `FLY_API_TOKEN`, from `fly tokens create deploy -a packagegame-api`). By hand: `fly deploy` from the repo root (`fly.toml` there, `apps/server/Dockerfile`), region `arn` (Stockholm). `SUPABASE_URL` in `fly.toml`; secrets go in `fly secrets set`, never in the repo (it's public): `DATABASE_URL`, `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`.
 - Database and auth → Supabase (`eu-north-1`), session pooler for the server.
