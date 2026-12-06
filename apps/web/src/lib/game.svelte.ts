@@ -19,6 +19,9 @@ export type Panel =
 	| { kind: 'travel'; to?: { lat: number; lng: number } }
 	| { kind: 'profile' };
 
+export type SendPoint = { id: number; lat: number; lng: number; name: string; role: 'from' | 'to' | 'option' };
+export type SendPick = { points: SendPoint[]; focus: { lat: number; lng: number }[]; pick: (id: number) => void };
+
 type Toast = { id: number; text: string; tone: 'info' | 'error' | 'good' };
 
 class Game {
@@ -59,6 +62,11 @@ class Game {
 				? { lat: this.me.lat, lng: this.me.lng }
 				: null
 	);
+	/**
+	 * While the Send sheet is open: the buildings it can pick, drawn and tappable on the map,
+	 * and the spots the camera should keep in view.
+	 */
+	sendPick = $state<SendPick | null>(null);
 	panel = $state<Panel | null>(null);
 	history: Panel[] = [];
 	toasts = $state<Toast[]>([]);

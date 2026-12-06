@@ -166,11 +166,78 @@
 					'icon-ignore-placement': true
 				}
 			});
+			// The Send sheet's choices: a ring under every building it can pick, and the chosen
+			// start and end in amber with a dashed line between them.
+			map.addSource('send', { type: 'geojson', data: empty });
+			const option: maplibregl.ExpressionSpecification = ['==', ['get', 'role'], 'option'];
+			const isPoint: maplibregl.FilterSpecification = ['==', ['geometry-type'], 'Point'];
+			map.addLayer(
+				{
+					id: 'send-line',
+					type: 'line',
+					source: 'send',
+					filter: ['==', ['geometry-type'], 'LineString'],
+					paint: { 'line-color': '#ffc46b', 'line-width': 2, 'line-dasharray': [2, 1.5], 'line-opacity': 0.9 }
+				},
+				'buildings'
+			);
+			map.addLayer(
+				{
+					id: 'send-dots',
+					type: 'circle',
+					source: 'send',
+					filter: isPoint,
+					paint: {
+						'circle-radius': ['interpolate', ['linear'], ['zoom'], 10, ['case', option, 7, 9], 16, ['case', option, 22, 28]],
+						'circle-color': ['case', option, '#ffffff', '#ffc46b'],
+						'circle-opacity': ['case', option, 0.12, 0.3],
+						'circle-stroke-color': ['case', option, '#f4f4f5', '#ffc46b'],
+						'circle-stroke-width': ['case', option, 1.5, 2.5],
+						'circle-stroke-opacity': ['case', option, 0.8, 1]
+					}
+				},
+				'buildings'
+			);
+			const label = (id: string, filter: maplibregl.FilterSpecification, chosen: boolean) =>
+				map.addLayer({
+					id,
+					type: 'symbol',
+					source: 'send',
+					filter,
+					layout: {
+						'text-field': ['get', 'label'],
+						'text-font': ['Noto Sans Bold'],
+						'text-size': chosen ? 13 : 11,
+						'text-offset': [0, 1.6],
+						'text-anchor': 'top',
+						'text-allow-overlap': chosen,
+						'text-ignore-placement': chosen
+					},
+					paint: {
+						'text-color': chosen ? '#ffc46b' : '#e4e4e7',
+						'text-halo-color': '#000000',
+						'text-halo-width': 1.5
+					}
+				});
+			label('send-labels', ['all', isPoint, option], false);
+			label('send-labels-chosen', ['all', isPoint, ['!', option]], true);
 			ready = true;
 			onMove();
 		});
 		map.on('moveend', onMove);
 		map.on('click', (e) => {
+			// Choosing a delivery: taps pick from the highlighted buildings and do nothing else.
+			const send = game.sendPick;
+			if (send) {
+				const box: [maplibregl.PointLike, maplibregl.PointLike] = [
+					[e.point.x - 14, e.point.y - 14],
+					[e.point.x + 14, e.point.y + 14]
+				];
+				const near = map.queryRenderedFeatures(box, { layers: ['send-dots'] })[0];
+				const id = (near ?? map.queryRenderedFeatures(e.point, { layers: ['buildings'] })[0])?.properties?.id as number | undefined;
+				if (id != null && send.points.some((p) => p.id === id)) send.pick(id);
+				return;
+			}
 			const hit = map.queryRenderedFeatures(e.point, { layers: ['buildings'] })[0];
 			if (hit) {
 				const { id, kind } = hit.properties as { id: number; kind: never };
@@ -184,6 +251,8 @@
 			if (game.travel || distance(game.position, at) > BUILD_RADIUS_M) game.open({ kind: 'travel', to: at });
 			else game.open({ kind: 'build', at });
 		});
+		map.on('mouseenter', 'send-dots', () => (map.getCanvas().style.cursor = 'pointer'));
+		map.on('mouseleave', 'send-dots', () => (map.getCanvas().style.cursor = ''));
 		map.on('mouseenter', 'buildings', () => (map.getCanvas().style.cursor = 'pointer'));
 		map.on('mouseleave', 'buildings', () => (map.getCanvas().style.cursor = ''));
 
@@ -251,6 +320,65 @@
 					)
 				)
 			)
+		);
+	});
+
+	// The Send sheet: draw its choices, and keep the chosen ones (or all options) in view above the sheet.
+	$effect(() => {
+		if (!ready) return;
+		const s = game.sendPick;
+		const from = s?.points.find((p) => p.role === 'from');
+		const to = s?.points.find((p) => p.role === 'to');
+		source('send')?.setData(
+			fc([
+				...(from && to
+					? [
+							{
+								type: 'Feature' as const,
+								properties: {},
+								geometry: {
+									type: 'LineString' as const,
+									coordinates: [
+										[from.lng, from.lat],
+										[to.lng, to.lat]
+									]
+								}
+							}
+						]
+					: []),
+				...(s?.points ?? []).map((p) =>
+					pt(p.lng, p.lat, { id: p.id, role: p.role, label: p.role === 'option' ? p.name : `${p.role === 'from' ? 'From' : 'To'}: ${p.name}` })
+				)
+			])
+		);
+	});
+	let sendView = '';
+	$effect(() => {
+		if (!ready) return;
+		const focus = game.sendPick?.focus ?? [];
+		const bottom = game.mapInset;
+		const key = JSON.stringify(focus) + bottom;
+		if (!focus.length || key === sendView) {
+			if (!focus.length) sendView = '';
+			return;
+		}
+		sendView = key;
+		follow = false;
+		const lngs = focus.map((p) => p.lng);
+		const lats = focus.map((p) => p.lat);
+		map.fitBounds(
+			[
+				[Math.min(...lngs), Math.min(...lats)],
+				[Math.max(...lngs), Math.max(...lats)]
+			],
+			{
+				padding: { top: 150, bottom: bottom + 60, left: 90, right: 90 },
+				absolutePadding: true,
+				maxZoom: 15.5,
+				pitch: 30,
+				bearing: 0,
+				duration: 900
+			} as maplibregl.FitBoundsOptions
 		);
 	});
 
