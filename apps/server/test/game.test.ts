@@ -7,13 +7,13 @@ import { building, entity, inventoryItem, job, player, trade, truck } from "../s
 import { GameError } from "../src/http";
 import { createAccount, me, setLocation } from "../src/game/account";
 import { activateBooster, buyBooster } from "../src/game/boosters";
-import { buildBusiness, buildFactory, buildSatellite, buildStorage, removeBuilding } from "../src/game/buildings";
+import { buildBusiness, buildingsInView, buildFactory, buildSatellite, buildStorage, removeBuilding } from "../src/game/buildings";
 import { collectBusiness, collectSatellite, upgradeBusiness } from "../src/game/business";
 import { getFactory, setFactoryResource, toggleFactory, upgradeFactory } from "../src/game/factory";
 import { addToBuilding } from "../src/game/inventory";
 import { drain } from "../src/game/jobs";
 import { buyTrade, setTradePrice, soloBuy, soloSell } from "../src/game/markets";
-import { createSchedule, deliveryTargets, sendTruck } from "../src/game/trucks";
+import { createSchedule, deliveryTargets, sendTruck, trucksInView } from "../src/game/trucks";
 import { inTx } from "../src/game/tx";
 
 const HOME = { lat: 42.8746, lng: 74.5698 }; // Bishkek
@@ -176,6 +176,11 @@ describe("factories, trucks and jobs", () => {
 
     const sent = await inTx((tx, fx) => sendTruck(tx, fx, seller, { fromId: f.id, toId: s.id, type: 1, resource: res.name, count: 50 }));
     expect(sent.cost).toBeGreaterThan(0);
+    // The map view finds both buildings and the truck on its way.
+    const view = { minLat: HOME.lat + 0.9, minLng: HOME.lng - 0.1, maxLat: HOME.lat + 1.1, maxLng: HOME.lng + 0.1 };
+    const shown = (await buildingsInView(db, view)).map((b) => b.id);
+    expect(shown).toEqual(expect.arrayContaining([f.id, s.id]));
+    expect((await trucksInView(db, view)).map((t) => t.id)).toContain(sent.truck.id);
     await db.update(job).set({ runAt: new Date(0) }).where(eq(job.key, `truck:${sent.truck.id}`));
     await drain();
     expect((await db.select({ id: entity.id }).from(entity).where(eq(entity.id, sent.truck.id))).length).toBe(0);

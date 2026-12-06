@@ -1,0 +1,324 @@
+<script lang="ts">
+	import { onMount } from 'svelte';
+	import * as maplibregl from 'maplibre-gl';
+	import 'maplibre-gl/dist/maplibre-gl.css';
+	// Bundle MapLibre's worker so it loads from our own origin.
+	import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url';
+	import { BUILD_RADIUS_M, distance } from '@package/game';
+	import { game } from '#lib/game.svelte.ts';
+	import { avatarImage, buildingIcon, buildingImage, truckImage } from '#lib/images.ts';
+
+	const STYLE = 'https://tiles.openfreemap.org/styles/dark';
+	/** Below this zoom the view is too large to load buildings. */
+	const MIN_ZOOM = 12.5;
+
+
+	let el: HTMLDivElement;
+	let map: maplibregl.Map;
+	let ready = $state(false);
+	let follow = true;
+	let me: maplibregl.Marker | null = null;
+	let pinMarker: maplibregl.Marker | null = null;
+	let zoomedOut = $state(false);
+
+	maplibregl.setWorkerUrl(workerUrl);
+
+	type Feature = { type: 'Feature'; properties: Record<string, unknown>; geometry: { type: string; coordinates: unknown } };
+	const empty = { type: 'FeatureCollection' as const, features: [] };
+	const fc = (features: Feature[]) => ({ type: 'FeatureCollection' as const, features }) as unknown as maplibregl.GeoJSONSourceSpecification['data'];
+	const pt = (lng: number, lat: number, properties: Record<string, unknown>): Feature => ({
+		type: 'Feature',
+		properties,
+		geometry: { type: 'Point', coordinates: [lng, lat] }
+	});
+
+	// Images are loaded on first use; the symbol layers refer to them by name.
+	const loading = new Map<string, Promise<void>>();
+	function ensureImage(name: string, url: string) {
+		if (map.hasImage(name)) return Promise.resolve();
+		let p = loading.get(name);
+		if (!p) {
+			p = map
+				.loadImage(url)
+				.then((img) => {
+					if (!map.hasImage(name)) map.addImage(name, img.data);
+				})
+				.catch(() => {});
+			loading.set(name, p);
+		}
+		return p;
+	}
+
+	function circle(c: { lat: number; lng: number }, metres: number): Feature {
+		const pts: [number, number][] = [];
+		const dLat = metres / 111_320;
+		const dLng = dLat / Math.cos((c.lat * Math.PI) / 180);
+		for (let i = 0; i <= 64; i++) {
+			const a = (i / 64) * Math.PI * 2;
+			pts.push([c.lng + dLng * Math.cos(a), c.lat + dLat * Math.sin(a)]);
+		}
+		return { type: 'Feature', properties: {}, geometry: { type: 'Polygon', coordinates: [pts] } };
+	}
+
+	const source = (id: string) => map?.getSource(id) as maplibregl.GeoJSONSource | undefined;
+
+	function bounds() {
+		const b = map.getBounds();
+		return { minLat: b.getSouth(), minLng: b.getWest(), maxLat: b.getNorth(), maxLng: b.getEast() };
+	}
+
+	function onMove() {
+		const c = map.getCenter();
+		game.center = { lat: c.lat, lng: c.lng };
+		zoomedOut = map.getZoom() < MIN_ZOOM;
+		if (!zoomedOut) game.loadMap(bounds()).catch((e) => game.fail(e));
+	}
+
+	onMount(() => {
+		map = new maplibregl.Map({
+			container: el,
+			style: STYLE,
+			center: game.position ? [game.position.lng, game.position.lat] : [37.6176, 55.7558],
+			zoom: game.position ? 15 : 11,
+			attributionControl: { compact: true }
+		});
+		// The map's 'load' waits for every tile, so don't make the centre wait for it.
+		const c = map.getCenter();
+		game.center = { lat: c.lat, lng: c.lng };
+		map.on('dragstart', () => (follow = false));
+		map.on('load', () => {
+			map.addSource('radius', { type: 'geojson', data: empty });
+			map.addSource('routes', { type: 'geojson', data: empty });
+			map.addSource('buildings', { type: 'geojson', data: empty });
+			map.addSource('trucks', { type: 'geojson', data: empty });
+			map.addSource('players', { type: 'geojson', data: empty });
+			map.addLayer({
+				id: 'radius',
+				type: 'fill',
+				source: 'radius',
+				paint: { 'fill-color': '#ffb800', 'fill-opacity': 0.12 }
+			});
+			map.addLayer({
+				id: 'routes',
+				type: 'line',
+				source: 'routes',
+				paint: {
+					'line-color': ['case', ['get', 'mine'], '#e6aa3c', '#8fa3c8'],
+					'line-width': 2,
+					'line-opacity': ['case', ['get', 'mine'], 0.8, 0.35],
+					'line-dasharray': [2, 2]
+				}
+			});
+			const iconSize: maplibregl.ExpressionSpecification = ['interpolate', ['linear'], ['zoom'], 12, 0.18, 16, 0.42, 19, 0.7];
+			map.addLayer({
+				id: 'buildings',
+				type: 'symbol',
+				source: 'buildings',
+				layout: {
+					'icon-image': ['get', 'icon'],
+					'icon-size': iconSize,
+					'icon-allow-overlap': true,
+					'icon-ignore-placement': true,
+					'symbol-sort-key': ['get', 'sort']
+				}
+			});
+			map.addLayer({
+				id: 'players',
+				type: 'symbol',
+				source: 'players',
+				layout: { 'icon-image': ['get', 'icon'], 'icon-size': iconSize, 'icon-allow-overlap': true }
+			});
+			map.addLayer({
+				id: 'trucks',
+				type: 'symbol',
+				source: 'trucks',
+				layout: {
+					'icon-image': ['get', 'icon'],
+					'icon-size': ['interpolate', ['linear'], ['zoom'], 12, 0.2, 16, 0.35, 19, 0.5],
+					'icon-allow-overlap': true,
+					'icon-ignore-placement': true
+				}
+			});
+			ready = true;
+			onMove();
+		});
+		map.on('moveend', onMove);
+		map.on('click', (e) => {
+			const hit = map.queryRenderedFeatures(e.point, { layers: ['buildings'] })[0];
+			if (hit) {
+				const { id, kind } = hit.properties as { id: number; kind: never };
+				game.open({ kind: 'building', id, type: kind });
+				return;
+			}
+			const at = { lat: e.lngLat.lat, lng: e.lngLat.lng };
+			if (!game.position) return;
+			if (distance(game.position, at) > BUILD_RADIUS_M) return game.toast('Tap inside the yellow circle to build.');
+			game.close();
+			game.open({ kind: 'build', at });
+		});
+		map.on('mouseenter', 'buildings', () => (map.getCanvas().style.cursor = 'pointer'));
+		map.on('mouseleave', 'buildings', () => (map.getCanvas().style.cursor = ''));
+
+		// Trucks move along straight lines; redraw their positions a few times a second.
+		const timer = setInterval(drawTrucks, 250);
+		return () => {
+			clearInterval(timer);
+			map.remove();
+		};
+	});
+
+	// ---- Data → map ----------------------------------------------------------------
+
+	$effect(() => {
+		if (!ready) return;
+		const myId = game.me?.id;
+		const now = Date.now();
+		const list = game.buildings.map((b) => ({
+			b,
+			icon: 'b:' + buildingIcon({ ...b, mine: b.owner?.id === myId }, now)
+		}));
+		Promise.all(list.map(({ icon }) => ensureImage(icon, buildingImage(icon.slice(2))))).then(() =>
+			source('buildings')?.setData(
+				fc(
+					list.map(({ b, icon }) =>
+						pt(b.lng, b.lat, { id: b.id, kind: b.kind, icon, sort: b.kind === 'market' ? 0 : 1 })
+					)
+				)
+			)
+		);
+	});
+
+	$effect(() => {
+		if (!ready) return;
+		const myId = game.me?.id;
+		source('routes')?.setData(
+			fc(
+				game.trucks.map((t) => ({
+					type: 'Feature' as const,
+					properties: { mine: t.ownerId === myId },
+					geometry: {
+						type: 'LineString' as const,
+						coordinates: [
+							[t.from.lng, t.from.lat],
+							[t.to.lng, t.to.lat]
+						]
+					}
+				}))
+			)
+		);
+		for (const type of new Set(game.trucks.map((t) => t.type))) ensureImage(`t:${type}`, truckImage(type));
+		drawTrucks();
+	});
+
+	function drawTrucks() {
+		if (!ready) return;
+		const now = Date.now();
+		source('trucks')?.setData(
+			fc(
+				game.trucks.map((t) => {
+					const start = new Date(t.startedAt).getTime();
+					const end = new Date(t.arrivesAt).getTime();
+					const k = Math.min(1, Math.max(0, (now - start) / Math.max(1, end - start)));
+					return pt(t.from.lng + (t.to.lng - t.from.lng) * k, t.from.lat + (t.to.lat - t.from.lat) * k, {
+						icon: `t:${t.type}`
+					});
+				})
+			)
+		);
+	}
+
+	$effect(() => {
+		if (!ready) return;
+		const list = game.players.map((p) => ({ p, icon: `a:${p.avatar}` }));
+		Promise.all(list.map(({ p, icon }) => ensureImage(icon, avatarImage(p.avatar)))).then(() =>
+			source('players')?.setData(fc(list.map(({ p, icon }) => pt(p.lng, p.lat, { icon }))))
+		);
+	});
+
+	// My character: avatar marker and build radius. The camera follows until the map is dragged.
+	$effect(() => {
+		const g = game.position;
+		if (!ready || !g) return;
+		const ll: [number, number] = [g.lng, g.lat];
+		if (!me) {
+			const div = document.createElement('div');
+			div.className = 'me';
+			const img = document.createElement('img');
+			img.src = game.me ? avatarImage(game.me.avatar) : '';
+			div.append(img);
+			me = new maplibregl.Marker({ element: div }).setLngLat(ll).addTo(map);
+		} else me.setLngLat(ll);
+		source('radius')?.setData(fc([circle(g, BUILD_RADIUS_M)]));
+		if (follow) map.easeTo({ center: ll, zoom: Math.max(map.getZoom(), 15.5) });
+	});
+
+	$effect(() => {
+		const img = me?.getElement().querySelector('img');
+		if (img && game.me) img.src = avatarImage(game.me.avatar);
+	});
+
+	$effect(() => {
+		if (!ready) return;
+		const at = game.panel?.kind === 'build' ? game.panel.at : null;
+		if (!at) {
+			pinMarker?.remove();
+			pinMarker = null;
+			return;
+		}
+		if (!pinMarker) {
+			const div = document.createElement('div');
+			div.className = 'pin';
+			pinMarker = new maplibregl.Marker({ element: div, anchor: 'bottom' }).setLngLat([at.lng, at.lat]).addTo(map);
+		} else pinMarker.setLngLat([at.lng, at.lat]);
+	});
+
+	export function recenter() {
+		follow = true;
+		if (game.position) map.easeTo({ center: [game.position.lng, game.position.lat], zoom: 16 });
+	}
+	export function flyTo(c: { lat: number; lng: number }) {
+		follow = false;
+		map.easeTo({ center: [c.lng, c.lat], zoom: Math.max(map.getZoom(), 15) });
+	}
+</script>
+
+<div class="map" bind:this={el}></div>
+{#if zoomedOut}
+	<div class="zoom-hint">Zoom in to see buildings</div>
+{/if}
+
+<style>
+	.map {
+		position: fixed;
+		inset: 0;
+	}
+	:global(.me) {
+		width: 40px;
+		height: 40px;
+		border-radius: 50%;
+		background: var(--accent);
+		box-shadow: 0 0 0 6px rgba(230, 170, 60, 0.3);
+		display: grid;
+		place-items: center;
+	}
+	:global(.me img) {
+		width: 34px;
+		height: 34px;
+	}
+	:global(.pin) {
+		width: 36px;
+		height: 36px;
+		background: url('/img/buildings/pin.webp') center / contain no-repeat;
+	}
+	.zoom-hint {
+		position: fixed;
+		top: 50%;
+		left: 50%;
+		transform: translate(-50%, -50%);
+		background: rgba(24, 26, 34, 0.85);
+		padding: 8px 14px;
+		border-radius: 12px;
+		font-size: 14px;
+		pointer-events: none;
+	}
+</style>

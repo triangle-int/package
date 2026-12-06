@@ -4,7 +4,7 @@ import { attachServer, setView, socketClosed, socketOpened, type SocketData } fr
 import { startWorker } from "./game/jobs";
 import { gameRoutes } from "./game/routes";
 import { errorResponse, json } from "./http";
-import { saveSubscription, sendToUser, vapidPublicKey } from "./push";
+import { saveSubscription, vapidPublicKey } from "./push";
 // Job handlers register themselves on import.
 import "./game/factory";
 import "./game/trucks";
@@ -46,19 +46,6 @@ const server = Bun.serve<SocketData | PendingSocket>({
         } catch (e) {
           return errorResponse(e);
         }
-      },
-    },
-    // Spike test button: pushes after `delay` seconds. Goes away with the new app screens.
-    "/api/push/test": {
-      POST: async (req: Request) => {
-        const user = await requireUser(req);
-        if (!user) return json({ error: "unauthorized" }, 401);
-        const { delay = 10 } = (await req.json().catch(() => ({}))) as { delay?: number };
-        const seconds = Math.min(Math.max(Number(delay) || 0, 0), 300);
-        setTimeout(() => {
-          sendToUser(user.id, { title: "Truck arrived 🚚", body: `Your test delivery arrived after ${seconds}s.`, url: "/" });
-        }, seconds * 1000);
-        return json({ ok: true, seconds });
       },
     },
     // Live updates. Browsers can't set headers on websockets, so the client

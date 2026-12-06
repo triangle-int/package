@@ -45,12 +45,3 @@ export async function enablePush(): Promise<PushState> {
 	if (!res.ok) throw new Error(`Subscribe failed: ${res.status}`);
 	return 'granted';
 }
-
-export async function sendTestPush(delay = 10) {
-	const res = await api('/api/push/test', {
-		method: 'POST',
-		headers: { 'Content-Type': 'application/json' },
-		body: JSON.stringify({ delay })
-	});
-	if (!res.ok) throw new Error(`Test push failed: ${res.status}`);
-}

@@ -2,16 +2,18 @@
 
 Location-based logistics game: an installable PWA (SvelteKit + MapLibre) and a Bun server, on Supabase. This is the rewrite of the original Flutter app ([package-game-frontend](https://github.com/triangle-int/package-game-frontend)) and NestJS backend.
 
-## Phase 1 PWA spike
+## What's in it
 
-The current code is the spike for the [rewrite plan](https://claude.ai/artifact/MdJQ7ayxWadjjg9BFhsUN1). It proves the four things the plan's Phase 1 gate needs on real phones:
+The full game from the original app, on the new stack:
 
-1. **Map**: MapLibre GL JS with a free OpenFreeMap vector style, H3 cells (resolution 9) drawn around you.
-2. **GPS**: live position from the browser's geolocation.
-3. **Sign-in**: Supabase Auth with emailed codes; Sign in with Apple is wired and turns on when the provider is enabled in Supabase.
-4. **Web push**: VAPID web push from the Bun server; "Send a test truck" pushes 10 s later, like a truck arrival.
+- **Map**: MapLibre GL JS with a free OpenFreeMap vector style. Your character, your build radius, buildings, trucks on their way and other online players.
+- **Buildings**: businesses, storages, factories, satellites and the markets that factories spawn, with the original numbers (`packages/game/src/config.json`).
+- **Trucks**: one screen to send goods between your buildings or to a market, optionally on repeat.
+- **Markets**: the player market and the fixed-price state market. **Boosters** for gems.
+- **Sign-in**: Supabase Auth with emailed codes; Sign in with Apple turns on when the provider is enabled in Supabase.
+- **Web push**: trucks arriving, sales and factory fees, from the Bun server (VAPID).
 
-![Spike in a phone-sized browser](docs/spike-signed-in.png)
+No GPS: you pick where to start when you create your player. Moving around (taxi and plane, plus optional GPS walking) comes next.
 
 ## Layout
 
@@ -60,17 +62,15 @@ For UI work, run `bun run dev` in `apps/web` too (Vite on :5173 proxies `/api` t
 
 ## Test on your phones
 
-Use https://play.packagegame.com once deployed. Locally, web push and GPS need HTTPS, so use a tunnel (`cloudflared tunnel --url http://localhost:3000`) and add the tunnel URL to Supabase's redirect URLs.
+Use https://play.packagegame.com once deployed. Locally, web push needs HTTPS, so use a tunnel (`cloudflared tunnel --url http://localhost:3000`) and add the tunnel URL to Supabase's redirect URLs.
 
 **iPhone (iOS 16.4+)**
 1. Open the URL in Safari, tap **Share → Add to Home Screen**, then open **Package** from the home screen. Push only works from the installed app.
-2. Allow location. You should see your dot and the hex grid.
-3. Enter your email, then the code from the email.
-4. Tap **Turn on notifications** → Allow, then **Send a test truck**, and lock the phone. A "Truck arrived" notification should show in about 10 s.
+2. Enter your email, then the code from the email.
+3. Move the map to where you want to start, pick a name and a face, and tap **Start here**.
+4. Tap inside the yellow circle to build. In **Profile**, turn on notifications to hear about trucks, sales and fees.
 
 **Android (Chrome)**: same steps; installing is optional for push on Android.
-
-Gate for Phase 1: all four work on both phones.
 
 ## Deployed setup
 

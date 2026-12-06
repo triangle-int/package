@@ -4,7 +4,8 @@ import { version } from '$app/env';
 const sw = self as unknown as ServiceWorkerGlobalScope;
 const CACHE = `package-${version}`;
 const abs = (p: string) => '/' + p.replace(/^\//, '');
-const ASSETS = [...immutable, ...assets].map((f) => abs(f.path));
+// Game art (static/img) is cached on first use instead of at install, to keep installs small.
+const ASSETS = [...immutable, ...assets].map((f) => abs(f.path)).filter((p) => !p.startsWith('/img/'));
 
 sw.addEventListener('install', (event) => {
 	event.waitUntil(caches.open(CACHE).then((c) => c.addAll(ASSETS)).then(() => sw.skipWaiting()));
@@ -26,9 +27,14 @@ sw.addEventListener('fetch', (event) => {
 	if (url.pathname.startsWith('/api/')) return;
 	event.respondWith(
 		caches.open(CACHE).then(async (cache) => {
-			if (ASSETS.includes(url.pathname)) {
+			if (ASSETS.includes(url.pathname) || url.pathname.startsWith('/img/')) {
 				const hit = await cache.match(url.pathname);
 				if (hit) return hit;
+			}
+			if (url.pathname.startsWith('/img/')) {
+				const res = await fetch(event.request);
+				if (res.ok) cache.put(url.pathname, res.clone());
+				return res;
 			}
 			try {
 				return await fetch(event.request);

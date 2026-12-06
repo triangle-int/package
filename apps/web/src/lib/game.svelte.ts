@@ -1,0 +1,199 @@
+import { areasForView, BOOSTER } from '@package/game';
+import { supabase } from './auth';
+import { ApiError, get } from './api';
+import { errorText } from './errors';
+import type { Building, Kind, Me, OnlinePlayer, Truck } from './types';
+
+export type Bounds = { minLat: number; minLng: number; maxLat: number; maxLng: number };
+
+/** What the bottom sheet shows. One at a time; `back` returns to the previous one. */
+export type Panel =
+	| { kind: 'build'; at: { lat: number; lng: number } }
+	| { kind: 'building'; id: number; type: Kind }
+	| { kind: 'send'; fromId?: number; toId?: number }
+	| { kind: 'inventory' }
+	| { kind: 'routes' }
+	| { kind: 'trades' }
+	| { kind: 'solo' }
+	| { kind: 'boosters' }
+	| { kind: 'profile' };
+
+type Toast = { id: number; text: string; tone: 'info' | 'error' | 'good' };
+
+class Game {
+	me = $state<Me | null | undefined>(undefined);
+	banned = $state(false);
+	buildings = $state<Building[]>([]);
+	trucks = $state<Truck[]>([]);
+	players = $state<OnlinePlayer[]>([]);
+	/** Centre of the map view (new players start here). */
+	center = $state<{ lat: number; lng: number } | null>(null);
+	/** Where the player's character is. Game state on the server; no GPS. */
+	position = $derived(this.me ? { lat: this.me.lat, lng: this.me.lng } : null);
+	panel = $state<Panel | null>(null);
+	history: Panel[] = [];
+	toasts = $state<Toast[]>([]);
+	/** Bumped whenever something on the map changed, so open sheets can reload. */
+	version = $state(0);
+	connected = $state(false);
+
+	private bounds: Bounds | null = null;
+	private socket: WebSocket | null = null;
+	private retry = 0;
+	private toastId = 0;
+
+	boosters = $derived(
+		new Set((this.me?.boosters ?? []).filter((b) => new Date(b.endsAt).getTime() > Date.now()).map((b) => b.type))
+	);
+
+	open(p: Panel) {
+		if (this.panel) this.history.push(this.panel);
+		this.panel = p;
+	}
+	replace(p: Panel) {
+		this.panel = p;
+	}
+	back() {
+		this.panel = this.history.pop() ?? null;
+	}
+	close() {
+		this.history = [];
+		this.panel = null;
+	}
+
+	toast(text: string, tone: Toast['tone'] = 'info') {
+		const id = ++this.toastId;
+		this.toasts.push({ id, text, tone });
+		setTimeout(() => (this.toasts = this.toasts.filter((t) => t.id !== id)), tone === 'error' ? 4500 : 3000);
+	}
+	/** Shows an API error as a toast. Returns false so callers can `return game.fail(e)`. */
+	fail(e: unknown) {
+		this.toast(e instanceof ApiError ? errorText(e.code) : String(e), 'error');
+		return false;
+	}
+
+	/** Runs a game action: toast on error, refresh the player after. Returns null on failure. */
+	async act<T>(p: Promise<T>, ok?: string): Promise<T | null> {
+		try {
+			const r = await p;
+			if (ok) this.toast(ok, 'good');
+			this.loadMe().catch(() => {});
+			this.version++;
+			return r;
+		} catch (e) {
+			this.fail(e);
+			return null;
+		}
+	}
+
+	async loadMe() {
+		try {
+			this.me = await get<Me | null>('/api/me');
+			this.banned = false;
+		} catch (e) {
+			if (e instanceof ApiError && e.code === 'banned') this.banned = true;
+			else throw e;
+		}
+	}
+
+	async loadMap(b: Bounds = this.bounds!) {
+		if (!b) return;
+		this.bounds = b;
+		this.sendView();
+		try {
+			const q = new URLSearchParams(Object.entries(b).map(([k, v]) => [k, v.toFixed(5)]));
+			const data = await get<{ buildings: Building[]; trucks: Truck[]; players: OnlinePlayer[] }>(`/api/map?${q}`);
+			this.buildings = data.buildings;
+			this.trucks = data.trucks;
+			this.players = data.players;
+			this.version++;
+		} catch (e) {
+			// Zoomed out too far: keep what we have.
+			if (!(e instanceof ApiError && e.code === 'viewTooLarge')) throw e;
+		}
+	}
+
+	private reloadSoon = debounce(() => this.loadMap().catch(() => {}), 400);
+
+	// ---- Live updates ------------------------------------------------------------
+
+	connect() {
+		if (this.socket) return;
+		const ws = new WebSocket(socketUrl());
+		this.socket = ws;
+		ws.onopen = async () => {
+			const { data } = await supabase.auth.getSession();
+			ws.send(JSON.stringify({ token: data.session?.access_token }));
+		};
+		ws.onmessage = (ev) => {
+			const { channel, data } = JSON.parse(ev.data);
+			this.onEvent(channel, data);
+		};
+		ws.onclose = () => {
+			this.connected = false;
+			this.socket = null;
+			// Reconnect with backoff, up to 30 s.
+			setTimeout(() => this.connect(), Math.min(30_000, 1000 * 2 ** this.retry++));
+		};
+	}
+
+	private sendView() {
+		if (!this.bounds || this.socket?.readyState !== WebSocket.OPEN || !this.connected) return;
+		this.socket.send(JSON.stringify({ view: areasForView(this.bounds) }));
+	}
+
+	private onEvent(channel: string, data: any) {
+		switch (channel) {
+			case 'ready':
+				this.connected = true;
+				this.retry = 0;
+				this.sendView();
+				// Catch up on anything missed while disconnected.
+				this.loadMe().catch(() => {});
+				this.reloadSoon();
+				break;
+			case 'update':
+				this.me = data;
+				break;
+			case 'levelUp':
+				this.toast(`🎉 Level ${data.level + 1}!`, 'good');
+				break;
+			case 'factoryStopped':
+				this.toast('🛑 A factory stopped: not enough money for its fee.', 'error');
+				this.reloadSoon();
+				break;
+			case 'truckCreated':
+				if (!this.trucks.some((t) => t.id === data.id)) this.trucks.push(data);
+				break;
+			case 'truckArrived':
+				this.trucks = this.trucks.filter((t) => t.id !== data.id);
+				this.version++;
+				break;
+			case 'buildingsChanged':
+			case 'buildingRemoved':
+				this.reloadSoon();
+				break;
+		}
+	}
+
+	hasBooster = (type: keyof typeof BOOSTER) => this.boosters.has(BOOSTER[type]);
+}
+
+function socketUrl() {
+	const configured = import.meta.env.VITE_WS_URL as string | undefined;
+	if (configured) return configured;
+	// Vercel can't proxy websockets, so the hosted app talks to the Fly server directly.
+	const { host, protocol } = location;
+	if (host.endsWith('packagegame.com') || host.endsWith('.vercel.app')) return 'wss://packagegame-api.fly.dev/api/ws';
+	return `${protocol === 'https:' ? 'wss' : 'ws'}://${host}/api/ws`;
+}
+
+function debounce(fn: () => void, ms: number) {
+	let t: ReturnType<typeof setTimeout> | undefined;
+	return () => {
+		clearTimeout(t);
+		t = setTimeout(fn, ms);
+	};
+}
+
+export const game = new Game();

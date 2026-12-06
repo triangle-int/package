@@ -1,0 +1,46 @@
+<script lang="ts">
+	import { game } from '#lib/game.svelte.ts';
+	import BuildSheet from './sheets/BuildSheet.svelte';
+	import BusinessSheet from './sheets/BusinessSheet.svelte';
+	import FactorySheet from './sheets/FactorySheet.svelte';
+	import StorageSheet from './sheets/StorageSheet.svelte';
+	import SatelliteSheet from './sheets/SatelliteSheet.svelte';
+	import MarketSheet from './sheets/MarketSheet.svelte';
+	import SendSheet from './sheets/SendSheet.svelte';
+	import InventorySheet from './sheets/InventorySheet.svelte';
+	import RoutesSheet from './sheets/RoutesSheet.svelte';
+	import TradesSheet from './sheets/TradesSheet.svelte';
+	import SoloSheet from './sheets/SoloSheet.svelte';
+	import BoostersSheet from './sheets/BoostersSheet.svelte';
+	import ProfileSheet from './sheets/ProfileSheet.svelte';
+
+	const p = $derived(game.panel);
+</script>
+
+{#if p}
+	{#key p}
+		{#if p.kind === 'build'}
+			<BuildSheet at={p.at} />
+		{:else if p.kind === 'building'}
+			{#if p.type === 'business'}<BusinessSheet id={p.id} />
+			{:else if p.type === 'factory'}<FactorySheet id={p.id} />
+			{:else if p.type === 'storage'}<StorageSheet id={p.id} />
+			{:else if p.type === 'satellite'}<SatelliteSheet id={p.id} />
+			{:else}<MarketSheet id={p.id} />{/if}
+		{:else if p.kind === 'send'}
+			<SendSheet fromId={p.fromId} toId={p.toId} />
+		{:else if p.kind === 'inventory'}
+			<InventorySheet />
+		{:else if p.kind === 'routes'}
+			<RoutesSheet />
+		{:else if p.kind === 'trades'}
+			<TradesSheet />
+		{:else if p.kind === 'solo'}
+			<SoloSheet />
+		{:else if p.kind === 'boosters'}
+			<BoostersSheet />
+		{:else if p.kind === 'profile'}
+			<ProfileSheet />
+		{/if}
+	{/key}
+{/if}

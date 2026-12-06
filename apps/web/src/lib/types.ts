@@ -1,0 +1,67 @@
+// Shapes the Bun server returns (bigints arrive as numbers, dates as ISO strings).
+export type Kind = 'business' | 'factory' | 'storage' | 'satellite' | 'market';
+export type Coords = { lat: number; lng: number };
+export type Owner = { id: string; nickname: string; avatar: string };
+export type Stack = { name: string; count: number };
+
+export type Me = {
+	id: string;
+	nickname: string;
+	avatar: string;
+	lat: number;
+	lng: number;
+	money: number;
+	gems: number;
+	level: number;
+	experience: number;
+	tutorial: string | null;
+	inventory: { storages: { id: number; slot: number; items: Stack[] }[]; market: Stack[] };
+	boosters: { type: string; endsAt: string }[];
+};
+
+export type Building = {
+	id: number;
+	kind: Kind;
+	cell: string;
+	lat: number;
+	lng: number;
+	level: number;
+	enabled: boolean;
+	resource: string | null;
+	upgrade1: string | null;
+	upgrade2?: string | null;
+	upgrade3?: string | null;
+	commission?: number | null;
+	tickedAt: string;
+	ownerId?: string | null;
+	owner?: Owner | null;
+};
+
+export type Truck = {
+	id: number;
+	ownerId: string;
+	type: number;
+	resource: string;
+	count: number;
+	from: Coords;
+	to: Coords;
+	startedAt: string;
+	arrivesAt: string;
+};
+
+export type OnlinePlayer = { id: string; avatar: string; lat: number; lng: number };
+
+export type Schedule = {
+	id: number;
+	fromId: number;
+	toId: number;
+	type: number;
+	resource: string;
+	count: number;
+	interval: number;
+	nextAt: string;
+	trucks: Truck[];
+};
+
+export type Trade = { id: number; name: string; count: number; price: number; owner: Owner };
+export type MyTrade = { id: number; name: string; count: number; price: number; min: number; average: number };

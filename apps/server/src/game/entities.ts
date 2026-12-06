@@ -39,9 +39,9 @@ export type Bounds = { minLat: number; minLng: number; maxLat: number; maxLng: n
 const envelope = (b: Bounds) =>
   sql`extensions.st_makeenvelope(${b.minLng}, ${b.minLat}, ${b.maxLng}, ${b.maxLat}, 4326)::extensions.geography`;
 /** Entity whose position falls in the box (GiST index on geog). */
-export const inBox = (b: Bounds) => sql`${entity.geog} && ${envelope(b)}`;
+export const inBox = (b: Bounds) => sql`${entity.geog} operator(extensions.&&) ${envelope(b)}`;
 /** Mover whose route crosses the box (GiST index on path). */
-export const routeInBox = (b: Bounds) => sql`${entity.path} && ${envelope(b)}`;
+export const routeInBox = (b: Bounds) => sql`${entity.path} operator(extensions.&&) ${envelope(b)}`;
 
 // Entity columns for reads: no generated geography (clients don't need WKB), and
 // H3 ids as hex strings (they don't fit in a JSON number).
