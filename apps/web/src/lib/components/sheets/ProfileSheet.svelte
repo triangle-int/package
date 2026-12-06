@@ -7,6 +7,7 @@
 	import { avatarImage } from '#lib/images.ts';
 	import { num } from '#lib/format.ts';
 	import { walk } from '#lib/walk.svelte.ts';
+	import { music } from '#lib/music.svelte.ts';
 	import Sheet from '../Sheet.svelte';
 
 	let push = $state<PushState>('unsupported');
@@ -46,6 +47,11 @@
 		{:else}
 			<p class="muted">This browser doesn't support them.</p>
 		{/if}
+	</div>
+	<div class="card">
+		<b>Sound</b>
+		<small class="muted">Music and sound effects.</small>
+		<button class={music.on ? 'secondary' : ''} onclick={() => music.toggle()}>{music.on ? 'Turn off' : 'Turn on'}</button>
 	</div>
 	<div class="card">
 		<b>Walk with GPS</b>

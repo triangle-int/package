@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { boostedCost, businessBuildCost, canBuildSatellite, config, maxFactories, maxStorages } from '@package/game';
+	import { sfx } from '#lib/sfx.ts';
 	import { get, post } from '#lib/api.ts';
 	import { game } from '#lib/game.svelte.ts';
 	import { buildingImage } from '#lib/images.ts';
@@ -67,7 +68,7 @@
 
 	async function build(o: Option) {
 		busy = true;
-		const b = await game.act(post<Building>(`/api/buildings/${o.path}`, { ...at, ...o.body }), `${o.title} built`);
+		const b = await game.act(post<Building>(`/api/buildings/${o.path}`, { ...at, ...o.body }), `${o.title} built`, o.path === 'satellite' ? 'satellite' : 'cash');
 		busy = false;
 		if (b) {
 			game.close();

@@ -3,6 +3,7 @@ import { supabase } from './auth';
 import { ApiError, get, post } from './api';
 import { errorText } from './errors';
 import type { Building, Kind, Me, OnlinePlayer, Truck } from './types';
+import { sfx, type Sound } from './sfx';
 
 export type Bounds = { minLat: number; minLng: number; maxLat: number; maxLng: number };
 
@@ -137,6 +138,7 @@ class Game {
 	}
 
 	toast(text: string, tone: Toast['tone'] = 'info') {
+		sfx.playQuiet('notification');
 		const id = ++this.toastId;
 		this.toasts.push({ id, text, tone });
 		setTimeout(() => (this.toasts = this.toasts.filter((t) => t.id !== id)), tone === 'error' ? 4500 : 3000);
@@ -148,9 +150,10 @@ class Game {
 	}
 
 	/** Runs a game action: toast on error, refresh the player after. Returns null on failure. */
-	async act<T>(p: Promise<T>, ok?: string): Promise<T | null> {
+	async act<T>(p: Promise<T>, ok?: string, sound?: Sound): Promise<T | null> {
 		try {
 			const r = await p;
+			if (sound) sfx.play(sound);
 			if (ok) this.toast(ok, 'good');
 			this.loadMe().catch(() => {});
 			this.version++;

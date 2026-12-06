@@ -9,6 +9,7 @@
 	import Sheet from '#lib/components/Sheet.svelte';
 	import MainMenu from '#lib/components/MainMenu.svelte';
 	import { supabase } from '#lib/auth.ts';
+	import { sfx } from '#lib/sfx.ts';
 
 	let map: GameMap | undefined = $state();
 
@@ -22,6 +23,7 @@
 		if (!$session) return;
 		game.loadMe().catch((e) => game.fail(e));
 		game.connect();
+		sfx.preload();
 	});
 </script>
 

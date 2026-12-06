@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { BOOSTER, boosterItems, config } from '@package/game';
+	import { sfx } from '#lib/sfx.ts';
 	import { post } from '#lib/api.ts';
 	import { game } from '#lib/game.svelte.ts';
 	import { duration } from '#lib/format.ts';
@@ -167,7 +168,7 @@
 				<div class="text">{l?.text ?? (b.description ?? '').replace('{duration}', `${config.boosterDuration}h`)}</div>
 				{#if end}<div class="left">{duration((end - now) / 1000)} left</div>{/if}
 				<div class="acts">
-					<button class="secondary" onclick={() => game.act(post('/api/boosters/buy', { name: b.name }), "Bought: it's in your storage")}>
+					<button class="secondary" onclick={() => game.act(post('/api/boosters/buy', { name: b.name }), "Bought: it's in your storage", 'cash')}>
 						<Gem size={14} />{b.price}
 					</button>
 					<button disabled={have < 1} onclick={() => game.act(post('/api/boosters/activate', { name: b.name }), 'Activated')}>

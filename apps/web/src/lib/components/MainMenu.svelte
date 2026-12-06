@@ -107,7 +107,7 @@
 
 	<div class="corner">
 		<button class="icon" onclick={() => openTelegramLink(NEWS_URL)} aria-label="News channel"><Icon name="news" size={18} /></button>
-		<button class="icon" onclick={() => music.toggle()} aria-label={music.on ? 'Turn music off' : 'Turn music on'} aria-pressed={music.on}>
+		<button class="icon" onclick={() => music.toggle()} aria-label={music.on ? 'Turn sound off' : 'Turn sound on'} aria-pressed={music.on}>
 			<Icon name={music.on ? 'sound' : 'muted'} size={18} />
 		</button>
 	</div>
