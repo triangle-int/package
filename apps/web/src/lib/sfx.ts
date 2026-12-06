@@ -79,27 +79,52 @@ function load(file: string) {
 	return p;
 }
 
-// Browsers keep audio suspended until the player touches the page: resume on every tap
-// (cheap when already running; iOS can suspend it again after the app was in the background).
+// Browsers keep audio suspended until the player touches the page. iOS also stops the context
+// when the PWA goes to the background and comes back "interrupted" (or "suspended"), and a plain
+// resume() there can hang. So on every touch, and on coming back to the app, wake it up; if it
+// still isn't running shortly after a touch, replace it with a fresh one. Decoded sounds are
+// AudioBuffers, which aren't tied to a context, so they carry over.
+function wake(fromTouch: boolean) {
+	const c = ctx;
+	if (!c || c.state === 'running') return;
+	c.resume().catch(() => {});
+	if (!fromTouch) return;
+	// A silent one-sample sound inside the touch is what actually unlocks output on iOS.
+	try {
+		const src = c.createBufferSource();
+		src.buffer = c.createBuffer(1, 1, c.sampleRate);
+		src.connect(c.destination);
+		src.start();
+	} catch {
+		/* closed */
+	}
+	setTimeout(() => {
+		if (ctx !== c || c.state === 'running') return;
+		c.close().catch(() => {});
+		ctx = null;
+		out = null;
+		context()?.resume().catch(() => {});
+	}, 300);
+}
+
 if (typeof document !== 'undefined') {
-	document.addEventListener(
-		'pointerdown',
-		() => {
-			if (ctx?.state !== 'running') context()?.resume().catch(() => {});
-		},
-		true
-	);
+	for (const ev of ['touchend', 'pointerdown', 'keydown']) document.addEventListener(ev, () => wake(true), true);
+	document.addEventListener('visibilitychange', () => {
+		if (!document.hidden) wake(false);
+	});
+	window.addEventListener('pageshow', () => wake(false));
 }
 
 /** Plays a sound effect, unless sound is off. */
 export function play(name: Sound) {
 	if (!music.on) return;
-	const c = context();
-	if (!c || !out) return;
+	if (!context()) return;
 	last = performance.now();
-	if (c.state !== 'running') c.resume().catch(() => {});
+	wake(false);
 	load(pick(name)).then((buf) => {
-		if (!buf || !out || !music.on) return;
+		// Use the context as it is now: it may have been replaced while the sound loaded.
+		const c = ctx;
+		if (!buf || !c || !out || !music.on) return;
 		const src = c.createBufferSource();
 		src.buffer = buf;
 		src.connect(out);
