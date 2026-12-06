@@ -10,6 +10,9 @@ Row: [name, lat, lng, cityId], cityId is the row index in cities.json.
 
     python3 packages/game/scripts/markets.py packages/game/src/cities.json packages/game/src/markets.json
     (fetches from the Overpass API; pass --osm FILE.csv to reuse a download)
+
+    Only some cities (a small, fast download around them), with more markets each:
+    python3 packages/game/scripts/markets.py --only 20 --max 12 packages/game/src/cities.json packages/game/src/markets.json
 """
 import csv, io, json, math, sys, time, urllib.parse, urllib.request
 
@@ -74,10 +77,24 @@ def main():
         i = args.index('--osm')
         osm = open(args[i + 1], encoding='utf-8').read()
         del args[i:i + 2]
+    only = None
+    if '--only' in args:
+        i = args.index('--only')
+        only = {int(x) for x in args[i + 1].split(',')}
+        del args[i:i + 2]
+    most = 6
+    if '--max' in args:
+        i = args.index('--max')
+        most = int(args[i + 1])
+        del args[i:i + 2]
     cities_path, out = args
     cities = json.load(open(cities_path, encoding='utf-8'))
+    area = ''
+    if only:
+        pts = [cities[c] for c in only]
+        area = '(%f,%f,%f,%f)' % (min(p[2] for p in pts) - 0.6, min(p[3] for p in pts) - 0.9, max(p[2] for p in pts) + 0.6, max(p[3] for p in pts) + 0.9)
     if osm is None:
-        osm = overpass('nwr["amenity"="marketplace"]["name"]') + overpass('nwr["shop"="mall"]["name"]').split('\n', 1)[1]
+        osm = overpass('nwr["amenity"="marketplace"]["name"]' + area) + overpass('nwr["shop"="mall"]["name"]' + area).split('\n', 1)[1]
         open('/tmp/markets-osm.tsv', 'w', encoding='utf-8').write(osm)
 
     # Grid index (0.5 degree cells) so each city only looks at places near it.
@@ -88,7 +105,9 @@ def main():
     taken = []  # (lat, lng) of every market so far, to keep neighbouring cities apart
     result = []
     for cid, (name, country, lat, lng, pop) in enumerate(cities):
-        want = max(1, min(6, round(pop / 300000)))
+        if only and cid not in only:
+            continue
+        want = max(1, min(most, round(pop / 300000)))
         reach = city_radius(pop) * 0.6
         spacing = max(1500, reach / 4)
         cands = []
@@ -122,7 +141,7 @@ def main():
 
     with open(out, 'w', encoding='utf-8') as f:
         f.write('[' + ',\n'.join(json.dumps(r, ensure_ascii=False, separators=(',', ':')) for r in result) + ']\n')
-    print(len(result), 'markets in', len(cities), 'cities', file=sys.stderr)
+    print(len(result), 'markets in', len(only or cities), 'cities', file=sys.stderr)
 
 
 main()
