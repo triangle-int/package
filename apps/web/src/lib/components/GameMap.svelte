@@ -21,6 +21,8 @@
 	let map: maplibregl.Map;
 	let ready = $state(false);
 	let follow = true;
+	// During a flight the camera first shows the whole route; the locate button then follows the plane.
+	let chase = false;
 	let me: maplibregl.Marker | null = null;
 	let pinMarker: maplibregl.Marker | null = null;
 	let zoomedOut = false;
@@ -219,8 +221,10 @@
 		if (!showing) return;
 		showing = false;
 		follow = true;
+		const t = untrack(() => game.travel);
 		const g = untrack(() => game.position);
-		if (g) map.flyTo({ center: [g.lng, g.lat], zoom: 15.5, pitch: PITCH, bearing: 0, duration: 1800 });
+		if (t?.flight) fitRoute(t, 1800);
+		else if (g) map.flyTo({ center: [g.lng, g.lat], zoom: 15.5, pitch: PITCH, bearing: 0, duration: 1800 });
 		else map.flyTo({ center: [37.6176, 55.7558], zoom: 11, pitch: 0, bearing: 0, duration: 1800 });
 	});
 
@@ -311,6 +315,21 @@
 		if (follow && !untrack(() => game.showcase)) map.easeTo({ center: [g.lng, g.lat], zoom: Math.max(map.getZoom(), 15.5), pitch: Math.max(map.getPitch(), PITCH) });
 	});
 
+	// Show the whole flight. The arc bulges towards the pole, so fit all of it, not just its two ends.
+	function fitRoute(t: NonNullable<typeof game.travel>, duration = 1200) {
+		chase = false;
+		const line = greatCircleLine(t.from, t.to, 32);
+		const lngs = line.map((p) => p[0]);
+		const lats = line.map((p) => p[1]);
+		map.fitBounds(
+			[
+				[Math.min(...lngs), Math.min(...lats)],
+				[Math.max(...lngs), Math.max(...lats)]
+			],
+			{ padding: 80, pitch: 0, bearing: 0, duration, maxZoom: 9 }
+		);
+	}
+
 	function placeMe(g: { lat: number; lng: number }) {
 		const ll: [number, number] = [g.lng, g.lat];
 		if (!me) {
@@ -330,19 +349,8 @@
 		if (!ready || !t) return;
 		source('radius')?.setData(empty);
 		const flight = t.flight;
-		if (flight && follow) {
-			// Fit the arc, which bulges towards the pole, not just its two ends.
-			const line = greatCircleLine(t.from, t.to, 32);
-			const lngs = line.map((p) => p[0]);
-			const lats = line.map((p) => p[1]);
-			map.fitBounds(
-				[
-					[Math.min(...lngs), Math.min(...lats)],
-					[Math.max(...lngs), Math.max(...lats)]
-				],
-				{ padding: 80, pitch: 0, bearing: 0, duration: 1200, maxZoom: 9 }
-			);
-		}
+		chase = false;
+		if (flight && follow && !untrack(() => game.showcase)) fitRoute(t);
 		let frame = 0;
 		const step = () => {
 			const g = travelPosition(t, Date.now());
@@ -351,7 +359,7 @@
 			el?.classList.add(flight ? 'flying' : 'riding');
 			// The plane emoji is turned 45deg in CSS to point north; turn it to the plane's heading on the map.
 			if (flight) el?.style.setProperty('--heading', `${travelHeading(t, Date.now()) - map.getBearing()}deg`);
-			if (follow && !flight && !map.isMoving()) map.jumpTo({ center: [g.lng, g.lat] });
+			if (follow && (!flight || chase) && !map.isMoving()) map.jumpTo({ center: [g.lng, g.lat] });
 			frame = requestAnimationFrame(step);
 		};
 		frame = requestAnimationFrame(step);
@@ -385,7 +393,16 @@
 
 	export function recenter() {
 		follow = true;
-		if (game.position) map.easeTo({ center: [game.position.lng, game.position.lat], zoom: 16, pitch: PITCH });
+		const t = game.travel;
+		if (t?.flight) {
+			// Where the plane is right now, high enough to see it move along the arc.
+			const g = travelPosition(t, Date.now());
+			chase = true;
+			map.easeTo({ center: [g.lng, g.lat], zoom: 5, pitch: 0, bearing: 0, duration: 800 });
+		} else if (t) {
+			const g = travelPosition(t, Date.now());
+			map.easeTo({ center: [g.lng, g.lat], zoom: 15, pitch: PITCH, duration: 800 });
+		} else if (game.position) map.easeTo({ center: [game.position.lng, game.position.lat], zoom: 16, pitch: PITCH });
 	}
 	export function flyTo(c: { lat: number; lng: number }) {
 		follow = false;

@@ -6,6 +6,7 @@
 	import type { MyTrade, Trade } from '#lib/types.ts';
 	import Sheet from '../Sheet.svelte';
 	import ItemRow from '../ItemRow.svelte';
+	import Select from '../Select.svelte';
 
 	let tab = $state<'buy' | 'sell'>('buy');
 	let filter = $state('');
@@ -38,10 +39,12 @@
 		<button class:on={tab === 'sell'} onclick={() => (tab = 'sell')}>My listings</button>
 	</div>
 	{#if tab === 'buy'}
-		<select bind:value={filter} onchange={() => (page = 0)}>
-			<option value="">All resources</option>
-			{#each resources as r (r.name)}<option value={r.name}>{r.emoji} {itemLabel(r.name)}</option>{/each}
-		</select>
+		<Select
+			bind:value={filter}
+			label="Resource"
+			options={[{ value: '', label: 'All resources' }, ...resources.map((r) => ({ value: r.name, label: itemLabel(r.name), emoji: r.emoji }))]}
+			onchange={() => (page = 0)}
+		/>
 		{#if !trades}<p class="muted">Loading...</p>{:else if trades.length === 0}<p class="muted">No listings.</p>{/if}
 		{#each trades ?? [] as t (t.id)}
 			<ItemRow name={t.name} count={t.count}>
