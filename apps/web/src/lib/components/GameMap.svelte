@@ -438,22 +438,17 @@
 	:global(.me.riding)::after {
 		content: '🚕';
 	}
+	/* Just the avatar emoji, no disc behind it (Timur, 2026-12-06). */
 	:global(.me) {
-		width: 40px;
-		height: 40px;
-		border-radius: 50%;
-		background: linear-gradient(180deg, #ffe2b0, #c98a2e);
-		box-shadow:
-			inset 0 1px 0 rgba(255, 255, 255, 0.7),
-			inset 0 -3px 0 rgba(0, 0, 0, 0.25),
-			0 0 0 5px rgba(255, 196, 107, 0.18),
-			0 0 28px rgba(255, 196, 107, 0.55);
+		width: 44px;
+		height: 44px;
 		display: grid;
 		place-items: center;
 	}
 	:global(.me img) {
-		width: 30px;
-		height: 30px;
+		width: 44px;
+		height: 44px;
+		filter: drop-shadow(0 2px 4px rgba(0, 0, 0, 0.7));
 	}
 	:global(.pin) {
 		width: 36px;
