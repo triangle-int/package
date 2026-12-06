@@ -86,23 +86,23 @@
 
 <Sheet title="Send a delivery">
 	{#if !targets}
-		<p class="muted">Loading…</p>
+		<p class="muted">Loading...</p>
 	{:else}
 		<label>
 			<span>From</span>
 			<select bind:value={fromId}>
-				<option value={undefined}>Choose…</option>
+				<option value={undefined}>Choose...</option>
 				{#each startList as b (b.id)}
-					<option value={b.id}>{label(b)}{to ? ` · ${metres(distance(b, to))}` : ''}</option>
+					<option value={b.id}>{label(b)}{to ? ` (${metres(distance(b, to))})` : ''}</option>
 				{/each}
 			</select>
 		</label>
 		<label>
 			<span>To</span>
 			<select bind:value={toId}>
-				<option value={undefined}>Choose…</option>
+				<option value={undefined}>Choose...</option>
 				{#each destList as b (b.id)}
-					<option value={b.id}>{label(b)}{from ? ` · ${metres(distance(from, b))}` : ''}</option>
+					<option value={b.id}>{label(b)}{from ? ` (${metres(distance(from, b))})` : ''}</option>
 				{/each}
 			</select>
 		</label>
@@ -136,7 +136,7 @@
 							<b>{truckName(t)}</b>
 							<small>⏱ {duration(q.duration)}</small>
 							<small>${num(q.cost)}</small>
-							<small>{q.trucks}× {config.truckCapacity[t]}</small>
+							<small>{q.trucks}x {config.truckCapacity[t]}</small>
 						</button>
 					{/each}
 				</div>

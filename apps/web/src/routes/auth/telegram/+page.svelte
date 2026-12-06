@@ -10,7 +10,7 @@
 	});
 </script>
 
-<div class="wait">Signing in with Telegram…</div>
+<div class="wait">Signing in with Telegram...</div>
 
 <style>
 	.wait {

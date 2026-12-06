@@ -46,7 +46,7 @@
 
 <Sheet title="Business">
 	{#if !b || !data}
-		<p class="muted">Loading…</p>
+		<p class="muted">Loading...</p>
 	{:else}
 		<div class="stats">
 			<span>Level <b>{b.level}</b>{b.level >= businessMaxLevel ? ' (max)' : ''}</span>
