@@ -159,8 +159,10 @@
 	.trip {
 		position: fixed;
 		top: calc(env(safe-area-inset-top) + 68px);
-		left: 50%;
-		transform: translateX(-50%);
+		left: 0;
+		right: 0;
+		width: fit-content;
+		margin: 0 auto;
 		display: flex;
 		align-items: center;
 		gap: var(--s-2);
