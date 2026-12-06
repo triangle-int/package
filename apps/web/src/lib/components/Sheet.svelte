@@ -27,14 +27,14 @@
 >
 	{#if bare}
 		{#if closable}
-			<button class="icon float secondary" onclick={() => (game.history.length ? game.back() : game.close())} aria-label="Close">
-				<Icon name="back" size={18} />
+			<button class="icon float secondary" onclick={() => game.close()} aria-label="Close">
+				<Icon name="close" size={16} />
 			</button>
 		{/if}
 	{:else}
 	<header>
 		{#if closable && game.history.length}
-			<button class="icon secondary" onclick={() => game.back()} aria-label="Back"><Icon name="back" size={18} /></button>
+			<button class="back secondary" onclick={() => game.back()}>Back</button>
 		{/if}
 		<h2>{title}</h2>
 		{#if closable}
@@ -83,6 +83,12 @@
 		-webkit-background-clip: text;
 		background-clip: text;
 		color: transparent;
+	}
+	.back {
+		min-height: 34px;
+		height: 34px;
+		padding: 0 var(--s-3);
+		font-size: var(--t-sm, 14px);
 	}
 	.icon {
 		width: 34px;

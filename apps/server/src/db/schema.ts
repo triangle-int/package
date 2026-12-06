@@ -102,9 +102,10 @@ export const entity = pgTable(
     level: integer("level").notNull().default(1),
     toLat: doublePrecision("to_lat"),
     toLng: doublePrecision("to_lng"),
-    path: line("path").generatedAlwaysAs(
-      sql`case when to_lat is null then null else extensions.st_makeline(extensions.st_setsrid(extensions.st_makepoint(lng, lat), 4326), extensions.st_setsrid(extensions.st_makepoint(to_lng, to_lat), 4326))::extensions.geography end`,
-    ),
+    /** The way a mover goes, start to end: roads for taxis and trucks, a straight line otherwise. Set with `routeTo`. */
+    path: line("path"),
+    /** The same path as an encoded polyline for clients; null when it's a straight line. */
+    route: text("route"),
     departsAt: ts("departs_at"),
     arrivesAt: ts("arrives_at"),
     updatedAt: ts("updated_at").notNull().defaultNow(),

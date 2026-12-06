@@ -36,13 +36,13 @@ type Ctx = {
 type MutCtx = Ctx & { tx: Tx; fx: Effects };
 
 function trip(b: Record<string, unknown>): Trip {
-  if (b.mode === "taxi")
+  if (b.mode === "walk" || b.mode === "taxi")
     return {
-      mode: "taxi",
+      mode: b.mode,
       to: coords((b.to ?? {}) as Record<string, unknown>),
-      class: typeof b.class === "string" ? taxiClass(b.class).id : undefined,
+      class: b.mode === "taxi" && typeof b.class === "string" ? taxiClass(b.class).id : undefined,
     };
-  if (b.mode === "plane") return { mode: "plane", cityId: int(b.cityId, "cityId", 0) };
+  if (b.mode === "plane") return { mode: "plane", airport: str(b.airport, "airport", 8).toUpperCase() };
   return fail("invalid_mode", 400);
 }
 

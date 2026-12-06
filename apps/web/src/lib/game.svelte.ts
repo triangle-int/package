@@ -1,4 +1,4 @@
-import { areasForView, BOOSTER, distance, TAXI, travelPosition } from '@package/game';
+import { areasForView, BOOSTER, decodePath, pathStops, travelPosition } from '@package/game';
 import { supabase } from './auth';
 import { ApiError, get } from './api';
 import { errorText } from './errors';
@@ -16,7 +16,7 @@ export type Panel =
 	| { kind: 'trades' }
 	| { kind: 'solo' }
 	| { kind: 'boosters' }
-	| { kind: 'travel'; to?: { lat: number; lng: number } }
+	| { kind: 'travel'; to?: { lat: number; lng: number }; airport?: string; tab?: 'go' | 'plane' }
 	| { kind: 'profile' };
 
 type Toast = { id: number; text: string; tone: 'info' | 'error' | 'good' };
@@ -39,18 +39,22 @@ class Game {
 	showcase = $state<{ lat: number; lng: number; bearing: number } | null>(null);
 	/** Ticks every second while travelling, so the character moves along. */
 	now = $state(Date.now());
-	travel = $derived(
-		this.me?.travel
-			? {
-					from: this.me.travel.from,
-					to: this.me.travel.to,
-					/** Taxi rides are short; anything longer is a flight. */
-					flight: distance(this.me.travel.from, this.me.travel.to) > TAXI.maxM,
-					departsAt: new Date(this.me.travel.departsAt).getTime(),
-					arrivesAt: new Date(this.me.travel.arrivesAt).getTime()
-				}
-			: null
-	);
+	travel = $derived.by(() => {
+		const t = this.me?.travel;
+		if (!t) return null;
+		/** The road a taxi drives, if the server routed it. */
+		const path = t.route ? decodePath(t.route) : null;
+		return {
+			from: t.from,
+			to: t.to,
+			mode: t.mode,
+			flight: t.mode === 'plane',
+			path,
+			stops: path ? pathStops(path) : undefined,
+			departsAt: new Date(t.departsAt).getTime(),
+			arrivesAt: new Date(t.arrivesAt).getTime()
+		};
+	});
 	/** Where the player's character is: game state on the server, moved by taxi, plane or (opted in) GPS. */
 	position = $derived(
 		this.travel
@@ -61,6 +65,8 @@ class Game {
 	);
 	/** A label on the map pin (the taxi screen puts the ride time there). */
 	pinLabel = $state<string | null>(null);
+	/** The road of the taxi you're about to order (encoded, from its quote), drawn before you go. */
+	previewRoute = $state<string | null>(null);
 	panel = $state<Panel | null>(null);
 	history: Panel[] = [];
 	toasts = $state<Toast[]>([]);

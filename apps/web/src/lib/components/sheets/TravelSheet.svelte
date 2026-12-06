@@ -1,35 +1,60 @@
 <script lang="ts">
 	import { untrack } from 'svelte';
-	import { cityAt, findCities, TAXI, TAXI_CLASSES, type City, type CityRow, type Quote, type TaxiClass } from '@package/game';
+	import {
+		airportAt,
+		findAirports,
+		nearestAirports,
+		PLANE,
+		TAXI,
+		TAXI_CLASSES,
+		WALK,
+		walkQuote,
+		type Airport,
+		type AirportRow,
+		type Quote,
+		type TaxiClass
+	} from '@package/game';
 	import { post } from '#lib/api.ts';
 	import { game } from '#lib/game.svelte.ts';
 	import { clock, metres, minutes, num } from '#lib/format.ts';
 	import { addressAt } from '#lib/map/places.ts';
+	import Icon from '../Icon.svelte';
 	import Sheet from '../Sheet.svelte';
 
-	// Getting around, laid out like a ride-hailing app: where from, where to,
-	// a strip of classes with time and price, one big Order button.
-	let { to }: { to?: { lat: number; lng: number } } = $props();
+	// Getting around, laid out like a ride-hailing app: where from, where to, a
+	// strip of ways to go (walk, or a taxi class) with time and price, and one
+	// big Order button. Planes fly from the airport you're at to another one.
+	// `airport` is set when you tapped one on the map.
+	let { to, airport, tab: start }: { to?: { lat: number; lng: number }; airport?: string; tab?: 'go' | 'plane' } = $props();
 
-	type TaxiQuote = Quote & { options?: (Quote & { class: TaxiClass })[] };
+	type Option = 'walk' | TaxiClass;
+	type TaxiQuote = Quote & { route?: string | null; options?: (Quote & { class: TaxiClass })[] };
 
-	let tab = $state<'taxi' | 'plane'>(untrack(() => (to || game.travel ? 'taxi' : 'plane')));
-	let rows = $state<CityRow[] | null>(null);
+	let tab = $state<'go' | 'plane'>(untrack(() => start ?? (to || game.travel ? 'go' : 'plane')));
+	let rows = $state<AirportRow[] | null>(null);
 	let search = $state('');
-	let dest = $state<City | null>(null);
-	let quote = $state<TaxiQuote | null>(null);
-	let picked = $state<TaxiClass>('economy');
+	let dest = $state<Airport | null>(null);
+	let taxi = $state<TaxiQuote | null>(null);
+	let flight = $state<Quote | null>(null);
+	let picked = $state<Option>('economy');
 	let busy = $state(false);
 
-	// 270 KB of cities, so only load them for the plane tab.
+	// 230 KB of airports, so only load them when needed.
 	$effect(() => {
-		if (tab === 'plane' && !rows)
-			import('@package/game/cities.json').then((m) => (rows = m.default as unknown as CityRow[]));
+		if ((tab === 'plane' || airport) && !rows)
+			import('@package/game/airports.json').then((m) => (rows = m.default as unknown as AirportRow[]));
 	});
 
 	const here = $derived(game.position);
-	const current = $derived(rows && here ? cityAt(rows, here) : null);
-	const matches = $derived(rows ? findCities(rows, search, { skip: current?.id }) : []);
+	const level = $derived((game.me?.level ?? 0) + 1);
+	const canFly = $derived(level >= PLANE.minLevel);
+	const target = $derived(airport && rows ? (rows.find((r) => r[0] === airport) ?? null) : null);
+	const current = $derived(rows && here ? airportAt(rows, here) : null);
+	const nearest = $derived(rows && here && !current ? nearestAirports(rows, here, 3) : []);
+	const matches = $derived(rows ? findAirports(rows, search, { skip: current?.id, country: current?.country }) : []);
+	const walk = $derived(to && here ? walkQuote(here, to) : null);
+	const canWalk = $derived(!!walk && walk.metres <= WALK.maxM);
+	const tooFar = $derived(!!walk && walk.metres > TAXI.maxM);
 
 	// Street names come from the loaded map tiles; try again once they've had a moment to load.
 	let tiles = $state(0);
@@ -39,130 +64,200 @@
 	});
 	const named = (at: { lat: number; lng: number } | null | undefined, _tiles: number) => (at ? addressAt(at) : null);
 	const fromName = $derived(named(game.travel ? null : here, tiles) ?? 'You are here');
-	const toName = $derived(named(to, tiles) ?? 'Pinned spot');
+	const toName = $derived((target ? `${target[1]} ${target[0]}` : null) ?? named(to, tiles) ?? 'Pinned spot');
 
-	const trip = $derived(
-		tab === 'taxi' ? (to ? { mode: 'taxi', to } : null) : dest ? { mode: 'plane', cityId: dest.id } : null
-	);
-
+	// Taxi prices come from the server, so boosters count; one quote lists every class.
 	$effect(() => {
-		const t = trip;
-		quote = null;
-		if (!t || game.travel) return;
-		post<TaxiQuote>('/api/travel/quote', t).then(
-			(q) => (quote = q),
+		const t = to;
+		taxi = null;
+		if (tab !== 'go' || !t || game.travel) return;
+		post<TaxiQuote>('/api/travel/quote', { mode: 'taxi', to: t }).then(
+			(q) => (taxi = q),
+			() => {}
+		);
+	});
+	$effect(() => {
+		const d = dest;
+		flight = null;
+		if (tab !== 'plane' || !d || game.travel) return;
+		post<Quote>('/api/travel/quote', { mode: 'plane', airport: d.id }).then(
+			(q) => (flight = q),
 			(e) => game.fail(e)
 		);
 	});
 
-	const options = $derived(tab === 'taxi' ? (quote?.options ?? []) : []);
-	const chosen = $derived(tab === 'taxi' ? (options.find((o) => o.class === picked) ?? null) : quote);
-	const pickedClass = $derived(TAXI_CLASSES.find((c) => c.id === picked)!);
-	const fastest = $derived(options.length ? Math.min(...options.map((o) => o.seconds)) : 0);
-
-	// The map shows when you'd arrive, on the pin.
+	// Close by, walking is the default pick, like the cheapest class in a taxi app.
+	let defaulted = false;
 	$effect(() => {
-		game.pinLabel = chosen && !game.travel ? `${minutes(chosen.seconds)}` : null;
-		return () => (game.pinLabel = null);
+		if (!defaulted && walk) {
+			defaulted = true;
+			if (canWalk) picked = 'walk';
+		}
 	});
 
-	async function go() {
-		if (!trip || !chosen) return;
+	const options = $derived(taxi?.options ?? []);
+	const quoteFor = (o: Option) => (o === 'walk' ? (canWalk ? walk : null) : (options.find((x) => x.class === o) ?? null));
+	const chosen = $derived(tab === 'go' ? quoteFor(picked) : flight);
+	const fastest = $derived(
+		Math.min(...[...options.map((o) => o.seconds), ...(canWalk && walk ? [walk.seconds] : [])].filter((s) => s > 0), Infinity)
+	);
+	const money = $derived(game.me?.money ?? 0);
+	const pickedName = $derived(picked === 'walk' ? 'Walk' : TAXI_CLASSES.find((c) => c.id === picked)!.name);
+	const atTarget = $derived(!!current && current.id === airport);
+
+	// The map shows the ride time on the pin and the taxi's road before you order.
+	$effect(() => {
+		game.pinLabel = tab === 'go' && chosen && !game.travel ? minutes(chosen.seconds) : null;
+		game.previewRoute = tab === 'go' && picked !== 'walk' ? (taxi?.route ?? null) : null;
+		return () => {
+			game.pinLabel = null;
+			game.previewRoute = null;
+		};
+	});
+
+	async function go(trip: object, toast: string) {
 		busy = true;
-		const body = tab === 'taxi' ? { ...trip, class: picked } : trip;
-		const r = await game.act(post('/api/travel', body), tab === 'taxi' ? `${pickedClass.emoji} On your way` : '✈️ Boarding');
+		const r = await game.act(post('/api/travel', trip), toast);
 		busy = false;
 		if (r) game.close();
 	}
+	function order() {
+		if (tab === 'plane') {
+			if (dest) go({ mode: 'plane', airport: dest.id }, '✈️ Boarding');
+		} else if (to && picked === 'walk') go({ mode: 'walk', to }, '🚶 Walking');
+		else if (to) go({ mode: 'taxi', to, class: picked }, `${TAXI_CLASSES.find((c) => c.id === picked)!.emoji} On your way`);
+	}
 
-	const left = $derived(game.travel ? (game.travel.arrivesAt - game.now) / 1000 : 0);
+	/** Head for an airport: walk or taxi to it, then call a plane there. */
+	function getTo(a: Airport) {
+		game.replace({ kind: 'travel', to: { lat: a.lat, lng: a.lng }, airport: a.id, tab: 'go' });
+	}
+
+	const boarding = $derived(game.travel?.flight && game.now < game.travel.departsAt);
 	const done = $derived(
-		game.travel ? Math.min(1, (game.now - game.travel.departsAt) / Math.max(1, game.travel.arrivesAt - game.travel.departsAt)) : 0
+		game.travel ? Math.min(1, Math.max(0, (game.now - game.travel.departsAt) / Math.max(1, game.travel.arrivesAt - game.travel.departsAt))) : 0
 	);
-	const money = $derived(game.me?.money ?? 0);
+	const rideIcon = $derived(game.travel ? (game.travel.flight ? '✈️' : game.travel.mode === 'walk' ? '🚶' : '🚕') : '');
+	const rideTitle = $derived(
+		game.travel ? (boarding ? 'Boarding' : game.travel.flight ? 'Flying' : game.travel.mode === 'walk' ? 'Walking' : 'On your way') : ''
+	);
 </script>
 
-<Sheet title="" bare>
+<Sheet title="Travel" bare>
 	{#if game.travel}
 		<div class="ride">
-			<span class="car">{game.travel.flight ? '✈️' : '🚕'}</span>
+			<span class="car">{rideIcon}</span>
 			<div class="grow">
-				<b>{game.travel.flight ? 'Flying' : 'On your way'}</b>
-				<span class="muted">Arrive at {clock(game.travel.arrivesAt)}</span>
+				<b>{rideTitle}</b>
+				<span class="muted">
+					{boarding ? `Takes off at ${clock(game.travel.departsAt)}` : `Arrive at ${clock(game.travel.arrivesAt)}`}
+				</span>
 			</div>
-			<span class="eta">{minutes(left)}</span>
+			<span class="eta">{minutes(((boarding ? game.travel.departsAt : game.travel.arrivesAt) - game.now) / 1000)}</span>
 		</div>
 		<div class="bar"><i style:width="{done * 100}%"></i></div>
 		<p class="muted small">You can build again once you're there.</p>
 	{:else}
 		<div class="addr">
-			<div class="row">
+			<div class="line">
 				<span class="ic">🧍</span>
-				<span class="name">{tab === 'plane' && current ? `${current.name} airport` : fromName}</span>
+				<span class="name">{tab === 'plane' && current ? current.name : fromName}</span>
 			</div>
-			<div class="row to">
-				<span class="ic">📍</span>
-				{#if tab === 'taxi'}
+			<div class="line">
+				<span class="ic">{target || tab === 'plane' ? '🛫' : '📍'}</span>
+				{#if tab === 'go'}
 					{#if to}
 						<span class="name">{toName}</span>
 						{#if chosen}<span class="muted">{minutes(chosen.seconds)}</span>{/if}
 					{:else}
-						<span class="name muted">Tap the map, up to {metres(TAXI.maxM)}</span>
+						<span class="name muted">Tap the map to go there</span>
 					{/if}
+				{:else if canFly && current}
+					<input placeholder="Where to fly? City, airport or code" bind:value={search} />
 				{:else}
-					<input placeholder="Where to fly?" bind:value={search} />
+					<span class="name muted">Planes leave from airports</span>
 				{/if}
 			</div>
 		</div>
 
 		<nav class="modes">
-			<button class="link" class:on={tab === 'taxi'} onclick={() => (tab = 'taxi')}>TAXI</button>
+			<button class="link" class:on={tab === 'go'} onclick={() => (tab = 'go')}>WALK OR TAXI</button>
 			<button class="link" class:on={tab === 'plane'} onclick={() => (tab = 'plane')}>PLANE</button>
 		</nav>
 
-		{#if tab === 'taxi'}
-			<div class="classes">
-				{#each TAXI_CLASSES as c (c.id)}
-					{@const o = options.find((x) => x.class === c.id)}
-					<button class="cls" class:on={picked === c.id} onclick={() => (picked = c.id)}>
-						<span class="pic">{c.emoji}</span>
-						<span class="time" class:fast={o && o.seconds === fastest && options.length > 1}>{o ? minutes(o.seconds) : '--'}</span>
-						<span class="cname">{c.name}</span>
-						<span class="price">{o ? `$${num(o.cost)}` : '--'}</span>
+		{#if tab === 'go'}
+			{#if atTarget}
+				<p class="muted">You're at this airport. Call a plane in the Plane tab.</p>
+			{:else if tooFar}
+				<p class="muted">Too far for a taxi, over {metres(TAXI.maxM)}. Fly from an airport instead.</p>
+			{:else}
+				<div class="classes">
+					<button class="cls" class:on={picked === 'walk'} class:off={!!to && !canWalk} onclick={() => (picked = 'walk')}>
+						<span class="pic">🚶</span>
+						{#if to && !canWalk}
+							<span class="time">Too far</span>
+						{:else}
+							<span class="time" class:fast={walk && walk.seconds === fastest}>{walk ? minutes(walk.seconds) : '--'}</span>
+						{/if}
+						<span class="cname">Walk</span>
+						<span class="price">Free</span>
+					</button>
+					{#each TAXI_CLASSES as c (c.id)}
+						{@const o = options.find((x) => x.class === c.id)}
+						<button class="cls" class:on={picked === c.id} onclick={() => (picked = c.id)}>
+							<span class="pic">{c.emoji}</span>
+							<span class="time" class:fast={o && o.seconds === fastest}>{o ? minutes(o.seconds) : '--'}</span>
+							<span class="cname">{c.name}</span>
+							<span class="price">{o ? `$${num(o.cost)}` : '--'}</span>
+						</button>
+					{/each}
+				</div>
+			{/if}
+		{:else if !canFly}
+			<p>✈️ Flying opens at <b>level {PLANE.minLevel}</b>. You're level {level}.</p>
+			<p class="muted">Until then, walk or take a taxi. Build and trade to level up.</p>
+		{:else if !rows}
+			<p class="muted">Loading airports...</p>
+		{:else if !current}
+			<p class="muted">Get to an airport first, then call a plane.</p>
+			<div class="list">
+				{#each nearest as a (a.id)}
+					<button class="row" onclick={() => getTo(a)}>
+						<span><Icon name="airport" size={16} /> {a.name}</span><span class="muted">{metres(a.metres)}</span>
 					</button>
 				{/each}
 			</div>
-		{:else if !rows}
-			<p class="muted">Loading cities...</p>
-		{:else if !current}
-			<p class="muted">There's no airport here. Take a taxi to a city first.</p>
 		{:else}
 			<div class="list">
-				{#each matches as c (c.id)}
-					<button class="city" class:on={dest?.id === c.id} onclick={() => (dest = c)}>
-						<span>{c.name}</span><span class="muted">{c.country}</span>
+				{#each matches as a (a.id)}
+					<button class="row" class:on={dest?.id === a.id} onclick={() => (dest = a)}>
+						<span>{a.city || a.name} <span class="muted">{a.id}</span></span><span class="muted">{a.country}</span>
 					</button>
 				{/each}
 			</div>
-			{#if chosen}
-				<div class="flight muted">
-					<span>{metres(chosen.metres)}</span><span>{minutes(chosen.seconds)}</span><span class="price">${num(chosen.cost)}</span>
-				</div>
+			{#if flight && dest}
+				<p class="muted small">
+					{metres(flight.metres)}, {minutes(flight.seconds)} with {minutes(flight.boardingSeconds)} boarding, lands at {dest.name}.
+				</p>
 			{/if}
 		{/if}
 
-		<div class="order">
-			<span class="wallet" class:short={chosen && money < chosen.cost}>${num(money)}</span>
-			<button disabled={busy || !chosen || money < chosen.cost} onclick={go}>
-				{#if tab === 'plane'}
-					{dest ? `Fly to ${dest.name}` : 'Pick a city'}
-				{:else if !to}
-					Pick a spot
-				{:else}
-					Order {pickedClass.name}
-				{/if}
-			</button>
-		</div>
+		{#if !(tab === 'plane' && (!canFly || !current)) && !(tab === 'go' && (atTarget || tooFar))}
+			<div class="order">
+				<span class="wallet" class:short={chosen && money < chosen.cost}>${num(money)}</span>
+				<button disabled={busy || !chosen || money < chosen.cost} onclick={order}>
+					{#if tab === 'plane'}
+						{dest ? `Fly to ${dest.city || dest.id}${flight ? ` for $${num(flight.cost)}` : ''}` : 'Pick an airport'}
+					{:else if !to}
+						Pick a spot
+					{:else if picked === 'walk'}
+						Walk there
+					{:else}
+						Order {pickedName}
+					{/if}
+				</button>
+			</div>
+		{/if}
 	{/if}
 </Sheet>
 
@@ -172,20 +267,20 @@
 	}
 	.small {
 		margin: 0;
-		font-size: var(--t-sm, 13px);
+		font-size: 13px;
 	}
 	/* From and to, like the two address lines of a taxi app. */
 	.addr {
 		display: flex;
 		flex-direction: column;
 	}
-	.row {
+	.line {
 		display: flex;
 		align-items: center;
 		gap: 12px;
 		min-height: 46px;
 	}
-	.row + .row {
+	.line + .line {
 		border-top: 1px solid var(--c-line);
 	}
 	.ic {
@@ -202,7 +297,7 @@
 		overflow: hidden;
 		text-overflow: ellipsis;
 	}
-	.row input {
+	.line input {
 		flex: 1;
 		min-height: 36px;
 	}
@@ -222,11 +317,11 @@
 	.link.on {
 		color: var(--c-text);
 	}
-	/* The class strip: picture, time, name, price. */
+	/* The strip of ways to go: picture, time, name, price. */
 	.classes {
 		display: grid;
-		grid-template-columns: repeat(3, 1fr);
-		gap: 6px;
+		grid-template-columns: repeat(4, 1fr);
+		gap: 4px;
 	}
 	.cls {
 		all: unset;
@@ -235,9 +330,8 @@
 		display: flex;
 		flex-direction: column;
 		align-items: flex-start;
-		padding: 8px 10px 10px;
+		padding: 8px 8px 10px;
 		border-radius: var(--r-md, 14px);
-		position: relative;
 	}
 	.cls.on {
 		background: var(--tile);
@@ -245,8 +339,11 @@
 			var(--tile-shadow),
 			0 0 0 1px rgba(255, 196, 107, 0.55);
 	}
+	.cls.off {
+		opacity: 0.45;
+	}
 	.pic {
-		font-size: 40px;
+		font-size: 36px;
 		line-height: 1.05;
 		filter: drop-shadow(0 4px 6px rgba(0, 0, 0, 0.6));
 	}
@@ -254,8 +351,9 @@
 		margin-top: -2px;
 		padding: 1px 6px;
 		border-radius: 6px;
-		font-size: 13px;
+		font-size: 12px;
 		font-weight: 600;
+		white-space: nowrap;
 		background: rgba(0, 0, 0, 0.7);
 		color: var(--c-text-2);
 		font-variant-numeric: tabular-nums;
@@ -269,14 +367,15 @@
 	}
 	.cname {
 		margin-top: 4px;
-		font-size: 15px;
+		font-size: 14px;
 		color: var(--c-text-2);
+		white-space: nowrap;
 	}
 	.on .cname {
 		color: var(--c-text);
 	}
 	.price {
-		font-size: 17px;
+		font-size: 16px;
 		font-weight: 700;
 		color: var(--c-amber);
 		font-variant-numeric: tabular-nums;
@@ -313,29 +412,29 @@
 		max-height: 28dvh;
 		overflow-y: auto;
 	}
-	.city {
+	.row {
 		flex: none;
 		border-radius: var(--r-sm);
 		padding: 0 12px;
 		display: flex;
 		justify-content: space-between;
 		align-items: center;
+		gap: 8px;
 		background: var(--tile);
 		box-shadow: var(--tile-shadow);
 		color: inherit;
 		font-weight: 500;
 		text-align: left;
 	}
-	.city.on {
+	.row .muted {
+		flex: none;
+		white-space: nowrap;
+	}
+	.row.on {
 		outline: 1px solid var(--c-amber);
 		background: rgba(255, 196, 107, 0.08);
 	}
-	.flight {
-		display: flex;
-		gap: 16px;
-		align-items: baseline;
-	}
-	/* On the way: one line with the car and the time left, and a progress bar. */
+	/* On the way: one line with what you're in and the time left, and a progress bar. */
 	.ride {
 		display: flex;
 		align-items: center;

@@ -1,10 +1,16 @@
-<!-- Sign-in options, shown in the main menu card while signed out. -->
+<!-- Sign-in options, shown in the main menu card after a signed-out player taps Play. -->
 <script lang="ts">
 	import { supabase } from '#lib/auth.ts';
 	import { startTelegramLogin, telegramInfo, telegramLoginError, type TelegramInfo } from '#lib/telegram.ts';
 
+	let { onBack }: { onBack: () => void } = $props();
+
 	let tgLogin = $state<TelegramInfo['login']>(null);
-	telegramInfo().then((i) => (tgLogin = i.login));
+	/** Email is the fallback: tucked behind a link until asked for. */
+	let withEmail = $state(false);
+	// Telegram only sends players back to the production site, so preview builds
+	// (Vercel preview URLs, localhost) hide the button instead of a broken login.
+	telegramInfo().then((i) => (tgLogin = i.login && new URL(i.login.redirectUri).origin === location.origin ? i.login : null));
 
 	let email = $state('');
 	let code = $state('');
@@ -33,15 +39,21 @@
 </script>
 
 <div class="signin">
-	{#if !codeSent}
-		<form class="row" onsubmit={(e) => (e.preventDefault(), sendCode())}>
-			<input type="email" placeholder="Email" bind:value={email} required autocomplete="email" />
-			<button disabled={busy}>Email me a code</button>
-		</form>
+	{#if !withEmail}
 		{#if tgLogin}
 			<button class="telegram" onclick={() => tgLogin && startTelegramLogin(tgLogin)}>Log in with Telegram</button>
 		{/if}
-		<button class="secondary" onclick={apple}>Sign in with Apple</button>
+		<button class={tgLogin ? 'secondary' : ''} onclick={apple}>Sign in with Apple</button>
+		<div class="links">
+			<button class="link" onclick={onBack}>Back</button>
+			<button class="link" onclick={() => (withEmail = true)}>Use email instead</button>
+		</div>
+	{:else if !codeSent}
+		<form class="row" onsubmit={(e) => (e.preventDefault(), sendCode())}>
+			<input type="email" placeholder="Email" bind:value={email} required autocomplete="email" />
+			<button disabled={busy}>Send code</button>
+		</form>
+		<div class="links"><button class="link" onclick={() => (withEmail = false)}>Back</button></div>
 	{:else}
 		<form class="row" onsubmit={(e) => (e.preventDefault(), verify())}>
 			<input
@@ -54,7 +66,7 @@
 			/>
 			<button disabled={busy}>Sign in</button>
 		</form>
-		<button class="link" onclick={() => (codeSent = false)}>Use another email</button>
+		<div class="links"><button class="link" onclick={() => (codeSent = false)}>Use another email</button></div>
 	{/if}
 	{#if error}<p class="err">{error}</p>{/if}
 	{#if $telegramLoginError}<p class="err">{$telegramLoginError}</p>{/if}
@@ -69,6 +81,10 @@
 	.signin .err {
 		font-size: var(--t-sm);
 		text-align: center;
+	}
+	.links {
+		display: flex;
+		justify-content: space-between;
 	}
 	.telegram {
 		background: #2aabee;
