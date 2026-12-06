@@ -2,7 +2,7 @@ import { requireUser } from "../auth";
 import { db } from "../db";
 import { body, errorResponse, json, str } from "../http";
 import { refresh } from "../game/sync";
-import { botToken, callBot, telegramEnabled, webAppUrl, webhookSecret } from "./bot";
+import { botToken, callBot, mainAppLink, telegramEnabled, webAppUrl, webhookSecret } from "./bot";
 import { claimTelegramLogin, telegramAuthEnabled, telegramLoginEnabled, telegramSignInToken } from "./auth";
 import { verifyInitData } from "./initdata";
 import { checkPreCheckout, completePayment, createInvoice, GEM_PACKS, type SuccessfulPayment } from "./stars";
@@ -32,7 +32,10 @@ async function handleUpdate(update: any) {
     await callBot("sendMessage", {
       chat_id: msg.chat.id,
       text: "📦 Package: build businesses, run trucks, trade across real cities. Tap Play to start.",
-      reply_markup: { inline_keyboard: [[{ text: "▶️ Play", web_app: { url: webAppUrl } }]] },
+      // A t.me link opens the Main App with its BotFather launch mode (fullscreen).
+      reply_markup: {
+        inline_keyboard: [[mainAppLink ? { text: "▶️ Play", url: mainAppLink } : { text: "▶️ Play", web_app: { url: webAppUrl } }]],
+      },
     });
   } else if (text.startsWith("/paysupport")) {
     await callBot("sendMessage", { chat_id: msg.chat.id, text: SUPPORT_TEXT });

@@ -27,7 +27,18 @@ export async function callBot<T = unknown>(method: string, params: Record<string
   return data.result as T;
 }
 
-/** Points the bot at this server and puts a "Play" button next to the chat input. Safe to repeat. */
+/**
+ * t.me link that opens the bot's Main App (set in @BotFather, launch mode there,
+ * e.g. fullscreen). Filled in by setupBot from getMe.
+ */
+export let mainAppLink = "";
+
+/**
+ * Points the bot at this server. Safe to repeat. The chat menu button is left to
+ * Telegram's default: a web_app menu button opens the page as a plain Mini App,
+ * which ignores the Main App's launch mode (fullscreen), so "Play" buttons link to
+ * the Main App instead.
+ */
 export async function setupBot() {
   if (!telegramEnabled) return;
   try {
@@ -36,14 +47,16 @@ export async function setupBot() {
       secret_token: webhookSecret,
       allowed_updates: ["message", "pre_checkout_query"],
     });
-    await callBot("setChatMenuButton", { menu_button: { type: "web_app", text: "Play", web_app: { url: webAppUrl } } });
+    const me = await callBot<{ username?: string }>("getMe");
+    if (me.username) mainAppLink = `https://t.me/${me.username}?startapp`;
+    await callBot("setChatMenuButton", { menu_button: { type: "default" } });
     await callBot("setMyCommands", {
       commands: [
         { command: "start", description: "Play Package" },
         { command: "paysupport", description: "Help with a purchase" },
       ],
     });
-    console.log("[telegram] webhook and menu button set");
+    console.log("[telegram] webhook set; Main App", mainAppLink || "(no username)");
   } catch (e) {
     console.error("[telegram] setup failed", e);
   }
