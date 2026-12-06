@@ -14,7 +14,9 @@ export type Panel =
 	| { kind: 'send'; fromId?: number; toId?: number }
 	| { kind: 'inventory' }
 	| { kind: 'routes' }
-	| { kind: 'trades' }
+	| { kind: 'bazaar'; tab?: 'shops' | 'orders' | 'mine' }
+	| { kind: 'shop'; id: string }
+	| { kind: 'item'; name: string; to?: number }
 	| { kind: 'solo' }
 	| { kind: 'boosters' }
 	| { kind: 'travel'; to?: { lat: number; lng: number }; airport?: string; tab?: 'go' | 'plane' }

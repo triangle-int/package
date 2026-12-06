@@ -18,12 +18,12 @@
 	const need = $derived(config.expreienceForLevel[me.level] ?? 0);
 	const progress = $derived(need ? Math.min(1, Math.max(0, me.experience / need)) : 1);
 
-	type Tab = { kind: 'travel' | 'inventory' | 'routes' | 'trades' | 'solo' | 'boosters'; icon: IconName; label: string };
+	type Tab = { kind: 'travel' | 'inventory' | 'routes' | 'bazaar' | 'solo' | 'boosters'; icon: IconName; label: string };
 	const tabs: Tab[] = [
 		{ kind: 'travel', icon: 'taxi', label: 'Travel' },
 		{ kind: 'inventory', icon: 'cargo', label: 'Cargo' },
 		{ kind: 'routes', icon: 'truck', label: 'Trucks' },
-		{ kind: 'trades', icon: 'market', label: 'Market' },
+		{ kind: 'bazaar', icon: 'market', label: 'Bazaar' },
 		{ kind: 'solo', icon: 'bank', label: 'State' },
 		{ kind: 'boosters', icon: 'bolt', label: 'Shop' }
 	];

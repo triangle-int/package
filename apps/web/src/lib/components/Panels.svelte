@@ -9,7 +9,9 @@
 	import SendSheet from './sheets/SendSheet.svelte';
 	import InventorySheet from './sheets/InventorySheet.svelte';
 	import RoutesSheet from './sheets/RoutesSheet.svelte';
-	import TradesSheet from './sheets/TradesSheet.svelte';
+	import BazaarSheet from './sheets/BazaarSheet.svelte';
+	import ShopSheet from './sheets/ShopSheet.svelte';
+	import ItemSheet from './sheets/ItemSheet.svelte';
 	import SoloSheet from './sheets/SoloSheet.svelte';
 	import BoostersSheet from './sheets/BoostersSheet.svelte';
 	import ProfileSheet from './sheets/ProfileSheet.svelte';
@@ -34,8 +36,12 @@
 			<InventorySheet />
 		{:else if p.kind === 'routes'}
 			<RoutesSheet />
-		{:else if p.kind === 'trades'}
-			<TradesSheet />
+		{:else if p.kind === 'bazaar'}
+			<BazaarSheet tab={p.tab} />
+		{:else if p.kind === 'shop'}
+			<ShopSheet id={p.id} />
+		{:else if p.kind === 'item'}
+			<ItemSheet name={p.name} to={p.to} />
 		{:else if p.kind === 'solo'}
 			<SoloSheet />
 		{:else if p.kind === 'boosters'}

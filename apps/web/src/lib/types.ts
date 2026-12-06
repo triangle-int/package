@@ -15,7 +15,7 @@ export type Me = {
 	level: number;
 	experience: number;
 	tutorial: string | null;
-	inventory: { storages: { id: number; slot: number; items: Stack[] }[]; market: Stack[] };
+	inventory: { storages: { id: number; slot: number; items: Stack[] }[]; market: MarketGoods[] };
 	boosters: { type: string; endsAt: string }[];
 	/** A walk, taxi ride or flight in progress. A plane waits at the gate until `departsAt`. */
 	travel: {
@@ -54,6 +54,9 @@ export type Building = {
 	upgrade2?: string | null;
 	upgrade3?: string | null;
 	commission?: number | null;
+	/** Markets: the real place's name and its city (row in cities.json). */
+	name?: string | null;
+	cityId?: number | null;
 	tickedAt: string;
 	ownerId?: string | null;
 	owner?: Owner | null;
@@ -87,5 +90,66 @@ export type Schedule = {
 	trucks: Truck[];
 };
 
-export type Trade = { id: number; name: string; count: number; price: number; owner: Owner };
-export type MyTrade = { id: number; name: string; count: number; price: number; min: number; average: number };
+/** Your goods sitting in one market; `price` above 0 means listed for sale. */
+export type MarketGoods = { id: number; marketId: number; market: string | null; name: string; count: number; price: number };
+
+export type Market = { id: number; name: string; lat: number; lng: number; cityId: number | null; city: string | null; metres?: number };
+
+export type SellerStats = { sales: number; sold: number; rating: number | null; ratings: number };
+
+export type ShopGood = { id: number; name: string; count: number; price: number; marketId: number; market: string | null; city: string | null };
+
+export type Shop = Owner &
+	SellerStats & {
+		level: number;
+		createdAt: string;
+		city: string | null;
+		goods: ShopGood[];
+		listed: number;
+		followers: number;
+		following: boolean;
+	};
+
+export type ShopProfile = Shop & {
+	vsAverage: number;
+	badges: ('fairPrices' | 'ownFactory' | 'club1k')[];
+	review: { rating: number; name: string; count: number; buyer: Owner; at: string } | null;
+};
+
+export type DeliveryMode = 'here' | 'truck' | 'plane';
+
+export type Offer = {
+	id: number;
+	count: number;
+	price: number;
+	marketId: number;
+	market: string | null;
+	city: string | null;
+	mode: DeliveryMode;
+	seconds: number;
+	seller: Owner & SellerStats;
+};
+
+export type ItemOffers = { name: string; to: Market; offers: Offer[]; average: number; min: number; statePrice: number };
+
+export type DeliveryLeg = { kind: 'truck' | 'plane'; seconds: number; airport?: string };
+
+export type MarketOrder = {
+	id: number;
+	name: string;
+	count: number;
+	price: number;
+	mode: DeliveryMode;
+	legs: DeliveryLeg[];
+	createdAt: string;
+	arrivesAt: string;
+	arrived: boolean;
+	rating: number | null;
+	from: string | null;
+	fromCityName: string | null;
+	to: string | null;
+	seller: Owner | null;
+};
+
+export type Listing = ShopGood & { min: number; average: number; max: number; sellers: number; rank: number };
+export type MyShop = SellerStats & { listings: Listing[]; earnedToday: number; soldToday: number };
