@@ -1,8 +1,7 @@
 import { MAX_VIEW_M, TRUCK_TYPES } from "@package/game";
-import { and, eq } from "drizzle-orm";
 import { requireUser, type AuthUser } from "../auth";
 import { db, type Tx } from "../db";
-import { building } from "../db/schema";
+import { getBuilding } from "./entities";
 import { body, bool, coords, errorResponse, fail, int, json, num, str } from "../http";
 import { createAccount, me, playersInView, setLocation, setTutorial } from "./account";
 import { activateBooster, buyBooster } from "./boosters";
@@ -168,12 +167,9 @@ export const gameRoutes = {
   "/api/factory/:id/upgrade": { POST: act(({ tx, fx, user, id }) => upgradeFactory(tx, fx, user.id, id())) },
   "/api/storage/:id": {
     GET: read(async ({ user, id }) => {
-      const [s] = await db
-        .select()
-        .from(building)
-        .where(and(eq(building.id, id()), eq(building.ownerId, user.id), eq(building.kind, "storage")));
-      if (!s) fail("storageNotFound", 404);
-      return { ...s, inventory: await buildingStock(db, [s.id]) };
+      const s = await getBuilding(db, id());
+      if (!s || s.kind !== "storage" || s.ownerId !== user.id) fail("storageNotFound", 404);
+      return { ...s!, inventory: await buildingStock(db, [s!.id]) };
     }),
   },
 

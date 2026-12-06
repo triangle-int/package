@@ -1,6 +1,6 @@
 {
-  "id": "0aa4e0cf-28eb-4d2e-ae18-94170d157a21",
-  "prevId": "1b40e8d0-c239-4509-84a4-0264d86354a5",
+  "id": "ebe08cfe-7809-4361-a50f-8c9b5b0c66c6",
+  "prevId": "5a72f713-ba50-4baf-aee7-7468466585be",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -129,46 +129,9 @@
       "columns": {
         "id": {
           "name": "id",
-          "type": "serial",
+          "type": "bigint",
           "primaryKey": true,
           "notNull": true
-        },
-        "kind": {
-          "name": "kind",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "cell": {
-          "name": "cell",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "lat": {
-          "name": "lat",
-          "type": "double precision",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "lng": {
-          "name": "lng",
-          "type": "double precision",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "owner_id": {
-          "name": "owner_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "level": {
-          "name": "level",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "default": 1
         },
         "resource": {
           "name": "resource",
@@ -227,6 +190,133 @@
           "primaryKey": false,
           "notNull": true,
           "default": "now()"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "building_id_entity_id_fk": {
+          "name": "building_id_entity_id_fk",
+          "tableFrom": "building",
+          "tableTo": "entity",
+          "columnsFrom": [
+            "id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": true
+    },
+    "public.entity": {
+      "name": "entity",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "bigserial",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "kind": {
+          "name": "kind",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "owner_id": {
+          "name": "owner_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "lat": {
+          "name": "lat",
+          "type": "double precision",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "lng": {
+          "name": "lng",
+          "type": "double precision",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "geog": {
+          "name": "geog",
+          "type": "extensions.geography(Point, 4326)",
+          "primaryKey": false,
+          "notNull": true,
+          "generated": {
+            "as": "extensions.st_setsrid(extensions.st_makepoint(lng, lat), 4326)::extensions.geography",
+            "type": "stored"
+          }
+        },
+        "cell": {
+          "name": "cell",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "area": {
+          "name": "area",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "level": {
+          "name": "level",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 1
+        },
+        "to_lat": {
+          "name": "to_lat",
+          "type": "double precision",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "to_lng": {
+          "name": "to_lng",
+          "type": "double precision",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "path": {
+          "name": "path",
+          "type": "extensions.geography(LineString, 4326)",
+          "primaryKey": false,
+          "notNull": false,
+          "generated": {
+            "as": "case when to_lat is null then null else extensions.st_makeline(extensions.st_setsrid(extensions.st_makepoint(lng, lat), 4326), extensions.st_setsrid(extensions.st_makepoint(to_lng, to_lat), 4326))::extensions.geography end",
+            "type": "stored"
+          }
+        },
+        "departs_at": {
+          "name": "departs_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "arrives_at": {
+          "name": "arrives_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
         },
         "created_at": {
           "name": "created_at",
@@ -237,32 +327,41 @@
         }
       },
       "indexes": {
-        "building_cell_idx": {
-          "name": "building_cell_idx",
+        "entity_geog_idx": {
+          "name": "entity_geog_idx",
           "columns": [
             {
-              "expression": "cell",
+              "expression": "geog",
               "isExpression": false,
               "asc": true,
               "nulls": "last"
             }
           ],
-          "isUnique": true,
+          "isUnique": false,
           "concurrently": false,
-          "method": "btree",
+          "method": "gist",
           "with": {}
         },
-        "building_location_idx": {
-          "name": "building_location_idx",
+        "entity_path_idx": {
+          "name": "entity_path_idx",
           "columns": [
             {
-              "expression": "lat",
+              "expression": "path",
               "isExpression": false,
               "asc": true,
               "nulls": "last"
-            },
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "gist",
+          "with": {}
+        },
+        "entity_area_idx": {
+          "name": "entity_area_idx",
+          "columns": [
             {
-              "expression": "lng",
+              "expression": "area",
               "isExpression": false,
               "asc": true,
               "nulls": "last"
@@ -273,8 +372,8 @@
           "method": "btree",
           "with": {}
         },
-        "building_owner_idx": {
-          "name": "building_owner_idx",
+        "entity_owner_idx": {
+          "name": "entity_owner_idx",
           "columns": [
             {
               "expression": "owner_id",
@@ -293,12 +392,44 @@
           "concurrently": false,
           "method": "btree",
           "with": {}
+        },
+        "entity_static_cell_idx": {
+          "name": "entity_static_cell_idx",
+          "columns": [
+            {
+              "expression": "cell",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "where": "kind in ('business', 'factory', 'storage', 'satellite', 'market')",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "entity_player_idx": {
+          "name": "entity_player_idx",
+          "columns": [
+            {
+              "expression": "owner_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "where": "kind = 'player'",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
         }
       },
       "foreignKeys": {
-        "building_owner_id_player_id_fk": {
-          "name": "building_owner_id_player_id_fk",
-          "tableFrom": "building",
+        "entity_owner_id_player_id_fk": {
+          "name": "entity_owner_id_player_id_fk",
+          "tableFrom": "entity",
           "tableTo": "player",
           "columnsFrom": [
             "owner_id"
@@ -338,9 +469,9 @@
           "primaryKey": false,
           "notNull": true
         },
-        "building_id": {
-          "name": "building_id",
-          "type": "integer",
+        "entity_id": {
+          "name": "entity_id",
+          "type": "bigint",
           "primaryKey": false,
           "notNull": false
         },
@@ -352,11 +483,11 @@
         }
       },
       "indexes": {
-        "inventory_building_idx": {
-          "name": "inventory_building_idx",
+        "inventory_entity_idx": {
+          "name": "inventory_entity_idx",
           "columns": [
             {
-              "expression": "building_id",
+              "expression": "entity_id",
               "isExpression": false,
               "asc": true,
               "nulls": "last"
@@ -396,12 +527,12 @@
         }
       },
       "foreignKeys": {
-        "inventory_item_building_id_building_id_fk": {
-          "name": "inventory_item_building_id_building_id_fk",
+        "inventory_item_entity_id_entity_id_fk": {
+          "name": "inventory_item_entity_id_entity_id_fk",
           "tableFrom": "inventory_item",
-          "tableTo": "building",
+          "tableTo": "entity",
           "columnsFrom": [
-            "building_id"
+            "entity_id"
           ],
           "columnsTo": [
             "id"
@@ -539,25 +670,6 @@
           "primaryKey": false,
           "notNull": true
         },
-        "lat": {
-          "name": "lat",
-          "type": "double precision",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "lng": {
-          "name": "lng",
-          "type": "double precision",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "location_at": {
-          "name": "location_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        },
         "money": {
           "name": "money",
           "type": "bigint",
@@ -610,27 +722,6 @@
             }
           ],
           "isUnique": true,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "player_location_idx": {
-          "name": "player_location_idx",
-          "columns": [
-            {
-              "expression": "lat",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "lng",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
           "concurrently": false,
           "method": "btree",
           "with": {}
@@ -846,14 +937,8 @@
       "columns": {
         "id": {
           "name": "id",
-          "type": "serial",
+          "type": "bigint",
           "primaryKey": true,
-          "notNull": true
-        },
-        "owner_id": {
-          "name": "owner_id",
-          "type": "uuid",
-          "primaryKey": false,
           "notNull": true
         },
         "type": {
@@ -876,49 +961,13 @@
         },
         "from_id": {
           "name": "from_id",
-          "type": "integer",
+          "type": "bigint",
           "primaryKey": false,
           "notNull": false
         },
         "to_id": {
           "name": "to_id",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "from_lat": {
-          "name": "from_lat",
-          "type": "double precision",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "from_lng": {
-          "name": "from_lng",
-          "type": "double precision",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "to_lat": {
-          "name": "to_lat",
-          "type": "double precision",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "to_lng": {
-          "name": "to_lng",
-          "type": "double precision",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "started_at": {
-          "name": "started_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "arrives_at": {
-          "name": "arrives_at",
-          "type": "timestamp with time zone",
+          "type": "bigint",
           "primaryKey": false,
           "notNull": true
         },
@@ -930,21 +979,6 @@
         }
       },
       "indexes": {
-        "truck_owner_idx": {
-          "name": "truck_owner_idx",
-          "columns": [
-            {
-              "expression": "owner_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
         "truck_to_idx": {
           "name": "truck_to_idx",
           "columns": [
@@ -959,15 +993,30 @@
           "concurrently": false,
           "method": "btree",
           "with": {}
+        },
+        "truck_schedule_idx": {
+          "name": "truck_schedule_idx",
+          "columns": [
+            {
+              "expression": "schedule_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
         }
       },
       "foreignKeys": {
-        "truck_owner_id_player_id_fk": {
-          "name": "truck_owner_id_player_id_fk",
+        "truck_id_entity_id_fk": {
+          "name": "truck_id_entity_id_fk",
           "tableFrom": "truck",
-          "tableTo": "player",
+          "tableTo": "entity",
           "columnsFrom": [
-            "owner_id"
+            "id"
           ],
           "columnsTo": [
             "id"
@@ -975,10 +1024,10 @@
           "onDelete": "cascade",
           "onUpdate": "no action"
         },
-        "truck_from_id_building_id_fk": {
-          "name": "truck_from_id_building_id_fk",
+        "truck_from_id_entity_id_fk": {
+          "name": "truck_from_id_entity_id_fk",
           "tableFrom": "truck",
-          "tableTo": "building",
+          "tableTo": "entity",
           "columnsFrom": [
             "from_id"
           ],
@@ -988,10 +1037,10 @@
           "onDelete": "set null",
           "onUpdate": "no action"
         },
-        "truck_to_id_building_id_fk": {
-          "name": "truck_to_id_building_id_fk",
+        "truck_to_id_entity_id_fk": {
+          "name": "truck_to_id_entity_id_fk",
           "tableFrom": "truck",
-          "tableTo": "building",
+          "tableTo": "entity",
           "columnsFrom": [
             "to_id"
           ],
@@ -1039,13 +1088,13 @@
         },
         "from_id": {
           "name": "from_id",
-          "type": "integer",
+          "type": "bigint",
           "primaryKey": false,
           "notNull": true
         },
         "to_id": {
           "name": "to_id",
-          "type": "integer",
+          "type": "bigint",
           "primaryKey": false,
           "notNull": true
         },
@@ -1118,10 +1167,10 @@
           "onDelete": "cascade",
           "onUpdate": "no action"
         },
-        "truck_schedule_from_id_building_id_fk": {
-          "name": "truck_schedule_from_id_building_id_fk",
+        "truck_schedule_from_id_entity_id_fk": {
+          "name": "truck_schedule_from_id_entity_id_fk",
           "tableFrom": "truck_schedule",
-          "tableTo": "building",
+          "tableTo": "entity",
           "columnsFrom": [
             "from_id"
           ],
@@ -1131,10 +1180,10 @@
           "onDelete": "cascade",
           "onUpdate": "no action"
         },
-        "truck_schedule_to_id_building_id_fk": {
-          "name": "truck_schedule_to_id_building_id_fk",
+        "truck_schedule_to_id_entity_id_fk": {
+          "name": "truck_schedule_to_id_entity_id_fk",
           "tableFrom": "truck_schedule",
-          "tableTo": "building",
+          "tableTo": "entity",
           "columnsFrom": [
             "to_id"
           ],

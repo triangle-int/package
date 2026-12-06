@@ -1,6 +1,7 @@
 import { sql } from "drizzle-orm";
 import {
   bigint,
+  customType,
   bigserial,
   boolean,
   doublePrecision,
@@ -23,6 +24,15 @@ import { authUsers } from "drizzle-orm/supabase";
 const ts = (name: string) => timestamp(name, { withTimezone: true });
 const money = (name: string) => bigint(name, { mode: "bigint" });
 
+// PostGIS lives in Supabase's `extensions` schema (see the postgis migration).
+const geography = (kind: "Point" | "LineString") =>
+  customType<{ data: string; driverData: string }>({
+    dataType: () => `extensions.geography(${kind}, 4326)`,
+  });
+const point = geography("Point");
+const line = geography("LineString");
+
+/** Account and wallet. The player's position on the map is their `entity` row (kind "player"). */
 export const player = pgTable(
   "player",
   {
@@ -31,9 +41,6 @@ export const player = pgTable(
       .references(() => authUsers.id, { onDelete: "cascade" }),
     nickname: text("nickname").notNull(),
     avatar: text("avatar").notNull(),
-    lat: doublePrecision("lat").notNull(),
-    lng: doublePrecision("lng").notNull(),
-    locationAt: ts("location_at").notNull().defaultNow(),
     money: money("money").notNull(),
     gems: money("gems").notNull(),
     level: integer("level").notNull().default(0),
@@ -41,7 +48,7 @@ export const player = pgTable(
     tutorial: text("tutorial"),
     createdAt: ts("created_at").notNull().defaultNow(),
   },
-  (t) => [uniqueIndex("player_nickname_idx").on(sql`lower(${t.nickname})`), index("player_location_idx").on(t.lat, t.lng)],
+  (t) => [uniqueIndex("player_nickname_idx").on(sql`lower(${t.nickname})`)],
 ).enableRLS();
 
 export const ban = pgTable("ban", {
@@ -65,39 +72,76 @@ export const booster = pgTable(
   (t) => [uniqueIndex("booster_player_type_idx").on(t.playerId, t.type)],
 ).enableRLS();
 
-/** One building per H3 cell. Markets have no owner; their `level` is the resource group they trade. */
-export const building = pgTable(
-  "building",
+export const STATIC_KINDS = ["business", "factory", "storage", "satellite", "market"] as const;
+export type EntityKind = (typeof STATIC_KINDS)[number] | "truck" | "player";
+
+/**
+ * Everything on the map, in one table: buildings, markets, trucks, players
+ * (and later NPCs). Kind-specific fields live in detail tables keyed by `id`.
+ *
+ * - `lat`/`lng` is the position (for movers: where they set off). `geog` is
+ *   generated from it and GiST-indexed for radius and box queries.
+ * - Movers also have `to_lat`/`to_lng` and `departs_at`/`arrives_at`; clients
+ *   interpolate between them. `path` (generated, GiST) finds routes crossing a view.
+ * - `cell` is the H3 resolution-9 cell (as bigint); static kinds take one cell each.
+ * - `area` is the H3 resolution-6 cell for live-update subscriptions.
+ */
+export const entity = pgTable(
+  "entity",
   {
-    id: serial("id").primaryKey(),
-    kind: text("kind").$type<"business" | "factory" | "storage" | "satellite" | "market">().notNull(),
-    cell: text("cell").notNull(),
+    id: bigserial("id", { mode: "number" }).primaryKey(),
+    kind: text("kind").$type<EntityKind>().notNull(),
+    ownerId: uuid("owner_id").references(() => player.id, { onDelete: "cascade" }),
     lat: doublePrecision("lat").notNull(),
     lng: doublePrecision("lng").notNull(),
-    ownerId: uuid("owner_id").references(() => player.id, { onDelete: "cascade" }),
+    geog: point("geog")
+      .notNull()
+      .generatedAlwaysAs(sql`extensions.st_setsrid(extensions.st_makepoint(lng, lat), 4326)::extensions.geography`),
+    cell: bigint("cell", { mode: "bigint" }).notNull(),
+    area: bigint("area", { mode: "bigint" }).notNull(),
     level: integer("level").notNull().default(1),
-    resource: text("resource"),
-    upgrade1: text("upgrade1"),
-    upgrade2: text("upgrade2"),
-    upgrade3: text("upgrade3"),
-    enabled: boolean("enabled").notNull().default(false),
-    commission: real("commission"),
-    /** Business: last collection. Factory: production counted up to here. */
-    tickedAt: ts("ticked_at").notNull().defaultNow(),
-    paidAt: ts("paid_at").notNull().defaultNow(),
-    turnedOffAt: ts("turned_off_at").notNull().defaultNow(),
+    toLat: doublePrecision("to_lat"),
+    toLng: doublePrecision("to_lng"),
+    path: line("path").generatedAlwaysAs(
+      sql`case when to_lat is null then null else extensions.st_makeline(extensions.st_setsrid(extensions.st_makepoint(lng, lat), 4326), extensions.st_setsrid(extensions.st_makepoint(to_lng, to_lat), 4326))::extensions.geography end`,
+    ),
+    departsAt: ts("departs_at"),
+    arrivesAt: ts("arrives_at"),
+    updatedAt: ts("updated_at").notNull().defaultNow(),
     createdAt: ts("created_at").notNull().defaultNow(),
   },
   (t) => [
-    uniqueIndex("building_cell_idx").on(t.cell),
-    index("building_location_idx").on(t.lat, t.lng),
-    index("building_owner_idx").on(t.ownerId, t.kind),
+    index("entity_geog_idx").using("gist", t.geog),
+    index("entity_path_idx").using("gist", t.path),
+    index("entity_area_idx").on(t.area),
+    index("entity_owner_idx").on(t.ownerId, t.kind),
+    uniqueIndex("entity_static_cell_idx")
+      .on(t.cell)
+      .where(sql`kind in ('business', 'factory', 'storage', 'satellite', 'market')`),
+    uniqueIndex("entity_player_idx").on(t.ownerId).where(sql`kind = 'player'`),
   ],
 ).enableRLS();
 
+/** Buildings and markets. Markets have no owner; their `level` is the resource group they trade. */
+export const building = pgTable("building", {
+  id: bigint("id", { mode: "number" })
+    .primaryKey()
+    .references(() => entity.id, { onDelete: "cascade" }),
+  resource: text("resource"),
+  upgrade1: text("upgrade1"),
+  upgrade2: text("upgrade2"),
+  upgrade3: text("upgrade3"),
+  enabled: boolean("enabled").notNull().default(false),
+  commission: real("commission"),
+  /** Business: last collection. Factory: production counted up to here. */
+  tickedAt: ts("ticked_at").notNull().defaultNow(),
+  paidAt: ts("paid_at").notNull().defaultNow(),
+  turnedOffAt: ts("turned_off_at").notNull().defaultNow(),
+}).enableRLS();
+
 /**
  * Stock held in a building (factory output, storage contents), or by a player
- * at the markets (`playerId` set, `buildingId` null): bought trades wait there
+ * at the markets (`playerId` set, `entityId` null): bought trades wait there
  * until a truck brings them to a storage.
  */
 export const inventoryItem = pgTable(
@@ -106,11 +150,11 @@ export const inventoryItem = pgTable(
     id: serial("id").primaryKey(),
     name: text("name").notNull(),
     count: money("count").notNull(),
-    buildingId: integer("building_id").references(() => building.id, { onDelete: "cascade" }),
+    entityId: bigint("entity_id", { mode: "number" }).references(() => entity.id, { onDelete: "cascade" }),
     playerId: uuid("player_id").references(() => player.id, { onDelete: "cascade" }),
   },
   (t) => [
-    uniqueIndex("inventory_building_idx").on(t.buildingId, t.name),
+    uniqueIndex("inventory_entity_idx").on(t.entityId, t.name),
     uniqueIndex("inventory_player_idx").on(t.playerId, t.name),
   ],
 ).enableRLS();
@@ -137,12 +181,12 @@ export const truckSchedule = pgTable(
     ownerId: uuid("owner_id")
       .notNull()
       .references(() => player.id, { onDelete: "cascade" }),
-    fromId: integer("from_id")
+    fromId: bigint("from_id", { mode: "number" })
       .notNull()
-      .references(() => building.id, { onDelete: "cascade" }),
-    toId: integer("to_id")
+      .references(() => entity.id, { onDelete: "cascade" }),
+    toId: bigint("to_id", { mode: "number" })
       .notNull()
-      .references(() => building.id, { onDelete: "cascade" }),
+      .references(() => entity.id, { onDelete: "cascade" }),
     type: integer("type").notNull(),
     resource: text("resource").notNull(),
     count: integer("count").notNull(),
@@ -153,29 +197,23 @@ export const truckSchedule = pgTable(
   (t) => [index("truck_schedule_owner_idx").on(t.ownerId)],
 ).enableRLS();
 
+/** Truck details. Position, route and timing are on its `entity` row. */
 export const truck = pgTable(
   "truck",
   {
-    id: serial("id").primaryKey(),
-    ownerId: uuid("owner_id")
-      .notNull()
-      .references(() => player.id, { onDelete: "cascade" }),
+    id: bigint("id", { mode: "number" })
+      .primaryKey()
+      .references(() => entity.id, { onDelete: "cascade" }),
     type: integer("type").notNull(),
     resource: text("resource").notNull(),
     count: money("count").notNull(),
-    fromId: integer("from_id").references(() => building.id, { onDelete: "set null" }),
-    toId: integer("to_id")
+    fromId: bigint("from_id", { mode: "number" }).references(() => entity.id, { onDelete: "set null" }),
+    toId: bigint("to_id", { mode: "number" })
       .notNull()
-      .references(() => building.id, { onDelete: "cascade" }),
-    fromLat: doublePrecision("from_lat").notNull(),
-    fromLng: doublePrecision("from_lng").notNull(),
-    toLat: doublePrecision("to_lat").notNull(),
-    toLng: doublePrecision("to_lng").notNull(),
-    startedAt: ts("started_at").notNull(),
-    arrivesAt: ts("arrives_at").notNull(),
+      .references(() => entity.id, { onDelete: "cascade" }),
     scheduleId: integer("schedule_id").references(() => truckSchedule.id, { onDelete: "set null" }),
   },
-  (t) => [index("truck_owner_idx").on(t.ownerId), index("truck_to_idx").on(t.toId)],
+  (t) => [index("truck_to_idx").on(t.toId), index("truck_schedule_idx").on(t.scheduleId)],
 ).enableRLS();
 
 /**

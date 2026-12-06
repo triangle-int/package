@@ -3,9 +3,9 @@ import { eq, sql } from "drizzle-orm";
 import { cellCenter, cellOf, cellsInRadius, config, factoryUpgradeResources, resourcesOfLevel } from "@package/game";
 import { makeUser } from "./db";
 import { db } from "../src/db";
-import { building, inventoryItem, job, player, trade, truck } from "../src/db/schema";
+import { building, entity, inventoryItem, job, player, trade, truck } from "../src/db/schema";
 import { GameError } from "../src/http";
-import { createAccount, me } from "../src/game/account";
+import { createAccount, me, setLocation } from "../src/game/account";
 import { activateBooster, buyBooster } from "../src/game/boosters";
 import { buildBusiness, buildFactory, buildSatellite, buildStorage, removeBuilding } from "../src/game/buildings";
 import { collectBusiness, collectSatellite, upgradeBusiness } from "../src/game/business";
@@ -28,8 +28,7 @@ const code = async (p: Promise<unknown>) => {
   return null;
 };
 const money = async (id: string) => (await db.select().from(player).where(eq(player.id, id)))[0].money;
-const go = (id: string, at: { lat: number; lng: number }) =>
-  db.update(player).set({ lat: at.lat, lng: at.lng }).where(eq(player.id, id));
+const go = (id: string, at: { lat: number; lng: number }) => inTx((tx) => setLocation(tx, id, at));
 const setMoney = (id: string, m: number) => db.update(player).set({ money: BigInt(m) }).where(eq(player.id, id));
 let n = 0;
 async function newPlayer() {
@@ -72,7 +71,7 @@ describe("buildings", () => {
   test("factory spawns a market for every resource group nearby", async () => {
     const id = await newPlayer();
     await go(id, near(0.5)).then(() => inTx((tx, fx) => buildFactory(tx, fx, id, near(0.5))));
-    const markets = await db.select().from(building).where(eq(building.kind, "market"));
+    const markets = await db.select({ level: entity.level }).from(entity).where(eq(entity.kind, "market"));
     const groups = new Set(markets.map((m) => m.level));
     expect(groups.size).toBe(5);
     expect(await code(go(id, near(0.51)).then(() => inTx((tx, fx) => buildFactory(tx, fx, id, near(0.51)))))).toBe("tooManyFactories");
@@ -117,7 +116,7 @@ describe("businesses and satellites", () => {
     await inTx((tx) => addToBuilding(tx, s.id, b.upgrade1!, 10));
     const u = await inTx((tx, fx) => upgradeBusiness(tx, fx, id, b.id));
     expect(u.level).toBe(2);
-    const left = await db.select().from(inventoryItem).where(eq(inventoryItem.buildingId, s.id));
+    const left = await db.select().from(inventoryItem).where(eq(inventoryItem.entityId, s.id));
     expect(left[0].count).toBe(BigInt(10 - config.businessCosts[1]));
   });
 
@@ -127,7 +126,7 @@ describe("businesses and satellites", () => {
     const ids = [];
     const [center, ...ring] = cellsInRadius(cellOf(near(0.3)), 1);
     for (const cell of ring.slice(0, 5)) ids.push((await go(id, cellCenter(cell)).then(() => inTx((tx, fx) => buildBusiness(tx, fx, id, cellCenter(cell))))).id);
-    await db.execute(sql`update building set ticked_at = now() - interval '1 hour' where owner_id = ${id}`);
+    await db.execute(sql`update building set ticked_at = now() - interval '1 hour' where id in (select id from entity where owner_id = ${id})`);
     const sat = await go(id, cellCenter(center)).then(() => inTx((tx, fx) => buildSatellite(tx, fx, id, cellCenter(center), 1)));
     const r = await inTx((tx, fx) => collectSatellite(tx, fx, id, sat.id));
     expect(r.businesses).toBe(5);
@@ -179,8 +178,8 @@ describe("factories, trucks and jobs", () => {
     expect(sent.cost).toBeGreaterThan(0);
     await db.update(job).set({ runAt: new Date(0) }).where(eq(job.key, `truck:${sent.truck.id}`));
     await drain();
-    expect((await db.select().from(truck).where(eq(truck.id, sent.truck.id))).length).toBe(0);
-    const [stored] = await db.select().from(inventoryItem).where(eq(inventoryItem.buildingId, s.id));
+    expect((await db.select({ id: entity.id }).from(entity).where(eq(entity.id, sent.truck.id))).length).toBe(0);
+    const [stored] = await db.select().from(inventoryItem).where(eq(inventoryItem.entityId, s.id));
     expect(stored.count).toBe(50n);
 
     const { destinations } = await deliveryTargets(db, seller);
@@ -212,7 +211,7 @@ describe("factories, trucks and jobs", () => {
     const { schedule } = await inTx((tx, fx) => createSchedule(tx, fx, id, { fromId: a.id, toId: b.id, type: 0, resource: res, count: 10 }, 0));
     await db.update(job).set({ runAt: new Date(0) }).where(eq(job.key, `schedule:${schedule.id}`));
     await drain();
-    const trucks = await db.select().from(truck).where(eq(truck.scheduleId, schedule.id));
+    const trucks = await db.select({ id: truck.id }).from(truck).where(eq(truck.scheduleId, schedule.id));
     // Two trips sent, minus any that already arrived during drain (none: they take minutes).
     expect(trucks.length).toBe(2);
     const [again] = await db.select().from(job).where(eq(job.key, `schedule:${schedule.id}`));

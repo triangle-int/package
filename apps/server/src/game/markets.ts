@@ -1,7 +1,8 @@
 import { and, asc, desc, eq, gt, ilike, inArray, sql } from "drizzle-orm";
 import { config, itemByName, items, soloBuyPrice, soloCatalog, soloSellPrice, tradeExp } from "@package/game";
 import type { Q, Tx } from "../db";
-import { building, inventoryItem, player, trade } from "../db/schema";
+import { entity, inventoryItem, player, trade } from "../db/schema";
+import { getBuilding } from "./entities";
 import { fail } from "../http";
 import { notify } from "./events";
 import { refresh } from "./sync";
@@ -12,9 +13,9 @@ import type { Effects } from "./tx";
 // ---- Markets (map buildings, one per resource group) -----------------------------
 
 export async function getMarket(q: Q, playerId: string, id: number) {
-  const [m] = await q.select().from(building).where(and(eq(building.id, id), eq(building.kind, "market")));
-  if (!m) fail("marketNotFound", 404);
-  const names = items.filter((i) => i.type === "resource" && i.group === m.level).map((i) => i.name);
+  const m = await getBuilding(q, id);
+  if (m?.kind !== "market") fail("marketNotFound", 404);
+  const names = items.filter((i) => i.type === "resource" && i.group === m!.level).map((i) => i.name);
   const inventory = await q
     .select({ name: inventoryItem.name, count: inventoryItem.count })
     .from(inventoryItem)
@@ -115,10 +116,10 @@ export async function soloBuy(tx: Tx, playerId: string, name: string, count: num
   const item = soloItem(name);
   const p = await lockPlayer(tx, playerId);
   const [storage] = await tx
-    .select({ id: building.id })
-    .from(building)
-    .where(and(eq(building.ownerId, p.id), eq(building.kind, "storage")))
-    .orderBy(asc(building.level))
+    .select({ id: entity.id })
+    .from(entity)
+    .where(and(eq(entity.ownerId, p.id), eq(entity.kind, "storage")))
+    .orderBy(asc(entity.level))
     .limit(1);
   if (!storage) fail("storageNotFound");
   const unitPrice = soloBuyPrice(item.group!, item.level!);

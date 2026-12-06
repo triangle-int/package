@@ -12,8 +12,15 @@
     {
       "idx": 1,
       "version": "7",
-      "when": 1796568627446,
-      "tag": "20261206145027_game",
+      "when": 1796569654945,
+      "tag": "20261206150734_postgis",
+      "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1796569656250,
+      "tag": "20261206150736_game",
       "breakpoints": true
     }
   ]

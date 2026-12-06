@@ -29,7 +29,8 @@ The rules are the original game's; the code underneath is new. See `apps/server/
 - **Every action is one transaction** that locks the player's row first, so double taps and parallel requests can't overspend or duplicate goods.
 - **Timers live in Postgres** (`job` table): truck arrivals, factory fees and truck schedules survive restarts and deploys. The worker claims due jobs with `SKIP LOCKED`.
 - **Live updates** on the same port at `/api/ws`. The client sends `{"token": "<access token>"}` as its first message, then gets `update` (its player snapshot), `truckCreated` and `truckArrived`, among others. Vercel can't proxy websockets, so the app connects to the Fly host directly.
-- **Map queries** use plain lat/lng bounding boxes; buildings sit on H3 resolution-9 cells, one per cell.
+- **One map table.** Everything on the map is a row in `entity`: buildings, markets, trucks and players (NPCs later). Kind-specific fields live in detail tables (`building`, `truck`) keyed by the entity id. PostGIS `geography` columns, generated from `lat`/`lng`, carry GiST indexes for box and radius queries; `cell` (H3 res 9, one static building per cell) and `area` (H3 res 6, live-update subscriptions) are stored as bigints. Movers store a route and departure/arrival times and clients interpolate, so a moving truck costs no writes. Fast movers later keep their hot position in server memory and save it here every few seconds.
+- **Player privacy.** Other players only see the centre of the H3 cell you're in (~175 m across), and only while you're online.
 
 Tests run against a real Postgres (`bun test` from the root; set `TEST_ADMIN_URL`, default `postgres://postgres@localhost:5433/postgres`). They build a throwaway database with a stub `auth.users` table and apply `supabase/migrations`.
 

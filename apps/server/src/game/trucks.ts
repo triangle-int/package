@@ -1,7 +1,6 @@
-import { and, eq, gt, gte, inArray, isNull, lte, or } from "drizzle-orm";
+import { and, eq, getTableColumns, gt, inArray, sql } from "drizzle-orm";
 import {
   truckLabel,
-  bboxAround,
   config,
   distance,
   itemByName,
@@ -9,11 +8,13 @@ import {
   scheduleIntervalMs,
   truckRoute,
   validRoute,
+  type Discriminator,
 } from "@package/game";
 import type { Q, Tx } from "../db";
-import { building, truck, truckSchedule } from "../db/schema";
+import { entity, truck, truckSchedule } from "../db/schema";
 import { fail } from "../http";
-import { inBounds, type Bounds, type Building } from "./buildings";
+import { buildingCols, entityCols, getBuilding, pointAt, routeInBox, selectBuildings, type Bounds, type Building } from "./entities";
+import { building } from "../db/schema";
 import { notify, toAreas } from "./events";
 import { refresh } from "./sync";
 import { tickFactory } from "./factory";
@@ -31,16 +32,14 @@ const scheduleKey = (id: number) => `schedule:${id}`;
 /** Loads both ends (locking them) and checks the route is allowed. */
 async function endpoints(tx: Tx, p: Player, o: Order) {
   if (o.fromId === o.toId) fail("invalidTargets");
-  const rows = await tx
-    .select()
-    .from(building)
-    .where(inArray(building.id, [o.fromId, o.toId]))
-    .for("update");
+  const rows = (await selectBuildings(tx)
+    .where(inArray(entity.id, [o.fromId, o.toId]))
+    .for("update", { of: building })) as Building[];
   const from = rows.find((b) => b.id === o.fromId);
   const to = rows.find((b) => b.id === o.toId);
   const usable = (b?: Building) => b && (b.kind === "market" || b.ownerId === p.id);
   if (!usable(from) || !usable(to)) fail("buildingNotFound", 404);
-  const bad = validRoute(from!.kind, to!.kind);
+  const bad = validRoute(from!.kind as Discriminator, to!.kind as Discriminator);
   if (bad) fail(bad);
   return { from: from!, to: to! };
 }
@@ -71,42 +70,39 @@ export async function sendTruck(tx: Tx, fx: Effects, playerId: string, o: Order,
 
   const now = new Date();
   const arrivesAt = new Date(now.getTime() + route.duration * 1000);
-  const [t] = await tx
-    .insert(truck)
+  const [e] = await tx
+    .insert(entity)
     .values({
+      kind: "truck",
       ownerId: p.id,
-      type: o.type,
-      resource,
-      count: BigInt(o.count),
-      fromId: from.id,
-      toId: to.id,
-      fromLat: from.lat,
-      fromLng: from.lng,
+      ...pointAt(from),
       toLat: to.lat,
       toLng: to.lng,
-      startedAt: now,
+      departsAt: now,
       arrivesAt,
-      scheduleId,
     })
-    .returning();
-  await schedule(tx, "truckArrive", arriveKey(t.id), arrivesAt, { truckId: t.id });
-  fx.push(() => toAreas([from, to], "truckCreated", publicTruck(t)));
-  return { truck: publicTruck(t), cost: route.cost };
+    .returning({ id: entity.id });
+  const details = { id: e.id, type: o.type, resource, count: BigInt(o.count), fromId: from.id, toId: to.id, scheduleId };
+  await tx.insert(truck).values(details);
+  await schedule(tx, "truckArrive", arriveKey(e.id), arrivesAt, { truckId: e.id });
+  const t = publicTruck({ ...details, ownerId: p.id, lat: from.lat, lng: from.lng, toLat: to.lat, toLng: to.lng, departsAt: now, arrivesAt });
+  fx.push(() => toAreas([from, to], "truckCreated", t));
+  return { truck: t, cost: route.cost };
 }
 
 onJob("truckArrive", async (tx, fx, { truckId }) => {
-  const [t] = await tx.select().from(truck).where(eq(truck.id, truckId)).for("update");
+  const [t] = await selectTrucks(tx).where(eq(entity.id, truckId)).for("update", { of: truck });
   if (!t) return;
-  const [dest] = await tx.select().from(building).where(eq(building.id, t.toId)).for("update");
+  const dest = await getBuilding(tx, t.toId);
   // Destination gone (it can't be removed while a truck is inbound, but the owner's account can): drop the cargo.
-  if (dest?.kind === "market") await addToTrade(tx, t.ownerId, t.resource, t.count);
+  if (dest?.kind === "market") await addToTrade(tx, t.ownerId!, t.resource, t.count);
   else if (dest) await addToBuilding(tx, dest.id, t.resource, t.count);
-  await tx.delete(truck).where(eq(truck.id, t.id));
-  fx.push(() => refresh(t.ownerId));
+  await tx.delete(entity).where(eq(entity.id, t.id));
+  fx.push(() => refresh(t.ownerId!));
   const emoji = itemByName.get(t.resource)?.emoji ?? t.resource;
   const [icon, name] = truckLabel(t.type);
-  fx.push(() => notify(t.ownerId, `${icon} The ${name} has arrived`, `The ${name} with ${t.count} ${emoji} in place`));
-  fx.push(() => toAreas([{ lat: t.fromLat, lng: t.fromLng }, { lat: t.toLat, lng: t.toLng }], "truckArrived", { id: t.id, ownerId: t.ownerId }));
+  fx.push(() => notify(t.ownerId!, `${icon} The ${name} has arrived`, `The ${name} with ${t.count} ${emoji} in place`));
+  fx.push(() => toAreas([t, { lat: t.toLat!, lng: t.toLng! }], "truckArrived", { id: t.id, ownerId: t.ownerId }));
 });
 
 // ---- Schedules ---------------------------------------------------------------------
@@ -163,7 +159,7 @@ export async function removeSchedule(tx: Tx, playerId: string, id: number) {
 export async function mySchedules(q: Q, playerId: string) {
   const [schedules, trucks] = await Promise.all([
     q.select().from(truckSchedule).where(eq(truckSchedule.ownerId, playerId)),
-    q.select().from(truck).where(eq(truck.ownerId, playerId)),
+    selectTrucks(q).where(eq(entity.ownerId, playerId)),
   ]);
   return {
     schedules: schedules.map((s) => ({ ...s, trucks: trucks.filter((t) => t.scheduleId === s.id).map(publicTruck) })),
@@ -173,52 +169,50 @@ export async function mySchedules(q: Q, playerId: string) {
 
 // ---- Map -------------------------------------------------------------------------------
 
-export const publicTruck = (t: typeof truck.$inferSelect) => ({
+const truckCols = {
+  ...getTableColumns(truck),
+  ownerId: entity.ownerId,
+  lat: entity.lat,
+  lng: entity.lng,
+  toLat: entity.toLat,
+  toLng: entity.toLng,
+  departsAt: entity.departsAt,
+  arrivesAt: entity.arrivesAt,
+};
+const selectTrucks = (q: Q) => q.select(truckCols).from(entity).innerJoin(truck, eq(truck.id, entity.id));
+type TruckRow = Awaited<ReturnType<ReturnType<typeof selectTrucks>["execute"]>>[number];
+
+export const publicTruck = (t: TruckRow) => ({
   id: t.id,
-  ownerId: t.ownerId,
+  ownerId: t.ownerId!,
   type: t.type,
   resource: t.resource,
   count: t.count,
-  from: { lat: t.fromLat, lng: t.fromLng },
-  to: { lat: t.toLat, lng: t.toLng },
-  startedAt: t.startedAt,
-  arrivesAt: t.arrivesAt,
+  from: { lat: t.lat, lng: t.lng },
+  to: { lat: t.toLat!, lng: t.toLng! },
+  startedAt: t.departsAt!,
+  arrivesAt: t.arrivesAt!,
 });
 
-/** Trucks on the road with either end in view. Clients animate them from start/arrival times. */
+/** Trucks on the road whose route crosses the view. Clients animate them from departure/arrival times. */
 export async function trucksInView(q: Q, b: Bounds) {
-  const rows = await q
-    .select()
-    .from(truck)
-    .where(and(gt(truck.arrivesAt, new Date()), or(inBounds(b, truck.fromLat, truck.fromLng), inBounds(b, truck.toLat, truck.toLng))))
+  const rows = await selectTrucks(q)
+    .where(and(eq(entity.kind, "truck"), gt(entity.arrivesAt, new Date()), routeInBox(b)))
     .limit(2000);
   return rows.map(publicTruck);
 }
 
-/** Where a player can send from and to: their factories/storages plus markets within reach. */
+/** Where a player can send from and to: their factories/storages plus markets within reach of one. */
 export async function deliveryTargets(q: Q, playerId: string) {
-  const own = await q
-    .select()
-    .from(building)
-    .where(and(eq(building.ownerId, playerId), inArray(building.kind, ["factory", "storage"])));
-  const markets = new Map<number, Building>();
-  for (const b of own) {
-    const box = bboxAround(b, MARKET_REACH_M);
-    const near = await q
-      .select()
-      .from(building)
-      .where(
-        and(
-          eq(building.kind, "market"),
-          isNull(building.ownerId),
-          gte(building.lat, box.minLat),
-          lte(building.lat, box.maxLat),
-          gte(building.lng, box.minLng),
-          lte(building.lng, box.maxLng),
-        ),
-      );
-    for (const m of near) if (distance(m, b) <= MARKET_REACH_M) markets.set(m.id, m);
-  }
-  const m = [...markets.values()];
-  return { starts: [...own, ...m], destinations: [...own.filter((b) => b.kind === "storage"), ...m] };
+  const own = (await selectBuildings(q).where(
+    and(eq(entity.ownerId, playerId), inArray(entity.kind, ["factory", "storage"])),
+  )) as Building[];
+  const markets = (await selectBuildings(q).where(
+    and(
+      eq(entity.kind, "market"),
+      sql`exists (select 1 from entity o where o.owner_id = ${playerId} and o.kind in ('factory', 'storage')
+        and extensions.st_dwithin(o.geog, ${entity.geog}, ${MARKET_REACH_M}))`,
+    ),
+  )) as Building[];
+  return { starts: [...own, ...markets], destinations: [...own.filter((b) => b.kind === "storage"), ...markets] };
 }

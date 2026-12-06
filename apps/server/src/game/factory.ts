@@ -15,9 +15,9 @@ import {
   sampleSize,
 } from "@package/game";
 import type { Tx } from "../db";
-import { building, player } from "../db/schema";
+import { building, entity, player } from "../db/schema";
 import { fail } from "../http";
-import { lockBuilding, type Building } from "./buildings";
+import { buildingCols, lockBuilding, publicOwner, type Building } from "./entities";
 import { notify, toAreas, toUser } from "./events";
 import { refresh } from "./sync";
 import { addToBuilding, buildingStock, takeFromStorages } from "./inventory";
@@ -38,17 +38,15 @@ export async function tickFactory(tx: Tx, f: Building, now = new Date()) {
 }
 
 export async function getFactory(tx: Tx, id: number) {
-  const [f] = await tx
-    .select()
-    .from(building)
-    .where(and(eq(building.id, id), eq(building.kind, "factory")))
-    .for("update");
+  const [f] = (await tx
+    .select(buildingCols)
+    .from(entity)
+    .innerJoin(building, eq(building.id, entity.id))
+    .where(and(eq(entity.id, id), eq(entity.kind, "factory")))
+    .for("update", { of: building })) as Building[];
   if (!f) fail("factoryNotFound", 404);
   await tickFactory(tx, f);
-  const [owner] = await tx
-    .select({ id: player.id, nickname: player.nickname, avatar: player.avatar })
-    .from(player)
-    .where(eq(player.id, f.ownerId!));
+  const [owner] = await tx.select(publicOwner).from(player).where(eq(player.id, f.ownerId!));
   const inventory = (await buildingStock(tx, [f.id])).map(({ name, count }) => ({ name, count }));
   return { ...f, owner, inventory };
 }
@@ -83,17 +81,17 @@ async function setEnabled(tx: Tx, fx: Effects, f: Building, on: boolean) {
     const paidFor = Math.max(0, f.turnedOffAt.getTime() - f.paidAt.getTime());
     const due = new Date(now.getTime() + FACTORY_FEE_INTERVAL_MS - Math.min(paidFor, FACTORY_FEE_INTERVAL_MS));
     await schedule(tx, "factoryFee", feeKey(f.id), due, { factoryId: f.id });
-    const [u] = await tx.update(building).set({ enabled: true, tickedAt: now }).where(eq(building.id, f.id)).returning();
-    return u;
+    await tx.update(building).set({ enabled: true, tickedAt: now }).where(eq(building.id, f.id));
+    return { ...f, enabled: true, tickedAt: now };
   }
   await tickFactory(tx, f, now);
   await cancel(tx, feeKey(f.id));
-  const [u] = await tx.update(building).set({ enabled: false, turnedOffAt: now }).where(eq(building.id, f.id)).returning();
-  return u;
+  await tx.update(building).set({ enabled: false, turnedOffAt: now }).where(eq(building.id, f.id));
+  return { ...f, enabled: false, turnedOffAt: now };
 }
 
 onJob("factoryFee", async (tx, fx, { factoryId }) => {
-  const [ref] = await tx.select({ ownerId: building.ownerId }).from(building).where(eq(building.id, factoryId));
+  const [ref] = await tx.select({ ownerId: entity.ownerId }).from(entity).where(eq(entity.id, factoryId));
   if (!ref?.ownerId) return;
   const p = await lockPlayer(tx, ref.ownerId);
   const f = await lockBuilding(tx, factoryId, p.id, "factory");
@@ -128,12 +126,13 @@ export async function upgradeFactory(tx: Tx, fx: Effects, playerId: string, id: 
   const current = itemByName.get(f.resource!)!;
   const main = resourceOf(current.group!, resLevel) ?? current;
   const [u1, u2, u3] = sampleSize(resourcesOfLevel(resLevel), 3).map((r) => r.name);
-  const [u] = await tx
+  await tx.update(entity).set({ level: newLevel }).where(eq(entity.id, f.id));
+  await tx
     .update(building)
-    .set({ level: newLevel, resource: main.name, upgrade1: u1, upgrade2: u2, upgrade3: u3 })
-    .where(eq(building.id, f.id))
-    .returning();
+    .set({ resource: main.name, upgrade1: u1, upgrade2: u2, upgrade3: u3 })
+    .where(eq(building.id, f.id));
   await giveExperience(tx, p, newLevel * config.expForFactoryUpgrade, fx);
-  return u;
+  fx.push(() => toAreas([f], "buildingsChanged", { ids: [f.id] }));
+  return { ...f, level: newLevel, resource: main.name, upgrade1: u1, upgrade2: u2, upgrade3: u3 };
 }
 

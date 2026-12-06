@@ -20,6 +20,7 @@ export async function resetDatabase() {
   const db = new SQL(url);
   await db.unsafe(`
     create schema auth;
+    create schema extensions;
     create table auth.users (id uuid primary key, email text);
     create role anon; create role authenticated; create role service_role;
   `).catch(async () => {

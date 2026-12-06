@@ -13,28 +13,29 @@ import {
   sample,
 } from "@package/game";
 import type { Q, Tx } from "../db";
-import { building, player } from "../db/schema";
+import { building, entity, player } from "../db/schema";
 import { fail } from "../http";
-import { lockBuilding } from "./buildings";
+import { buildingCols, h3ToBig, lockBuilding, publicOwner } from "./entities";
+import { toAreas } from "./events";
 import { takeFromStorages } from "./inventory";
 import { activeBoosters, credit, giveExperience, lockPlayer } from "./player";
 import type { Effects } from "./tx";
-import { toAreas } from "./events";
 
 export async function taxOf(q: Q, ownerId: string) {
   const [r] = await q
-    .select({ n: count(), avg: avg(building.level) })
-    .from(building)
-    .where(and(eq(building.ownerId, ownerId), eq(building.kind, "business")));
+    .select({ n: count(), avg: avg(entity.level) })
+    .from(entity)
+    .where(and(eq(entity.ownerId, ownerId), eq(entity.kind, "business")));
   return businessTax(r.n, Number(r.avg ?? 0));
 }
 
 export async function getBusiness(q: Q, id: number) {
   const [b] = await q
-    .select({ business: building, owner: { id: player.id, nickname: player.nickname, avatar: player.avatar } })
-    .from(building)
-    .innerJoin(player, eq(player.id, building.ownerId))
-    .where(and(eq(building.id, id), eq(building.kind, "business")));
+    .select({ business: buildingCols, owner: publicOwner })
+    .from(entity)
+    .innerJoin(building, eq(building.id, entity.id))
+    .innerJoin(player, eq(player.id, entity.ownerId))
+    .where(and(eq(entity.id, id), eq(entity.kind, "business")));
   if (!b) fail("businessNotFound", 404);
   return { ...b, tax: await taxOf(q, b.owner.id) };
 }
@@ -45,10 +46,11 @@ async function collect(tx: Tx, fx: Effects, ownerId: string, ids: number[]) {
   const now = new Date();
   const [tax, boosters] = await Promise.all([taxOf(tx, ownerId), activeBoosters(tx, ownerId)]);
   const rows = await tx
-    .select({ id: building.id, level: building.level, tickedAt: building.tickedAt, lat: building.lat, lng: building.lng })
-    .from(building)
-    .where(and(inArray(building.id, ids), eq(building.ownerId, ownerId), eq(building.kind, "business")))
-    .for("update");
+    .select({ id: entity.id, level: entity.level, lat: entity.lat, lng: entity.lng, tickedAt: building.tickedAt })
+    .from(entity)
+    .innerJoin(building, eq(building.id, entity.id))
+    .where(and(inArray(entity.id, ids), eq(entity.ownerId, ownerId), eq(entity.kind, "business")))
+    .for("update", { of: building });
   let total = 0;
   for (const b of rows) total += businessIncome(b.level, b.tickedAt.getTime(), now.getTime(), tax, boosters);
   await tx.update(building).set({ tickedAt: now }).where(inArray(building.id, rows.map((r) => r.id)));
@@ -70,14 +72,11 @@ export async function upgradeBusiness(tx: Tx, fx: Effects, playerId: string, id:
   const boosters = await activeBoosters(tx, p.id);
   await takeFromStorages(tx, p.id, b.upgrade1!, boostedCost(boosters, businessUpgradeResources(b.level)));
   const next = sample(resourcesOfLevel(businessNextResourceLevel(b.level))).name;
-  const [updated] = await tx
-    .update(building)
-    .set({ level: b.level + 1, upgrade1: next })
-    .where(eq(building.id, b.id))
-    .returning();
+  await tx.update(entity).set({ level: b.level + 1 }).where(eq(entity.id, b.id));
+  await tx.update(building).set({ upgrade1: next }).where(eq(building.id, b.id));
   await giveExperience(tx, p, businessUpgradeExp(b.level), fx);
   fx.push(() => toAreas([b], "buildingsChanged", { ids: [b.id] }));
-  return updated;
+  return { ...b, level: b.level + 1, upgrade1: next };
 }
 
 /**
@@ -95,31 +94,21 @@ export async function collectSatellite(tx: Tx, fx: Effects, playerId: string, id
   const queue = [tree];
   while (queue.length) {
     const s = queue.shift()!;
-    const cells = cellsInRadius(s.cell, config.satelliteRadius[s.level - 1]);
+    const cells = cellsInRadius(s.cell, config.satelliteRadius[s.level - 1]).map(h3ToBig);
+    const mine = and(eq(entity.ownerId, p.id), inArray(entity.cell, cells));
     if (s.level > 1) {
       const children = await tx
-        .select({ id: building.id, cell: building.cell, level: building.level })
-        .from(building)
-        .where(
-          and(
-            eq(building.ownerId, p.id),
-            eq(building.kind, "satellite"),
-            eq(building.level, s.level - 1),
-            inArray(building.cell, cells),
-          ),
-        );
+        .select({ id: entity.id, cell: buildingCols.cell, level: entity.level })
+        .from(entity)
+        .where(and(mine, eq(entity.kind, "satellite"), eq(entity.level, s.level - 1)));
       s.children = children.filter((c) => !seenSatellites.has(c.id));
       for (const c of s.children) seenSatellites.add(c.id);
       queue.push(...s.children);
       continue;
     }
-    const found = await tx
-      .select({ id: building.id })
-      .from(building)
-      .where(and(eq(building.ownerId, p.id), eq(building.kind, "business"), inArray(building.cell, cells)));
+    const found = await tx.select({ id: entity.id }).from(entity).where(and(mine, eq(entity.kind, "business")));
     for (const b of found) businesses.add(b.id);
   }
   const money = await collect(tx, fx, p.id, [...businesses]);
   return { money, businesses: businesses.size, tree };
 }
-

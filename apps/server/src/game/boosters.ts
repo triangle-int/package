@@ -1,7 +1,7 @@
 import { and, asc, eq, sql } from "drizzle-orm";
 import { boosterDurationMs, itemByName } from "@package/game";
 import type { Q, Tx } from "../db";
-import { booster, building, player } from "../db/schema";
+import { booster, entity, player } from "../db/schema";
 import { fail } from "../http";
 import { addToBuilding, takeFromStorages } from "./inventory";
 import { lockPlayer } from "./player";
@@ -22,10 +22,10 @@ export async function buyBooster(tx: Tx, playerId: string, name: string) {
   const price = BigInt(item.price!);
   if (p.gems < price) fail("notEnoughGems");
   const [storage] = await tx
-    .select({ id: building.id })
-    .from(building)
-    .where(and(eq(building.ownerId, p.id), eq(building.kind, "storage")))
-    .orderBy(asc(building.level))
+    .select({ id: entity.id })
+    .from(entity)
+    .where(and(eq(entity.ownerId, p.id), eq(entity.kind, "storage")))
+    .orderBy(asc(entity.level))
     .limit(1);
   if (!storage) fail("storageNotFound");
   await tx.update(player).set({ gems: sql`${player.gems} - ${price}` }).where(eq(player.id, p.id));
