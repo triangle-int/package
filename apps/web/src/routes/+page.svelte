@@ -25,7 +25,7 @@
 {/key}
 
 {#if $session === undefined || ($session && game.me === undefined && !game.banned)}
-	<div class="loading">Loading…</div>
+	<div class="loading glass">Loading…</div>
 {:else if !$session}
 	<SignIn />
 {:else if game.banned}
@@ -47,8 +47,9 @@
 		bottom: calc(env(safe-area-inset-bottom) + 24px);
 		left: 50%;
 		transform: translateX(-50%);
-		background: var(--panel);
+		color: var(--c-text-2);
 		padding: 10px 16px;
-		border-radius: 12px;
+		border-radius: var(--r-pill);
+		font-size: 14px;
 	}
 </style>

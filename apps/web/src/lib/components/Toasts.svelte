@@ -4,34 +4,51 @@
 
 <div class="toasts">
 	{#each game.toasts as t (t.id)}
-		<div class="toast {t.tone}">{t.text}</div>
+		<div class="toast glass {t.tone}"><i></i>{t.text}</div>
 	{/each}
 </div>
 
 <style>
 	.toasts {
 		position: fixed;
-		top: calc(env(safe-area-inset-top) + 72px);
+		top: calc(env(safe-area-inset-top) + 76px);
 		left: 50%;
 		transform: translateX(-50%);
 		display: flex;
 		flex-direction: column;
-		gap: 6px;
+		gap: var(--s-2);
 		z-index: 30;
 		width: min(92vw, 420px);
 		pointer-events: none;
 	}
 	.toast {
-		background: var(--panel-2);
-		padding: 10px 14px;
-		border-radius: 12px;
+		display: flex;
+		align-items: center;
+		gap: var(--s-3);
+		padding: 10px var(--s-4);
+		border-radius: var(--r-md);
 		font-size: 14px;
-		box-shadow: 0 4px 16px rgba(0, 0, 0, 0.4);
+		animation: drop 0.2s ease-out;
 	}
-	.error {
-		background: #4a2326;
+	@keyframes drop {
+		from {
+			transform: translateY(-8px);
+			opacity: 0;
+		}
 	}
-	.good {
-		background: #23462f;
+	i {
+		width: 7px;
+		height: 7px;
+		flex: none;
+		border-radius: 50%;
+		background: var(--c-text-2);
+	}
+	.error i {
+		background: var(--c-bad);
+		box-shadow: 0 0 8px var(--c-bad);
+	}
+	.good i {
+		background: var(--c-good);
+		box-shadow: 0 0 8px var(--c-good);
 	}
 </style>
