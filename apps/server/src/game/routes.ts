@@ -3,7 +3,7 @@ import { requireUser, type AuthUser } from "../auth";
 import { db, type Tx } from "../db";
 import { getBuilding } from "./entities";
 import { body, bool, coords, errorResponse, fail, int, json, num, str } from "../http";
-import { createAccount, me, startIn, playersInView, setLocation, setNotifications, setTutorial } from "./account";
+import { createAccount, me, startIn, setLocation, setNotifications, setTutorial } from "./account";
 import { activateBooster, buyBooster } from "./boosters";
 import {
   buildBusiness,
@@ -42,6 +42,7 @@ import { createSchedule, deliveryTargets, mySchedules, quote, removeSchedule, se
 import { boardTaxi, cancelTaxi, stopWalk, travel, travelQuote, type Trip } from "./travel";
 import { inTx, type Effects } from "./tx";
 import { live } from "./live";
+import { announce, playersInView } from "./presence";
 import { capture } from "../analytics";
 
 type Ctx = {
@@ -167,6 +168,7 @@ export const gameRoutes = {
         const at = b.cityId !== undefined ? startIn(int(b.cityId, "cityId", 0)) : coords(b);
         const p = await createAccount(tx, user.id, str(b.nickname, "nickname", 15), str(b.avatar, "avatar", 16), at);
         fx.push(() => live.joined(p.nickname, at));
+        fx.push(() => announce(user.id));
         return p;
       },
       { needsAccount: false, ...t("account_created", (b, p) => ({ city_id: b.cityId, avatar: b.avatar, $set: { nickname: p?.nickname, avatar: p?.avatar } })) },
@@ -176,7 +178,12 @@ export const gameRoutes = {
   "/api/me/notifications": {
     POST: act(async ({ tx, user, body }) => setNotifications(tx, user.id, bool((await body()).telegram, "telegram"))),
   },
-  "/api/me/location": { POST: act(async ({ tx, user, body }) => setLocation(tx, user.id, coords(await body()))) },
+  "/api/me/location": {
+    POST: act(async ({ tx, fx, user, body }) => {
+      await setLocation(tx, user.id, coords(await body()));
+      fx.push(() => announce(user.id));
+    }),
+  },
   "/api/me/tutorial": {
     POST: act(async ({ tx, user, body }) => setTutorial(tx, user.id, str((await body()).tutorial, "tutorial", 64)), t("tutorial_step", (b) => ({ step: b.tutorial }))),
   },

@@ -1,13 +1,12 @@
-import { and, eq, inArray, ne, sql } from "drizzle-orm";
-import { publicSpot, city, config, distance, NICKNAME_RE, spawnPoint, type CityRow } from "@package/game";
+import { eq, sql } from "drizzle-orm";
+import { city, config, distance, NICKNAME_RE, spawnPoint, type CityRow } from "@package/game";
 import cityRows from "@package/game/cities.json";
 import type { Q, Tx } from "../db";
 import { entity, player } from "../db/schema";
 import { fail } from "../http";
 import { assertInPlayArea } from "./area";
 import { listBoosters } from "./boosters";
-import { entityCols, inBox, playerPosition, pointAt, type Bounds } from "./entities";
-import { onlinePlayers } from "./events";
+import { playerPosition, pointAt } from "./entities";
 import { playerInventory } from "./inventory";
 import { assertNotBanned, getPlayer, lockPlayer, startingPlayer } from "./player";
 import { taxiOrder, travelMode } from "./travel";
@@ -84,29 +83,14 @@ export async function setLocation(tx: Tx, userId: string, at: { lat: number; lng
     if (metres >= config.anicheatMinDistance && metres / seconds >= config.anicheatMaxSpeed)
       console.warn(`[anticheat] ${p.nickname} moved ${Math.round(metres)} m in ${Math.round(seconds)} s`);
   }
-  const values = { ...pointAt(at), updatedAt: new Date() };
+  // A real place: others only see its coarse cell (see presence.ts).
+  const values = { ...pointAt(at), gps: true, updatedAt: new Date() };
   if (prev) await tx.update(entity).set(values).where(eq(entity.id, prev.id));
   else await tx.insert(entity).values({ kind: "player", ownerId: p.id, ...values });
 }
 
 export async function setTutorial(tx: Tx, userId: string, tutorial: string) {
   await tx.update(player).set({ tutorial }).where(eq(player.id, userId));
-}
-
-/**
- * Other online players in view. Positions are real places, so others only see
- * the centre of the coarse H3 cell (res 9, ~350 m across) a player is in, never the exact point.
- */
-export async function playersInView(q: Q, userId: string, b: Bounds) {
-  const online = onlinePlayers();
-  online.delete(userId);
-  if (online.size === 0) return [];
-  const rows = await q
-    .select({ id: player.id, avatar: player.avatar, cell: entityCols.cell })
-    .from(entity)
-    .innerJoin(player, eq(player.id, entity.ownerId))
-    .where(and(eq(entity.kind, "player"), inArray(entity.ownerId, [...online]), ne(entity.ownerId, userId), inBox(b)));
-  return rows.map(({ cell, ...r }) => ({ ...r, ...publicSpot(cell) }));
 }
 
 /** Telegram bot messages on or off (the bot's /notifications does the same). */

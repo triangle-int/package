@@ -64,6 +64,13 @@
       "when": 1796599438531,
       "tag": "20261206232358_telegram_notify",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1796601307819,
+      "tag": "20261206235507_player_gps",
+      "breakpoints": true
     }
   ]
 }

@@ -8,6 +8,7 @@
 	import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url';
 	import { airportAt, BUILD_RADIUS_M, cellCenter, cellOf, TAXI_CLASSES, decodePath, distance, greatCircleLine, pathStops, pointAlong, travelHeading, travelPosition, type AirportRow, type Path } from '@package/game';
 	import { game } from '#lib/game.svelte.ts';
+	import type { OnlinePlayer } from '#lib/types.ts';
 	import { midnightStyle } from '#lib/map/midnight.ts';
 	import { setPlacesMap } from '#lib/map/places.ts';
 	import { clock } from '#lib/format.ts';
@@ -653,43 +654,63 @@
 		);
 	}
 
-	// Other players: the server only sends where they are now, so glide from where we drew
-	// them last to the new spot instead of jumping.
+	// Other players: standing on their spot, or moving along their walk, taxi ride or
+	// flight (played back from its route and times, like trucks). When a spot or trip
+	// changes, glide from where we drew them last instead of jumping.
 	const GLIDE_MS = 1000;
-	type Glide = { from: { lat: number; lng: number }; to: { lat: number; lng: number }; at: number; icon: string };
-	const glides = new Map<string, Glide>();
+	type Coords = { lat: number; lng: number };
+	type Shown = { p: OnlinePlayer; from: Coords; at: number; icon: string };
+	const shown = new Map<string, Shown>();
 	let playersDirty = false;
-	function glideAt(g: Glide, now: number) {
-		const k = Math.min(1, (now - g.at) / GLIDE_MS);
+	function playerAt(p: OnlinePlayer, now: number): Coords {
+		const t = p.trip;
+		if (!t) return { lat: p.lat, lng: p.lng };
+		if (now >= t.arrivesAt) return t.to;
+		const r = t.route ? road(t.route) : null;
+		return travelPosition({ ...t, path: r?.path, stops: r?.stops }, now);
+	}
+	function drawnAt(s: Shown, now: number): Coords {
+		const to = playerAt(s.p, now);
+		const k = Math.min(1, (now - s.at) / GLIDE_MS);
+		if (k >= 1) return to;
 		const e = k * (2 - k); // ease out
-		return { lat: g.from.lat + (g.to.lat - g.from.lat) * e, lng: g.from.lng + (g.to.lng - g.from.lng) * e };
+		return { lat: s.from.lat + (to.lat - s.from.lat) * e, lng: s.from.lng + (to.lng - s.from.lng) * e };
 	}
 	$effect(() => {
 		if (!ready) return;
-		const list = game.players;
+		const list = game.players.map((p) => $state.snapshot(p) as OnlinePlayer);
 		const now = Date.now();
 		Promise.all(list.map((p) => ensureImage(`a:${p.avatar}`, avatarImage(p.avatar)))).then(() => {
 			const seen = new Set<string>();
 			for (const p of list) {
 				seen.add(p.id);
-				const old = glides.get(p.id);
-				const to = { lat: p.lat, lng: p.lng };
+				const old = shown.get(p.id);
 				const icon = `a:${p.avatar}`;
-				if (!old) glides.set(p.id, { from: to, to, at: now, icon });
-				else if (old.to.lat !== to.lat || old.to.lng !== to.lng) glides.set(p.id, { from: glideAt(old, now), to, at: now, icon });
-				else old.icon = icon;
+				if (!old) shown.set(p.id, { p, from: playerAt(p, now), at: now - GLIDE_MS, icon });
+				else {
+					const was = drawnAt(old, now);
+					const jump = distance(was, playerAt(p, now)) > 1;
+					shown.set(p.id, { p, from: was, at: jump ? now : old.at, icon });
+				}
 			}
-			for (const id of glides.keys()) if (!seen.has(id)) glides.delete(id);
+			for (const id of shown.keys()) if (!seen.has(id)) shown.delete(id);
 			playersDirty = true;
 		});
 	});
 	function drawPlayers(now: number) {
 		if (!ready) return;
 		let moving = false;
-		for (const g of glides.values()) if (now - g.at < GLIDE_MS) moving = true;
+		for (const s of shown.values()) if (now - s.at < GLIDE_MS || (s.p.trip && now < s.p.trip.arrivesAt + 1000)) moving = true;
 		if (!moving && !playersDirty) return;
 		playersDirty = moving;
-		source('players')?.setData(fc([...glides.values()].map((g) => { const p = glideAt(g, now); return pt(p.lng, p.lat, { icon: g.icon }); })));
+		source('players')?.setData(
+			fc(
+				[...shown.values()].map((s) => {
+					const g = drawnAt(s, now);
+					return pt(g.lng, g.lat, { icon: s.icon });
+				})
+			)
+		);
 	}
 
 	// The play area: the whole world with a hole for each open area.

@@ -20,16 +20,21 @@ const connections = new Map<string, Set<ServerWebSocket<SocketData>>>();
 export const onlinePlayers = () => new Set(connections.keys());
 /** Has the game open and in front: they see changes live, so no Telegram message. */
 const watching = (userId: string) => [...(connections.get(userId) ?? [])].some((ws) => !ws.data.away);
+/** Returns true for the player's first open socket (they just came online). */
 export const socketOpened = (ws: ServerWebSocket<SocketData>) => {
   ws.subscribe(`user:${ws.data.userId}`);
   const set = connections.get(ws.data.userId) ?? new Set();
   set.add(ws);
   connections.set(ws.data.userId, set);
+  return set.size === 1;
 };
+/** Returns true when that was the player's last socket (they went offline). */
 export const socketClosed = (ws: ServerWebSocket<SocketData>) => {
   const set = connections.get(ws.data.userId);
   set?.delete(ws);
-  if (!set?.size) connections.delete(ws.data.userId);
+  if (set?.size) return false;
+  connections.delete(ws.data.userId);
+  return true;
 };
 export const setAway = (ws: ServerWebSocket<SocketData>, away: boolean) => {
   ws.data.away = away;
@@ -48,6 +53,11 @@ export const publicSubscribers = () => server?.subscriberCount(PUBLIC_TOPIC) ?? 
 /** Publishes to every area the given points fall in (each area once). */
 export function toAreas(points: Coords[], channel: string, data: unknown) {
   for (const a of new Set(points.map(areaOf))) send(`area:${a}`, channel, data);
+}
+
+/** Publishes to the given areas (H3 res-6 cell ids). */
+export function toAreaIds(areas: Iterable<string>, channel: string, data: unknown) {
+  for (const a of areas) send(`area:${a}`, channel, data);
 }
 
 /** Replaces a socket's area subscriptions with the cells it sent. */

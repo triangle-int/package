@@ -318,6 +318,17 @@ class Game {
 			case 'buildingRemoved':
 				this.reloadSoon();
 				break;
+			case 'playerMoved': {
+				// Another player started a walk, ride or flight, arrived, or came online.
+				if (data.id === this.me?.id) break;
+				const i = this.players.findIndex((p) => p.id === data.id);
+				if (i >= 0) this.players[i] = data;
+				else this.players.push(data);
+				break;
+			}
+			case 'playerLeft':
+				this.players = this.players.filter((p) => p.id !== data.id);
+				break;
 		}
 	}
 
