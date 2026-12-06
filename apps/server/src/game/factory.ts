@@ -24,6 +24,7 @@ import { addToBuilding, buildingStock, takeFromStorages } from "./inventory";
 import { cancel, onJob, schedule } from "./jobs";
 import { activeBoosters, giveExperience, lockPlayer } from "./player";
 import type { Effects } from "./tx";
+import { live } from "./live";
 
 const feeKey = (id: number) => `factory:${id}`;
 
@@ -133,6 +134,7 @@ export async function upgradeFactory(tx: Tx, fx: Effects, playerId: string, id: 
     .where(eq(building.id, f.id));
   await giveExperience(tx, p, newLevel * config.expForFactoryUpgrade, fx);
   fx.push(() => toAreas([f], "buildingsChanged", { ids: [f.id] }));
+  fx.push(() => live.changed({ ...f, level: newLevel }));
   return { ...f, level: newLevel, resource: main.name, upgrade1: u1, upgrade2: u2, upgrade3: u3 };
 }
 

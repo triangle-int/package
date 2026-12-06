@@ -33,6 +33,7 @@ import { cancel, schedule, onJob } from "./jobs";
 import { activeBoosters, charge, credit, getPlayer, lockPlayer } from "./player";
 import { refresh } from "./sync";
 import type { Effects } from "./tx";
+import { live } from "./live";
 
 /**
  * Walking, taxis and planes. The player's entity keeps its start point and
@@ -210,6 +211,14 @@ async function startTrip(
     .where(eq(entity.id, here.id));
   await schedule(tx, "playerArrive", arriveKey(here.id), arrivesAt, { entityId: here.id, place, mode: quote.mode });
   fx.push(() => refresh(p.id));
+  if (quote.mode === "plane" && from) {
+    const pl = await getPlayer(tx, playerId);
+    const [a, b] = [airportAt(rows, from), airportAt(rows, to)];
+    if (pl && a && b) {
+      const flight = { id: here.id, avatar: pl.avatar, from, to, departsAt: departsAt.getTime(), arrivesAt: arrivesAt.getTime() };
+      fx.push(() => live.flight(flight, pl.nickname, a.city, b.city));
+    }
+  }
   return { mode: quote.mode, cost, departsAt, arrivesAt, route: road?.route ?? null };
 }
 

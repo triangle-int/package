@@ -20,6 +20,7 @@ import { toAreas } from "./events";
 import { takeFromStorages } from "./inventory";
 import { activeBoosters, credit, giveExperience, lockPlayer } from "./player";
 import type { Effects } from "./tx";
+import { live } from "./live";
 
 export async function taxOf(q: Q, ownerId: string) {
   const [r] = await q
@@ -76,6 +77,7 @@ export async function upgradeBusiness(tx: Tx, fx: Effects, playerId: string, id:
   await tx.update(building).set({ upgrade1: next }).where(eq(building.id, b.id));
   await giveExperience(tx, p, businessUpgradeExp(b.level), fx);
   fx.push(() => toAreas([b], "buildingsChanged", { ids: [b.id] }));
+  fx.push(() => live.changed({ ...b, level: b.level + 1 }));
   return { ...b, level: b.level + 1, upgrade1: next };
 }
 

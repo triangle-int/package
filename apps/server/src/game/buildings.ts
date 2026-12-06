@@ -39,6 +39,7 @@ import { activeBoosters, charge, giveExperience, lockPlayer, type Player } from 
 import type { Effects } from "./tx";
 
 import { playerNow } from "./travel";
+import { live } from "./live";
 export { lockBuilding, type Building };
 
 const countOwned = async (q: Q, ownerId: string, kind: BuildingKind) =>
@@ -83,6 +84,7 @@ async function place(
   await charge(tx, p, boostedCost(await activeBoosters(tx, p.id), cost));
   const b = (await insertBuilding(tx, at, { ...e, ownerId: p.id }, details)) ?? fail("cellTaken");
   fx.push(() => toAreas([b], "buildingsChanged", { ids: [b.id] }));
+  fx.push(() => live.built(b, p.nickname));
   return b;
 }
 
@@ -134,6 +136,7 @@ export async function removeBuilding(tx: Tx, fx: Effects, playerId: string, id: 
   await tx.execute(sql`delete from job where key = ${`factory:${b.id}`}`);
   await tx.delete(entity).where(eq(entity.id, b.id));
   fx.push(() => toAreas([b], "buildingRemoved", { id: b.id }));
+  fx.push(() => live.removed(b.id));
 }
 
 // ---- Map ------------------------------------------------------------------------
