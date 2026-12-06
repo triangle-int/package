@@ -15,6 +15,8 @@
 		};
 	});
 	onMount(() => {
+		(window as unknown as { __booted?: boolean }).__booted = true;
+		document.getElementById('boot-error')?.remove();
 		if (!location.pathname.startsWith('/auth/telegram')) initTelegram();
 	});
 </script>
