@@ -8,3 +8,5 @@ supabase
 apps/web/src
 apps/web/static
 apps/server/test
+apps/landing/src
+apps/landing/static

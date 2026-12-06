@@ -16,6 +16,7 @@ import { buyTrade, setTradePrice, soloBuy, soloSell } from "../src/game/markets"
 import { createSchedule, deliveryTargets, sendTruck, trucksInView } from "../src/game/trucks";
 import { boardTaxi, cancelTaxi, stopWalk, travel, travelQuote, type Trip } from "../src/game/travel";
 import { inTx } from "../src/game/tx";
+import { buildSnapshot } from "../src/game/live";
 
 const HOME = { lat: 42.8746, lng: 74.5698 }; // Bishkek
 const near = (dLat: number, dLng = 0) => ({ lat: HOME.lat + dLat, lng: HOME.lng + dLng });
@@ -515,5 +516,25 @@ describe("road routes", () => {
     expect(view.map((t) => t.id)).toContain(sent.truck.id);
     expect(view.find((t) => t.id === sent.truck.id)!.route).toBe(sent.truck.route);
   });
-});
 
+  test("the public world shows buildings, trucks and the feed without owner ids", async () => {
+    const id = await newPlayer();
+    await setMoney(id, 1_000_000);
+    const a = near(2);
+    const b = near(2.004, 0.006);
+    const s = await go(id, b).then(() => inTx((tx, fx) => buildStorage(tx, fx, id, b)));
+    const f = await go(id, a).then(() => inTx((tx, fx) => buildFactory(tx, fx, id, a)));
+    const res = resourcesOfLevel(1)[0];
+    await inTx((tx, fx) => setFactoryResource(tx, fx, id, f.id, res.name));
+    const sent = await inTx((tx, fx) => sendTruck(tx, fx, id, { fromId: f.id, toId: s.id, type: 1, resource: res.name, count: 5 }));
+    const world = await buildSnapshot();
+    expect(world.buildings.map((x) => x.id)).toEqual(expect.arrayContaining([s.id, f.id]));
+    expect(world.trucks.map((t) => t.id)).toContain(sent.truck.id);
+    expect(world.stats.players).toBeGreaterThan(0);
+    const nick = (await db.select().from(player).where(eq(player.id, id)))[0].nickname;
+    expect(world.feed.some((i) => i.type === "built" && i.nickname === nick)).toBe(true);
+    expect(world.feed.some((i) => i.type === "truck" && i.nickname === nick)).toBe(true);
+    // Nothing in it points at an account.
+    expect(JSON.stringify(world)).not.toContain(id);
+  });
+});

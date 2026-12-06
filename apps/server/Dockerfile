@@ -6,6 +6,7 @@ WORKDIR /app
 COPY package.json bun.lock ./
 COPY apps/server/package.json apps/server/
 COPY apps/web/package.json apps/web/
+COPY apps/landing/package.json apps/landing/
 COPY packages/game/package.json packages/game/
 RUN bun install --production --frozen-lockfile --filter @package/server
 COPY packages/game packages/game

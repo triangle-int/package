@@ -24,6 +24,7 @@ import { cancel, onJob, schedule } from "./jobs";
 import { addToTrade } from "./markets";
 import { activeBoosters, charge, lockPlayer, type Player } from "./player";
 import type { Effects } from "./tx";
+import { live } from "./live";
 
 export type Order = { fromId: number; toId: number; type: number; resource?: string; count: number };
 
@@ -89,6 +90,8 @@ export async function sendTruck(tx: Tx, fx: Effects, playerId: string, o: Order,
   await schedule(tx, "truckArrive", arriveKey(e.id), arrivesAt, { truckId: e.id });
   const t = publicTruck({ ...details, ownerId: p.id, lat: from.lat, lng: from.lng, toLat: to.lat, toLng: to.lng, route: road?.route ?? null, departsAt: now, arrivesAt });
   fx.push(() => toAreas([from, to], "truckCreated", t));
+  const { ownerId: _owner, ...shown } = t;
+  fx.push(() => live.truck({ ...shown, count: o.count, startedAt: now.getTime(), arrivesAt: arrivesAt.getTime() }, p.nickname));
   return { truck: t, cost: route.cost };
 }
 
@@ -105,6 +108,7 @@ onJob("truckArrive", async (tx, fx, { truckId }) => {
   const [icon, name] = truckLabel(t.type);
   fx.push(() => notify(t.ownerId!, `${icon} The ${name} has arrived`, `The ${name} with ${t.count} ${emoji} in place`));
   fx.push(() => toAreas([t, { lat: t.toLat!, lng: t.toLng! }], "truckArrived", { id: t.id, ownerId: t.ownerId }));
+  fx.push(() => live.arrived(t.id));
 });
 
 // ---- Schedules ---------------------------------------------------------------------

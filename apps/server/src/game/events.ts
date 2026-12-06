@@ -31,6 +31,11 @@ const send = (topic: string, channel: string, data: unknown) =>
   server?.publish(topic, JSON.stringify({ channel, data }, replacer));
 
 export const toUser = (userId: string, channel: string, data: unknown) => send(`user:${userId}`, channel, data);
+/** The landing site's live map (no sign-in): see live.ts. */
+export const PUBLIC_TOPIC = "public";
+export const toPublic = (channel: string, data: unknown) => send(PUBLIC_TOPIC, channel, data);
+export const publicSubscribers = () => server?.subscriberCount(PUBLIC_TOPIC) ?? 0;
+
 /** Publishes to every area the given points fall in (each area once). */
 export function toAreas(points: Coords[], channel: string, data: unknown) {
   for (const a of new Set(points.map(areaOf))) send(`area:${a}`, channel, data);

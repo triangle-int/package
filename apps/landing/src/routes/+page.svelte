@@ -1,0 +1,701 @@
+<script lang="ts">
+	import { onMount } from 'svelte';
+	import { itemByName } from '@package/game';
+	import LiveMap, { type Focus } from '#lib/LiveMap.svelte';
+	import { i18n } from '#lib/i18n.svelte.ts';
+	import { live, type FeedItem } from '#lib/live.svelte.ts';
+
+	const PLAY_URL = 'https://play.packagegame.com';
+	const NEWS_URL = 'https://t.me/packagegame_news';
+	const SOURCE_URL = 'https://github.com/triangle-int/package';
+
+	const t = $derived(i18n.t);
+	let focus = $state<Focus | null>(null);
+	let mapRef = $state<ReturnType<typeof LiveMap>>();
+	let now = $state(Date.now());
+
+	onMount(() => {
+		i18n.detect();
+		const tick = setInterval(() => (now = Date.now()), 15_000);
+		return () => clearInterval(tick);
+	});
+
+	const num = (n: number) => n.toLocaleString(i18n.lang === 'ru' ? 'ru-RU' : 'en-US');
+	function ago(at: number) {
+		const s = Math.max(0, (now - at) / 1000);
+		if (s < 60) return t.now;
+		if (s < 3600) return `${Math.floor(s / 60)}${t.min}`;
+		if (s < 86400) return `${Math.floor(s / 3600)}${t.hour}`;
+		return `${Math.floor(s / 86400)}${t.day}`;
+	}
+	const KIND_ICON: Record<string, string> = { business: '🏪', factory: '🏭', storage: '🏬', satellite: '🛰️', market: '🛒' };
+	function line(item: FeedItem) {
+		switch (item.type) {
+			case 'built':
+				return { icon: KIND_ICON[item.kind] ?? '🏗️', title: t.feed[item.kind as keyof typeof t.feed] ?? item.kind, place: item.city };
+			case 'joined':
+				return { icon: '👋', title: t.feed.joined, place: item.city };
+			case 'truck':
+				return { icon: '🚚', title: `${t.feed.truck} ${item.count} ${itemByName.get(item.resource)?.emoji ?? ''}`, place: item.city };
+			case 'flight':
+				return { icon: '✈️', title: t.feed.flight, place: `${item.from} - ${item.to}` };
+			default:
+				return { icon: '📦', title: '', place: null };
+		}
+	}
+
+	const stats = $derived([
+		{ key: 'online', value: live.stats.online, label: t.stats.online, dot: true },
+		{ key: 'players', value: live.stats.players, label: t.stats.players },
+		{ key: 'buildings', value: live.stats.buildings, label: t.stats.buildings },
+		{ key: 'trucks', value: live.movingTrucks, label: t.stats.trucks },
+		{ key: 'flights', value: live.movingFlights, label: t.stats.flights }
+	]);
+</script>
+
+<svelte:head>
+	<title>{t.title}</title>
+	<meta name="description" content={t.description} />
+	<meta property="og:type" content="website" />
+	<meta property="og:title" content={t.title} />
+	<meta property="og:description" content={t.description} />
+	<meta property="og:url" content="https://packagegame.com" />
+	<meta property="og:image" content="https://packagegame.com/icon-512.png" />
+	<meta name="twitter:card" content="summary" />
+	<link rel="canonical" href="https://packagegame.com" />
+</svelte:head>
+
+{#snippet feedList()}
+		<h2>
+		<span class="dot" class:off={!live.connected}></span>
+		{t.feedTitle}
+	</h2>
+	{#if live.loaded && live.feed.length === 0}
+		<p class="quiet">{t.quiet}</p>
+	{/if}
+	<ul>
+		{#each live.feed.slice(0, 8) as item (item.type + item.at + item.nickname)}
+			{@const l = line(item)}
+			<li>
+				<button disabled={item.type !== 'built'} onclick={() => mapRef?.visit(item, true)}>
+					<span class="emoji icon">{l.icon}</span>
+					<span class="text">
+						<span class="title">{l.title}</span>
+						<span class="who">
+							<b>{item.nickname}</b>
+							{#if l.place}<span>{l.place}</span>{/if}
+						</span>
+					</span>
+					<span class="ago">{ago(item.at)}</span>
+				</button>
+			</li>
+		{/each}
+	</ul>
+{/snippet}
+
+<header class="top">
+	<a class="brand" href="/" aria-label="Package">
+		<span class="emoji logo">📦</span>
+		<span>Package</span>
+	</a>
+	<nav>
+		<a class="link" href={NEWS_URL} target="_blank" rel="noopener">{t.news}</a>
+		<div class="lang" role="group" aria-label="Language">
+			<button class:on={i18n.lang === 'en'} onclick={() => i18n.set('en')}>EN</button>
+			<button class:on={i18n.lang === 'ru'} onclick={() => i18n.set('ru')}>RU</button>
+		</div>
+	</nav>
+</header>
+
+<section class="hero">
+	<LiveMap bind:focus bind:this={mapRef} />
+	<div class="shade" aria-hidden="true"></div>
+
+	{#if focus?.label}
+		{#key focus.label}
+			<div class="caption glass">
+				<span class="emoji">📍</span>
+				<span>{focus.label}</span>
+			</div>
+		{/key}
+	{/if}
+
+	<div class="pitch">
+		<div class="badge" class:off={!live.connected}>
+			<span class="dot"></span>
+			{live.connected ? t.live : t.connecting}
+		</div>
+		<h1>{t.h1}</h1>
+		<p class="lead">{t.lead}</p>
+		<div class="actions">
+			<a class="btn chrome" href={PLAY_URL}>{t.play}</a>
+			{#if live.telegram}
+				<a class="btn glass-btn" href={live.telegram} target="_blank" rel="noopener">
+					<span class="emoji">✈️</span>
+					{t.telegram}
+				</a>
+			{/if}
+		</div>
+		<p class="free">{t.free}</p>
+	</div>
+
+	<aside class="feed glass desk" aria-live="polite">
+		{@render feedList()}
+	</aside>
+</section>
+
+<aside class="feed glass mob">
+	{@render feedList()}
+</aside>
+
+<section class="stats">
+	{#each stats as s (s.key)}
+		<div class="stat glass">
+			<span class="value">
+				{#if s.dot}<span class="dot"></span>{/if}
+				{live.loaded ? num(s.value) : '-'}
+			</span>
+			<span class="label">{s.label}</span>
+		</div>
+	{/each}
+</section>
+
+<section class="features">
+	<h2>{t.featuresTitle}</h2>
+	<div class="grid">
+		{#each t.features as [icon, title, text] (title)}
+			<article class="glass">
+				<span class="emoji big">{icon}</span>
+				<h3>{title}</h3>
+				<p>{text}</p>
+			</article>
+		{/each}
+	</div>
+</section>
+
+<section class="steps">
+	<h2>{t.stepsTitle}</h2>
+	<ol>
+		{#each t.steps as [n, title, text] (n)}
+			<li class="glass">
+				<span class="n">{n}</span>
+				<div>
+					<h3>{title}</h3>
+					<p>{text}</p>
+				</div>
+			</li>
+		{/each}
+	</ol>
+</section>
+
+<section class="cta">
+	<span class="emoji logo-big">📦</span>
+	<h2>{t.ctaTitle}</h2>
+	<div class="actions center">
+		<a class="btn chrome" href={PLAY_URL}>{t.play}</a>
+		{#if live.telegram}
+			<a class="btn glass-btn" href={live.telegram} target="_blank" rel="noopener">
+				<span class="emoji">✈️</span>
+				{t.telegram}
+			</a>
+		{/if}
+	</div>
+	<p class="free">{t.free}</p>
+</section>
+
+<footer>
+	<span class="brand small"><span class="emoji">📦</span> Package</span>
+	<a href={NEWS_URL} target="_blank" rel="noopener">{t.news}</a>
+	<a href={SOURCE_URL} target="_blank" rel="noopener">{t.source}</a>
+</footer>
+
+<style>
+	.emoji {
+		font-family: 'Apple Color Emoji', 'Segoe UI Emoji', 'Noto Color Emoji', sans-serif;
+		line-height: 1;
+	}
+	.glass {
+		background: var(--surface);
+		box-shadow: var(--surface-shadow);
+		backdrop-filter: blur(18px) saturate(1.3);
+		-webkit-backdrop-filter: blur(18px) saturate(1.3);
+		border-radius: var(--r-lg);
+	}
+	.dot {
+		display: inline-block;
+		width: 8px;
+		height: 8px;
+		border-radius: 50%;
+		background: var(--c-good);
+		box-shadow: 0 0 0 0 rgba(74, 222, 128, 0.6);
+		animation: ping 2s infinite;
+		flex: none;
+	}
+	.dot.off {
+		background: var(--c-text-3);
+		animation: none;
+	}
+	@keyframes ping {
+		0% {
+			box-shadow: 0 0 0 0 rgba(74, 222, 128, 0.55);
+		}
+		80%,
+		100% {
+			box-shadow: 0 0 0 8px rgba(74, 222, 128, 0);
+		}
+	}
+
+	/* ---- Top bar ---- */
+	.top {
+		position: fixed;
+		z-index: 10;
+		top: 0;
+		left: 0;
+		right: 0;
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		padding: calc(env(safe-area-inset-top) + 14px) 20px 14px;
+		background: linear-gradient(180deg, rgba(0, 0, 0, 0.75), rgba(0, 0, 0, 0));
+		pointer-events: none;
+	}
+	.top > * {
+		pointer-events: auto;
+	}
+	.brand {
+		display: flex;
+		align-items: center;
+		gap: 8px;
+		font-weight: 700;
+		font-size: var(--t-lg);
+		letter-spacing: -0.02em;
+	}
+	.logo {
+		font-size: 26px;
+		filter: drop-shadow(0 0 14px rgba(255, 196, 107, 0.55));
+	}
+	nav {
+		display: flex;
+		align-items: center;
+		gap: 14px;
+	}
+	.link {
+		color: var(--c-text-2);
+		font-size: var(--t-sm);
+		font-weight: 500;
+	}
+	.link:hover {
+		color: var(--c-text);
+	}
+	.lang {
+		display: flex;
+		padding: 3px;
+		border-radius: var(--r-pill);
+		background: rgba(255, 255, 255, 0.06);
+		box-shadow: inset 0 0 0 1px var(--c-line);
+	}
+	.lang button {
+		min-height: 0;
+		box-shadow: none;
+		border: 0;
+		background: none;
+		color: var(--c-text-2);
+		font: 600 var(--t-xs) / 1 var(--font);
+		padding: 6px 10px;
+		border-radius: var(--r-pill);
+		cursor: pointer;
+	}
+	.lang button.on {
+		background: var(--chrome);
+		color: var(--c-on-chrome);
+	}
+
+	/* ---- Hero over the live map ---- */
+	.hero {
+		position: relative;
+		height: 100vh;
+		height: 100svh;
+		min-height: 560px;
+		overflow: hidden;
+	}
+	.shade {
+		position: absolute;
+		inset: 0;
+		pointer-events: none;
+		background:
+			linear-gradient(90deg, rgba(0, 0, 0, 0.82) 0%, rgba(0, 0, 0, 0.45) 32%, rgba(0, 0, 0, 0) 55%),
+			linear-gradient(0deg, rgba(0, 0, 0, 0.9) 0%, rgba(0, 0, 0, 0) 35%);
+	}
+	.caption {
+		position: absolute;
+		top: calc(env(safe-area-inset-top) + 72px);
+		left: 50%;
+		transform: translateX(-50%);
+		display: flex;
+		gap: 6px;
+		align-items: center;
+		padding: 7px 14px;
+		border-radius: var(--r-pill);
+		font-size: var(--t-sm);
+		font-weight: 600;
+		animation: fade 0.6s ease both;
+		pointer-events: none;
+	}
+	@keyframes fade {
+		from {
+			opacity: 0;
+			transform: translate(-50%, -6px);
+		}
+	}
+	.pitch {
+		position: absolute;
+		left: clamp(20px, 5vw, 72px);
+		bottom: clamp(28px, 8vh, 96px);
+		width: min(560px, calc(100% - 40px));
+		pointer-events: none;
+	}
+	.pitch > * {
+		pointer-events: auto;
+	}
+	.badge {
+		display: inline-flex;
+		align-items: center;
+		gap: 8px;
+		padding: 6px 12px;
+		border-radius: var(--r-pill);
+		background: rgba(74, 222, 128, 0.1);
+		box-shadow: inset 0 0 0 1px rgba(74, 222, 128, 0.3);
+		color: var(--c-good);
+		font-size: var(--t-xs);
+		font-weight: 700;
+		letter-spacing: 0.08em;
+		text-transform: uppercase;
+	}
+	.badge.off {
+		background: rgba(255, 255, 255, 0.05);
+		box-shadow: inset 0 0 0 1px var(--c-line);
+		color: var(--c-text-2);
+	}
+	h1 {
+		margin: 14px 0 10px;
+		font-size: clamp(34px, 5.4vw, 60px);
+		line-height: 1.02;
+		letter-spacing: -0.035em;
+		font-weight: 800;
+		text-wrap: balance;
+		background: linear-gradient(180deg, #fff 30%, #c9ccd1);
+		-webkit-background-clip: text;
+		background-clip: text;
+		color: transparent;
+	}
+	.lead {
+		margin: 0 0 20px;
+		color: var(--c-text-2);
+		font-size: clamp(15px, 1.3vw, 17px);
+		line-height: 1.5;
+		max-width: 500px;
+	}
+	.actions {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 10px;
+	}
+	.actions.center {
+		justify-content: center;
+	}
+	.btn {
+		display: inline-flex;
+		align-items: center;
+		gap: 8px;
+		height: 48px;
+		padding: 0 22px;
+		border-radius: var(--r-pill);
+		font-weight: 700;
+		font-size: var(--t-md);
+		transition: transform 0.15s ease;
+	}
+	.btn:hover {
+		transform: translateY(-1px);
+	}
+	.btn.chrome {
+		background: var(--chrome);
+		color: var(--c-on-chrome);
+		box-shadow: var(--chrome-shadow);
+	}
+	.glass-btn {
+		background: var(--raised);
+		box-shadow: var(--raised-shadow);
+		color: var(--c-text);
+	}
+	.free {
+		margin: 12px 0 0;
+		font-size: var(--t-sm);
+		color: var(--c-text-3);
+	}
+
+	/* ---- Live feed ---- */
+	.feed.mob {
+		display: none;
+	}
+	.feed.desk {
+		position: absolute;
+		right: clamp(16px, 3vw, 40px);
+		top: calc(env(safe-area-inset-top) + 120px);
+		width: 320px;
+		max-height: calc(100% - 200px);
+		overflow: hidden;
+	}
+	.feed h2 {
+		display: flex;
+		align-items: center;
+		gap: 8px;
+		margin: 0 8px 8px;
+		font-size: var(--t-sm);
+		font-weight: 700;
+	}
+	.feed ul {
+		list-style: none;
+		margin: 0;
+		padding: 0;
+	}
+	.feed li {
+		animation: slide 0.5s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+	}
+	@keyframes slide {
+		from {
+			opacity: 0;
+			transform: translateY(-8px);
+		}
+	}
+	.feed button {
+		min-height: 0;
+		box-shadow: none;
+		display: flex;
+		align-items: center;
+		gap: 10px;
+		width: 100%;
+		padding: 8px;
+		border: 0;
+		border-radius: var(--r-sm);
+		background: none;
+		color: inherit;
+		font: inherit;
+		text-align: left;
+		cursor: pointer;
+	}
+	.feed button:disabled {
+		opacity: 1;
+		cursor: default;
+	}
+	.feed button:not(:disabled):hover {
+		background: var(--c-well);
+	}
+	.icon {
+		display: grid;
+		place-items: center;
+		width: 36px;
+		height: 36px;
+		border-radius: var(--r-sm);
+		background: var(--tile);
+		box-shadow: inset 0 0 0 1px var(--c-line);
+		font-size: 18px;
+		flex: none;
+	}
+	.text {
+		display: flex;
+		flex-direction: column;
+		gap: 2px;
+		min-width: 0;
+		flex: 1;
+	}
+	.title {
+		font-size: var(--t-sm);
+		font-weight: 600;
+	}
+	.who {
+		display: flex;
+		gap: 6px;
+		font-size: var(--t-xs);
+		color: var(--c-text-2);
+		white-space: nowrap;
+		overflow: hidden;
+		text-overflow: clip;
+	}
+	.who b {
+		color: var(--c-amber-soft);
+		font-weight: 600;
+	}
+	.ago {
+		font-size: var(--t-xs);
+		color: var(--c-text-3);
+		font-variant-numeric: tabular-nums;
+	}
+	.quiet {
+		margin: 4px 8px 8px;
+		font-size: var(--t-sm);
+		color: var(--c-text-2);
+		line-height: 1.45;
+	}
+
+	/* ---- Counters ---- */
+	.stats {
+		display: grid;
+		grid-template-columns: repeat(5, 1fr);
+		gap: 10px;
+		max-width: 1100px;
+		margin: 20px auto 0;
+		padding: 0 20px;
+		position: relative;
+		z-index: 2;
+	}
+	.stat {
+		display: flex;
+		flex-direction: column;
+		gap: 4px;
+		padding: 16px;
+		border-radius: var(--r-md);
+	}
+	.value {
+		display: flex;
+		align-items: center;
+		gap: 8px;
+		font-size: var(--t-xl);
+		font-weight: 800;
+		letter-spacing: -0.02em;
+		font-variant-numeric: tabular-nums;
+	}
+	.label {
+		font-size: var(--t-xs);
+		color: var(--c-text-2);
+	}
+
+	/* ---- Sections ---- */
+	section:not(.hero, .stats) {
+		max-width: 1100px;
+		margin: 0 auto;
+		padding: 88px 20px 0;
+	}
+	section h2 {
+		margin: 0 0 24px;
+		font-size: clamp(26px, 3.4vw, 38px);
+		letter-spacing: -0.03em;
+		font-weight: 800;
+		text-wrap: balance;
+	}
+	.grid {
+		display: grid;
+		grid-template-columns: repeat(3, 1fr);
+		gap: 12px;
+	}
+	article {
+		padding: 20px;
+		border-radius: var(--r-lg);
+	}
+	.big {
+		font-size: 30px;
+	}
+	h3 {
+		margin: 14px 0 6px;
+		font-size: var(--t-md);
+		font-weight: 700;
+		letter-spacing: -0.01em;
+	}
+	article p,
+	.steps p {
+		margin: 0;
+		color: var(--c-text-2);
+		font-size: var(--t-sm);
+		line-height: 1.5;
+	}
+	.steps ol {
+		display: grid;
+		grid-template-columns: repeat(3, 1fr);
+		gap: 12px;
+		list-style: none;
+		margin: 0;
+		padding: 0;
+	}
+	.steps li {
+		display: flex;
+		gap: 14px;
+		padding: 18px;
+		border-radius: var(--r-lg);
+	}
+	.steps h3 {
+		margin-top: 2px;
+	}
+	.n {
+		display: grid;
+		place-items: center;
+		width: 32px;
+		height: 32px;
+		flex: none;
+		border-radius: 50%;
+		background: var(--chrome);
+		color: var(--c-on-chrome);
+		font-weight: 800;
+	}
+	.cta {
+		text-align: center;
+		padding-bottom: 40px !important;
+	}
+	.logo-big {
+		display: inline-block;
+		font-size: 64px;
+		filter: drop-shadow(0 0 30px rgba(255, 196, 107, 0.5));
+		margin-bottom: 8px;
+	}
+	footer {
+		display: flex;
+		justify-content: center;
+		align-items: center;
+		gap: 24px;
+		padding: 40px 20px calc(env(safe-area-inset-bottom) + 40px);
+		color: var(--c-text-3);
+		font-size: var(--t-sm);
+	}
+	footer a:hover {
+		color: var(--c-text);
+	}
+	.small {
+		font-size: var(--t-sm);
+		color: var(--c-text-2);
+	}
+
+	/* ---- Phones and small tablets ---- */
+	@media (max-width: 900px) {
+		.shade {
+			background: linear-gradient(0deg, rgba(0, 0, 0, 0.96) 0%, rgba(0, 0, 0, 0.88) 50%, rgba(0, 0, 0, 0) 78%);
+		}
+		.feed.desk {
+			display: none;
+		}
+		.feed.mob {
+			display: block;
+			margin: 16px 20px 0;
+		}
+		.stats {
+			grid-template-columns: repeat(2, 1fr);
+			margin-top: 16px;
+		}
+		.stat:first-child {
+			grid-column: 1 / -1;
+		}
+		.grid,
+		.steps ol {
+			grid-template-columns: 1fr;
+		}
+		section:not(.hero, .stats) {
+			padding-top: 64px;
+		}
+		footer {
+			flex-wrap: wrap;
+			gap: 16px;
+		}
+	}
+	@media (max-width: 480px) {
+		.top .link {
+			display: none;
+		}
+	}
+</style>

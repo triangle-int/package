@@ -3,6 +3,7 @@ import { requireUser, verifyToken } from "./auth";
 import { attachServer, setView, socketClosed, socketOpened, type SocketData } from "./game/events";
 import { startWorker } from "./game/jobs";
 import { gameRoutes } from "./game/routes";
+import { PUBLIC_TOPIC, startPulse, worldSnapshot } from "./game/live";
 import { errorResponse, json } from "./http";
 import { saveSubscription, vapidPublicKey } from "./push";
 import { setupBot } from "./telegram/bot";
@@ -29,7 +30,12 @@ async function serveStatic(pathname: string) {
   return new Response(Bun.file(join(webRoot, "index.html")), { headers: { "Cache-Control": "no-cache" } });
 }
 
-type PendingSocket = { userId: string | null; timer?: Timer };
+type PendingSocket = { userId: string | null; timer?: Timer; public?: boolean };
+
+// The landing site's live map: open to anyone, read only, capped.
+const MAX_PUBLIC_SOCKETS = 5_000;
+let publicSockets = 0;
+const publicHeaders = { "Access-Control-Allow-Origin": "*", "Content-Type": "application/json" };
 
 const server = Bun.serve<SocketData | PendingSocket>({
   port,
@@ -55,6 +61,17 @@ const server = Bun.serve<SocketData | PendingSocket>({
     // sends its access token as the first message instead of in the URL.
     "/api/ws": (req: Request, srv: Bun.Server<PendingSocket>) =>
       srv.upgrade(req, { data: { userId: null } }) ? undefined : new Response("Upgrade required", { status: 426 }),
+    "/api/public/world": async () => {
+      try {
+        return new Response(await worldSnapshot(), { headers: { ...publicHeaders, "Cache-Control": "public, max-age=5" } });
+      } catch (e) {
+        return errorResponse(e);
+      }
+    },
+    "/api/public/ws": (req: Request, srv: Bun.Server<PendingSocket>) => {
+      if (publicSockets >= MAX_PUBLIC_SOCKETS) return new Response("Busy", { status: 503 });
+      return srv.upgrade(req, { data: { userId: null, public: true } }) ? undefined : new Response("Upgrade required", { status: 426 });
+    },
     ...gameRoutes,
     ...telegramRoutes,
     "/api/*": () => json({ error: "notFound" }, 404),
@@ -63,10 +80,16 @@ const server = Bun.serve<SocketData | PendingSocket>({
     idleTimeout: 120,
     open(ws) {
       const d = ws.data as PendingSocket;
+      if (d.public) {
+        publicSockets++;
+        ws.subscribe(PUBLIC_TOPIC);
+        return;
+      }
       d.timer = setTimeout(() => d.userId || ws.close(4001, "unauthorized"), 10_000);
     },
     async message(ws, message) {
       const d = ws.data as PendingSocket;
+      if (d.public) return; // watchers only listen
       let msg: any;
       try {
         msg = JSON.parse(String(message));
@@ -85,6 +108,10 @@ const server = Bun.serve<SocketData | PendingSocket>({
     },
     close(ws) {
       const d = ws.data as PendingSocket;
+      if (d.public) {
+        publicSockets--;
+        return;
+      }
       clearTimeout(d.timer);
       if (d.userId) socketClosed(ws as any);
     },
@@ -96,5 +123,6 @@ const server = Bun.serve<SocketData | PendingSocket>({
 
 attachServer(server as any);
 if (process.env.JOBS !== "off") startWorker();
+startPulse();
 setupBot();
 console.log(`Package server on http://${server.hostname}:${server.port}`);

@@ -24,6 +24,7 @@ import { refresh } from "./sync";
 import { createSchedule, deliveryTargets, mySchedules, quote, removeSchedule, sendTruck, trucksInView, type Order } from "./trucks";
 import { boardTaxi, cancelTaxi, stopWalk, travel, travelQuote, type Trip } from "./travel";
 import { inTx, type Effects } from "./tx";
+import { live } from "./live";
 
 type Ctx = {
   req: Request;
@@ -121,12 +122,14 @@ export const gameRoutes = {
   "/api/me": { GET: read(({ user }) => me(db, user.id)) },
   "/api/account": {
     POST: act(
-      async ({ tx, user, body }) => {
+      async ({ tx, fx, user, body }) => {
         const b = await body();
         // New clients send the starting city and the server picks a random spot in it;
         // older cached clients still send the map centre.
         const at = b.cityId !== undefined ? startIn(int(b.cityId, "cityId", 0)) : coords(b);
-        return createAccount(tx, user.id, str(b.nickname, "nickname", 15), str(b.avatar, "avatar", 16), at);
+        const p = await createAccount(tx, user.id, str(b.nickname, "nickname", 15), str(b.avatar, "avatar", 16), at);
+        fx.push(() => live.joined(p.nickname, at));
+        return p;
       },
       { needsAccount: false },
     ),
