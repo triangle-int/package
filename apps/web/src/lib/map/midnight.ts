@@ -70,8 +70,11 @@ export const midnightStyle: StyleSpecification = {
 		'sky-horizon-blend': 0.55,
 		'horizon-fog-blend': 0.6,
 		'fog-ground-blend': 0.35,
-		'atmosphere-blend': 0
+		// The glow around the globe when zoomed out; gone by city zoom.
+		'atmosphere-blend': ['interpolate', ['linear'], ['zoom'], 0, 0.35, 4, 0.25, 7, 0]
 	},
+	// A sphere when zoomed out that blends into a flat map up close.
+	projection: { type: 'globe' },
 	light: { anchor: 'viewport', color: '#ffffff', intensity: 0.32, position: [1.3, 210, 35] },
 	layers: [
 		{ id: 'background', type: 'background', paint: { 'background-color': C.ground } },

@@ -6,6 +6,14 @@
 	import type { LayoutProps } from './$types';
 	let { children }: LayoutProps = $props();
 
+	// iOS ignores user-scalable=no, so stop page pinch-zoom here; MapLibre uses touch events, not these.
+	onMount(() => {
+		const block = (e: Event) => e.preventDefault();
+		for (const t of ['gesturestart', 'gesturechange', 'gestureend']) document.addEventListener(t, block, { passive: false });
+		return () => {
+			for (const t of ['gesturestart', 'gesturechange', 'gestureend']) document.removeEventListener(t, block);
+		};
+	});
 	onMount(() => {
 		if (!location.pathname.startsWith('/auth/telegram')) initTelegram();
 	});

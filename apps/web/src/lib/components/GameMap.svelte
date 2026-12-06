@@ -88,6 +88,7 @@
 			zoom: game.position ? 15 : 11,
 			pitch: game.position ? PITCH : 0,
 			maxPitch: 65,
+			minZoom: 1,
 			attributionControl: { compact: true }
 		});
 		// The map's 'load' waits for every tile, so don't make the centre wait for it.
