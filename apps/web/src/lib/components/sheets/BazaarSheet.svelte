@@ -120,7 +120,7 @@
 						: 'No shops yet.'}
 			</p>
 		{/if}
-		{#each shops?.shops ?? [] as s (s.id)}
+		{#each (shops?.shops ?? []).filter((s) => !(top && filter === 'city' && s.id === top.id)) as s (s.id)}
 			<ShopCard shop={s} />
 		{/each}
 	{:else if tab === 'orders'}
@@ -185,9 +185,9 @@
 					<div class="ends muted"><span>lowest ${num(l.min)}</span><span>avg ${num(l.average)}</span><span>high ${num(l.max)}</span></div>
 				{/if}
 				<div class="acts">
-					{#if l.min > 0}<button class="secondary small" onclick={() => (prices[l.id] = Math.max(1, l.rank === 1 ? l.min : l.min - 1))}>Match lowest</button>{/if}
-					{#if l.average > 0}<button class="secondary small" onclick={() => (prices[l.id] = l.average)}>Set avg</button>{/if}
-					{#if l.price > 0}<button class="secondary small" onclick={() => setPrice(l.id, 0, 'Taken off sale')}>Stop selling</button>{/if}
+					{#if l.min > 0}<button class="secondary small" onclick={() => (prices[l.id] = Math.max(1, l.rank === 1 ? l.min : l.min - 1))}>Lowest</button>{/if}
+					{#if l.average > 0}<button class="secondary small" onclick={() => (prices[l.id] = l.average)}>Avg</button>{/if}
+					{#if l.price > 0}<button class="secondary small" onclick={() => setPrice(l.id, 0, 'Taken off sale')}>Stop</button>{/if}
 					<span class="grow"></span>
 					<button class="small" onclick={() => setPrice(l.id, prices[l.id] ?? 1, l.price > 0 ? 'Price set' : 'On sale')}>{l.price > 0 ? 'Save' : 'Sell'}</button>
 				</div>

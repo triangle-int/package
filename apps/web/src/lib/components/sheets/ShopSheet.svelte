@@ -44,13 +44,13 @@
 			<div class="tile"><b>{num(s.sales)}</b><small>sales</small></div>
 			<div class="tile"><b>{num(s.followers)}</b><small>followers</small></div>
 			<div class="tile">
-				<b class:good={s.vsAverage < 0} class:bad={s.vsAverage > 10}>{s.vsAverage > 0 ? '+' : ''}{s.vsAverage}%</b>
+				<b class:lo={s.vsAverage < 0} class:hi={s.vsAverage > 10}>{s.vsAverage > 0 ? '+' : ''}{s.vsAverage}%</b>
 				<small>vs avg price</small>
 			</div>
 		</div>
 		{#if s.badges.length}
 			<div class="badges">
-				{#each s.badges as b (b)}<span class="chip">{badges[b].e} {badges[b].label}</span>{/each}
+				{#each s.badges as b (b)}<span class="badge">{badges[b].e} {badges[b].label}</span>{/each}
 			</div>
 		{/if}
 		{#if s.review}
@@ -115,16 +115,23 @@
 		flex-direction: column;
 		align-items: center;
 	}
-	b.good {
+	b.lo {
 		color: var(--c-good);
 	}
-	b.bad {
+	b.hi {
 		color: var(--c-bad);
 	}
 	.badges {
 		display: flex;
 		flex-wrap: wrap;
 		gap: var(--s-2);
+	}
+	.badge {
+		font-size: var(--t-xs);
+		font-weight: 700;
+		padding: 4px var(--s-3);
+		border-radius: var(--r-pill);
+		background: var(--c-well);
 	}
 	.review .line {
 		display: flex;

@@ -8,6 +8,11 @@
 	let { shop, hero = false }: { shop: Shop; hero?: boolean } = $props();
 	const mine = $derived(shop.id === game.me?.id);
 	const isNew = $derived(Date.now() - new Date(shop.createdAt).getTime() < 7 * 86400_000 || shop.sales < 5);
+	const line = $derived(
+		[shop.rating ? `⭐ ${shop.rating}` : isNew ? '🌱 New shop' : 'No ratings yet', shop.sales > 0 ? `${num(shop.sales)} sales` : '', shop.city ?? '']
+			.filter(Boolean)
+			.join('   ')
+	);
 </script>
 
 <div class="card shop" class:hero class:mine>
@@ -17,11 +22,7 @@
 			<Ava avatar={shop.avatar} size={hero ? 48 : 40} />
 			<span class="name">
 				<b>{shop.nickname}{mine ? ' (you)' : ''}</b>
-				<small>
-					{shop.rating ? `⭐ ${shop.rating}` : isNew ? '🌱 New shop' : 'No ratings yet'}
-					{shop.sales > 0 ? `  ${num(shop.sales)} sales` : ''}
-					{shop.city ? `  ${shop.city}` : ''}
-				</small>
+				<small>{line}</small>
 			</span>
 		</button>
 		{#if !mine}
@@ -35,15 +36,15 @@
 		{/if}
 	</div>
 	<div class="goods">
-		{#each shop.goods.slice(0, hero ? 4 : 3) as g (g.id)}
+		{#each shop.goods.slice(0, 3) as g (g.id)}
 			<button class="good" onclick={() => game.open({ kind: 'item', name: g.name })}>
 				<span class="e">{emoji(g.name)}</span>
 				<small>{itemLabel(g.name)}</small>
 				<b>${num(g.price)}</b>
 			</button>
 		{/each}
-		{#if shop.listed > (hero ? 4 : 3)}
-			<button class="good more" onclick={() => game.open({ kind: 'shop', id: shop.id })}>+{shop.listed - (hero ? 4 : 3)}<small>more</small></button>
+		{#if shop.listed > 3}
+			<button class="good more" onclick={() => game.open({ kind: 'shop', id: shop.id })}>+{shop.listed - 3}<small>more</small></button>
 		{/if}
 	</div>
 </div>
@@ -99,6 +100,8 @@
 		color: var(--c-text-2);
 		font-size: var(--t-xs);
 		white-space: pre;
+		overflow: hidden;
+		text-overflow: ellipsis;
 	}
 	button.small {
 		min-height: 32px;

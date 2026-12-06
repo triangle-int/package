@@ -37,8 +37,8 @@
 			</div>
 		{/each}
 		<div class="row">
-			<button class="secondary" disabled={m.mine.length === 0} onclick={() => game.open({ kind: 'send', fromId: id })}>🚚 Send goods out</button>
-			<button class="secondary" onclick={() => game.open({ kind: 'send', toId: id })}>📥 Ship goods here</button>
+			<button class="secondary" disabled={m.mine.length === 0} onclick={() => game.open({ kind: 'send', fromId: id })}>🚚 Send out</button>
+			<button class="secondary" onclick={() => game.open({ kind: 'send', toId: id })}>📥 Ship here</button>
 		</div>
 		{#if m.mine.length > 0}
 			<button class="secondary" onclick={() => game.open({ kind: 'bazaar', tab: 'mine' })}>🏷️ Set prices in My shop</button>
