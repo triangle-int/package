@@ -18,7 +18,15 @@ export type Me = {
 	inventory: { storages: { id: number; slot: number; items: Stack[] }[]; market: Stack[] };
 	boosters: { type: string; endsAt: string }[];
 	/** A walk, taxi ride or flight in progress. A plane waits at the gate until `departsAt`. */
-	travel: { from: Coords; to: Coords; departsAt: string; arrivesAt: string; mode: 'walk' | 'taxi' | 'plane' } | null;
+	travel: {
+		from: Coords;
+		to: Coords;
+		/** Encoded polyline of the road a taxi drives; null means a straight line. */
+		route?: string | null;
+		departsAt: string;
+		arrivesAt: string;
+		mode: 'walk' | 'taxi' | 'plane';
+	} | null;
 };
 
 export type Building = {
@@ -47,6 +55,8 @@ export type Truck = {
 	count: number;
 	from: Coords;
 	to: Coords;
+	/** Encoded polyline of the road it drives; null means a straight line. */
+	route: string | null;
 	startedAt: string;
 	arrivesAt: string;
 };

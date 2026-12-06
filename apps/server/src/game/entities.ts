@@ -1,5 +1,6 @@
 import { and, eq, getTableColumns, sql, type SQL } from "drizzle-orm";
 import { areaOf, cellCenter, cellOf, type Coords } from "@package/game";
+import type { Road } from "./router";
 import type { Q, Tx } from "../db";
 import { building, entity, player, type EntityKind } from "../db/schema";
 import { fail } from "../http";
@@ -27,6 +28,25 @@ export function pointAt(c: Coords) {
   const cell = cellOf(c);
   return { lat: c.lat, lng: c.lng, cell: h3ToBig(cell), area: h3ToBig(areaOf(c)) };
 }
+
+/**
+ * Columns that send a mover from `from` to `to`: along the road when there is
+ * one, else straight. Pass `null` for both to clear them on arrival.
+ */
+export function routeTo(from: Coords, to: Coords, road: Road | null) {
+  const pts = road?.path ?? [
+    [from.lng, from.lat],
+    [to.lng, to.lat],
+  ];
+  const wkt = `LINESTRING(${pts.map(([x, y]) => `${x} ${y}`).join(",")})`;
+  return {
+    toLat: to.lat,
+    toLng: to.lng,
+    route: road?.route ?? null,
+    path: sql`extensions.st_geogfromtext(${`SRID=4326;${wkt}`})` as unknown as string,
+  };
+}
+export const noRoute = { toLat: null, toLng: null, route: null, path: null, departsAt: null, arrivesAt: null };
 
 const pt = (c: Coords) =>
   sql`extensions.st_setsrid(extensions.st_makepoint(${c.lng}, ${c.lat}), 4326)::extensions.geography`;
@@ -83,6 +103,7 @@ export async function playerPosition(q: Q, playerId: string) {
       lng: entity.lng,
       toLat: entity.toLat,
       toLng: entity.toLng,
+      route: entity.route,
       departsAt: entity.departsAt,
       arrivesAt: entity.arrivesAt,
       updatedAt: entity.updatedAt,

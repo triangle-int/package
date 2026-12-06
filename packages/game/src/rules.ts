@@ -114,11 +114,16 @@ export const TRUCK_TYPES = [0, 1, 2] as const;
 export const scheduleIntervalMs = (interval: number) => config.scheduleInterval[interval] * 3600_000;
 
 /** Cost and duration of a delivery over `metres`. */
-export function truckRoute(metres: number, truckType: number, count: number, b: ActiveBoosters) {
-	const duration = boostedTruckDuration(b, metres / config.truckSpeed[truckType]);
+/**
+ * Cost is priced on the straight distance between the buildings (`metres`);
+ * the drive takes as long as the road it follows (`roadMetres`, when known).
+ */
+export function truckRoute(metres: number, truckType: number, count: number, b: ActiveBoosters, roadMetres = metres) {
+	const road = Math.max(metres, roadMetres);
+	const duration = boostedTruckDuration(b, road / config.truckSpeed[truckType]);
 	const costPerTruck = boostedCost(b, Math.ceil(metres * config.trucksCost[truckType]));
 	const trucks = Math.ceil(count / config.truckCapacity[truckType]);
-	return { distance: metres, duration, costPerTruck, trucks, cost: costPerTruck * trucks };
+	return { distance: road, duration, costPerTruck, trucks, cost: costPerTruck * trucks };
 }
 
 /** Which building pairs a truck can drive between. */

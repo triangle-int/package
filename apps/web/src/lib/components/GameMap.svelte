@@ -4,7 +4,7 @@
 	import 'maplibre-gl/dist/maplibre-gl.css';
 	// Bundle MapLibre's worker so it loads from our own origin.
 	import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url';
-	import { airportAt, BUILD_RADIUS_M, distance, greatCircleLine, travelHeading, travelPosition, type AirportRow } from '@package/game';
+	import { airportAt, BUILD_RADIUS_M, decodePath, distance, greatCircleLine, pathStops, pointAlong, travelHeading, travelPosition, type AirportRow, type Path } from '@package/game';
 	import { game } from '#lib/game.svelte.ts';
 	import { midnightStyle } from '#lib/map/midnight.ts';
 	import { avatarImage, buildingIcon, buildingImage, truckImage } from '#lib/images.ts';
@@ -321,14 +321,15 @@
 					properties: { mine: t.ownerId === myId },
 					geometry: {
 						type: 'LineString' as const,
-						// Flights follow the curve of the earth; trucks and taxis are short enough to draw straight.
+						// Flights follow the curve of the earth; trucks and taxis follow the roads
+						// (or a straight line when the server had no road for them).
 						coordinates:
 							'flight' in t && t.flight
 								? greatCircleLine(t.from, t.to)
-								: [
+								: (('path' in t ? t.path : 'route' in t && t.route ? road(t.route).path : null) ?? [
 										[t.from.lng, t.from.lat],
 										[t.to.lng, t.to.lat]
-									]
+									])
 					}
 				}))
 			)
@@ -336,6 +337,19 @@
 		for (const type of new Set(game.trucks.map((t) => t.type))) ensureImage(`t:${type}`, truckImage(type));
 		drawTrucks();
 	});
+
+	// Decoded truck roads, kept while trucks are on the map so frames don't decode again.
+	const roads = new Map<string, { path: Path; stops: number[] }>();
+	function road(route: string) {
+		let r = roads.get(route);
+		if (!r) {
+			if (roads.size > 4000) roads.clear();
+			const path = decodePath(route);
+			r = { path, stops: pathStops(path) };
+			roads.set(route, r);
+		}
+		return r;
+	}
 
 	function drawTrucks() {
 		if (!ready) return;
@@ -346,6 +360,11 @@
 					const start = new Date(t.startedAt).getTime();
 					const end = new Date(t.arrivesAt).getTime();
 					const k = Math.min(1, Math.max(0, (now - start) / Math.max(1, end - start)));
+					if (t.route) {
+						const r = road(t.route);
+						const g = pointAlong(r.path, k, r.stops);
+						return pt(g.lng, g.lat, { icon: `t:${t.type}` });
+					}
 					return pt(t.from.lng + (t.to.lng - t.from.lng) * k, t.from.lat + (t.to.lat - t.from.lat) * k, {
 						icon: `t:${t.type}`
 					});

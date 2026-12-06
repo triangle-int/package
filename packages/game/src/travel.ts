@@ -1,4 +1,5 @@
 import { distance, type Coords } from './geo';
+import { pointAlong, type Path } from './route';
 
 /**
  * Getting around without GPS. You walk short hops for free, a taxi goes
@@ -184,14 +185,18 @@ export function walkQuote(from: Coords, to: Coords): Quote {
 	};
 }
 
-export function taxiQuote(from: Coords, to: Coords): Quote {
-	const metres = distance(from, to);
-	const km = metres / 1000;
+/**
+ * A taxi fare is priced on the straight distance; the ride takes as long as
+ * the road it drives (`roadMetres`, from the router, when known).
+ */
+export function taxiQuote(from: Coords, to: Coords, roadMetres?: number): Quote {
+	const straight = distance(from, to);
+	const metres = Math.max(straight, roadMetres ?? straight);
 	return {
 		mode: 'taxi',
 		metres,
-		cost: Math.max(TAXI.min, Math.round(km * TAXI.perKm)),
-		seconds: Math.max(30, Math.round((km / TAXI.kmh) * 3600)),
+		cost: Math.max(TAXI.min, Math.round((straight / 1000) * TAXI.perKm)),
+		seconds: Math.max(30, Math.round((metres / 1000 / TAXI.kmh) * 3600)),
 		boardingSeconds: 0
 	};
 }
@@ -257,16 +262,21 @@ export function bearing(a: Coords, b: Coords) {
 const progress = (t: { departsAt: number; arrivesAt: number }, now: number) =>
 	Math.min(1, Math.max(0, (now - t.departsAt) / (t.arrivesAt - t.departsAt || 1)));
 
-/** Where a trip is now, along the great circle from its start to its end. */
-export function travelPosition(
-	t: { from: Coords; to: Coords; departsAt: number; arrivesAt: number },
-	now = Date.now()
-): Coords {
-	return greatCirclePoint(t.from, t.to, progress(t, now));
+type Trip = { from: Coords; to: Coords; departsAt: number; arrivesAt: number; path?: Path | null; stops?: number[] };
+
+/** Where a trip is now: along its road path if it has one, else along the great circle. */
+export function travelPosition(t: Trip, now = Date.now()): Coords {
+	const k = progress(t, now);
+	if (t.path && t.path.length > 1) {
+		const p = pointAlong(t.path, k, t.stops);
+		return { lat: p.lat, lng: p.lng };
+	}
+	return greatCirclePoint(t.from, t.to, k);
 }
 
-/** Which way a trip is heading now (it turns along a great circle). */
-export function travelHeading(t: { from: Coords; to: Coords; departsAt: number; arrivesAt: number }, now = Date.now()) {
+/** Which way a trip is heading now (it turns along a great circle, or with the road). */
+export function travelHeading(t: Trip, now = Date.now()) {
 	const k = progress(t, now);
+	if (t.path && t.path.length > 1) return pointAlong(t.path, k, t.stops).heading;
 	return bearing(greatCirclePoint(t.from, t.to, Math.min(k, 0.999)), t.to);
 }

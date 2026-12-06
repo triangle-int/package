@@ -17,7 +17,8 @@ import airportRows from "@package/game/airports.json";
 import type { Q, Tx } from "../db";
 import { entity, job } from "../db/schema";
 import { fail } from "../http";
-import { playerPosition, pointAt } from "./entities";
+import { noRoute, playerPosition, pointAt, routeTo } from "./entities";
+import { roadRoute } from "./router";
 import { notify } from "./events";
 import { schedule, onJob } from "./jobs";
 import { activeBoosters, charge, getPlayer, lockPlayer } from "./player";
@@ -47,7 +48,10 @@ async function plan(tx: Tx, userId: string, trip: Trip) {
     const walk = trip.mode === "walk";
     const q = walk ? walkQuote(here, trip.to) : taxiQuote(here, trip.to);
     if (q.metres > (walk ? WALK.maxM : TAXI.maxM)) fail(walk ? "tooFarToWalk" : "tooFarForTaxi");
-    return { here, from: null, to: trip.to, quote: q, place: null };
+    if (walk) return { here, from: null, to: trip.to, quote: q, place: null, road: null };
+    // Taxis drive the roads: the ride takes as long as the road, the fare stays on the straight line.
+    const road = await roadRoute(here, trip.to);
+    return { here, from: null, to: trip.to, quote: taxiQuote(here, trip.to, road?.metres), place: null, road };
   }
   const p = (await getPlayer(tx, userId)) ?? fail("noAccount", 404);
   if (p.level + 1 < PLANE.minLevel) fail("levelTooLowToFly");
@@ -61,18 +65,19 @@ async function plan(tx: Tx, userId: string, trip: Trip) {
     to: { lat: dest.lat, lng: dest.lng },
     quote: planeQuote(origin, dest),
     place: `${dest.name}, ${dest.city}`,
+    road: null,
   };
 }
 
 /** Price and time before you go, with boosters applied. */
 export async function travelQuote(tx: Tx, userId: string, trip: Trip) {
-  const { quote } = await plan(tx, userId, trip);
-  return { ...quote, cost: boostedCost(await activeBoosters(tx, userId), quote.cost) };
+  const { quote, road } = await plan(tx, userId, trip);
+  return { ...quote, cost: boostedCost(await activeBoosters(tx, userId), quote.cost), route: road?.route ?? null };
 }
 
 export async function travel(tx: Tx, fx: Effects, userId: string, trip: Trip) {
   const p = await lockPlayer(tx, userId);
-  const { here, from, to, quote, place } = await plan(tx, p.id, trip);
+  const { here, from, to, quote, place, road } = await plan(tx, p.id, trip);
   const cost = boostedCost(await activeBoosters(tx, p.id), quote.cost);
   if (cost > 0) await charge(tx, p, cost);
   const now = new Date();
@@ -80,11 +85,11 @@ export async function travel(tx: Tx, fx: Effects, userId: string, trip: Trip) {
   const arrivesAt = new Date(now.getTime() + quote.seconds * 1000);
   await tx
     .update(entity)
-    .set({ ...(from ? pointAt(from) : {}), toLat: to.lat, toLng: to.lng, departsAt, arrivesAt, updatedAt: now })
+    .set({ ...(from ? pointAt(from) : {}), ...routeTo(from ?? here, to, road), departsAt, arrivesAt, updatedAt: now })
     .where(eq(entity.id, here.id));
   await schedule(tx, "playerArrive", arriveKey(here.id), arrivesAt, { entityId: here.id, place, mode: quote.mode });
   fx.push(() => refresh(p.id));
-  return { mode: quote.mode, cost, departsAt, arrivesAt };
+  return { mode: quote.mode, cost, departsAt, arrivesAt, route: road?.route ?? null };
 }
 
 /** How the player is travelling right now, from the arrival job. */
@@ -99,7 +104,7 @@ onJob("playerArrive", async (tx, fx, { entityId, place }) => {
   if (!e || e.toLat == null || e.toLng == null) return;
   await tx
     .update(entity)
-    .set({ ...pointAt({ lat: e.toLat, lng: e.toLng }), toLat: null, toLng: null, departsAt: null, arrivesAt: null, updatedAt: new Date() })
+    .set({ ...pointAt({ lat: e.toLat, lng: e.toLng }), ...noRoute, updatedAt: new Date() })
     .where(eq(entity.id, e.id));
   const ownerId = e.ownerId!;
   fx.push(() => refresh(ownerId));
