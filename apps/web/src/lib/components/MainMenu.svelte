@@ -11,7 +11,7 @@
 	import Gem from './Gem.svelte';
 	import Logo from './Logo.svelte';
 	import { openTelegramLink } from '#lib/telegram.ts';
-	import { music } from '#lib/music.svelte.ts';
+	import { BEAT, HITS, music } from '#lib/music.svelte.ts';
 	import Icon from './Icon.svelte';
 
 	/** The game's Telegram news channel. */
@@ -25,13 +25,17 @@
 		{ name: 'Almaty', local: 'Алматы', lat: 43.2556, lng: 76.9453 },
 		{ name: 'London', local: '', lat: 51.5101, lng: -0.1337 }
 	];
-	/** Seconds over each city before the cut to the next. */
-	const STAY = 10;
+	/** Bars over each city (a bar is 4 beats, 3.2 s), so cuts land on a downbeat. */
+	const BARS = 4;
+	/** The cut to black starts this many beats before the downbeat. */
+	const LEAD = 0.6;
 
 	let index = $state(Math.floor(Math.random() * cities.length));
 	let dark = $state(true);
 	let leaving = $state(false);
 	const city = $derived(cities[index]);
+	let logo: HTMLElement;
+	let dot: HTMLElement;
 
 	function show(i: number) {
 		index = i;
@@ -39,21 +43,53 @@
 		game.showcase = { lat: c.lat, lng: c.lng, bearing: Math.round(Math.random() * 360) };
 	}
 
-	let timer: ReturnType<typeof setInterval>;
+	// One frame loop reads the music's position and fires what falls on the grid:
+	// the logo and the city dot bounce on the drum hits, and the city changes on every
+	// BARS-th downbeat, through black that starts a little before it.
+	let frame = 0;
+	let lastSixteenth = -1;
+	let lastScene = -1;
+	const still = typeof matchMedia !== 'undefined' && matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+	function tick() {
+		frame = requestAnimationFrame(tick);
+		if (leaving) return;
+		const b = music.beats();
+		const sixteenth = Math.floor(b * 4);
+		if (sixteenth !== lastSixteenth) {
+			lastSixteenth = sixteenth;
+			const hit = HITS.get(((sixteenth % 16) + 16) % 16);
+			if (hit && !still) bounce(hit);
+		}
+		const span = BARS * 4;
+		const scene = Math.floor((b + LEAD) / span);
+		if (lastScene === -1) lastScene = scene;
+		else if (scene !== lastScene) {
+			lastScene = scene;
+			dark = true;
+			setTimeout(() => {
+				if (leaving) return;
+				show((index + 1) % cities.length);
+				dark = false;
+			}, LEAD * BEAT * 1000);
+		}
+	}
+
+	function bounce(k: number) {
+		logo?.animate([{ transform: `translateY(${-3 * k}px) scale(${1 + 0.05 * k})` }, { transform: 'none' }], {
+			duration: 260,
+			easing: 'cubic-bezier(0.2, 0.8, 0.2, 1)'
+		});
+		dot?.animate([{ transform: `scale(${1 + 0.8 * k})`, opacity: 1 }, { transform: 'none' }], { duration: 300, easing: 'ease-out' });
+	}
+
 	onMount(() => {
 		music.start();
 		show(index);
 		setTimeout(() => (dark = false), 350);
-		timer = setInterval(() => {
-			// Cut through black, so the jump between cities doesn't show tiles loading.
-			dark = true;
-			setTimeout(() => {
-				show((index + 1) % cities.length);
-				setTimeout(() => (dark = false), 350);
-			}, 450);
-		}, STAY * 1000);
+		frame = requestAnimationFrame(tick);
 	});
-	onDestroy(() => clearInterval(timer));
+	onDestroy(() => cancelAnimationFrame(frame));
 
 	const loading = $derived($session === undefined || ($session && game.me === undefined && !game.banned));
 	const me = $derived($session ? game.me : null);
@@ -61,11 +97,14 @@
 	const progress = $derived(me && need ? Math.min(1, Math.max(0, me.experience / need)) : 1);
 
 	function play() {
-		clearInterval(timer);
-		music.finish();
+		// The menu fades at once; the camera leaves and the ending plays on the next beat.
+		const wait = music.untilBeat();
+		music.finish(wait);
 		leaving = true;
-		game.showcase = null;
-		setTimeout(() => (game.menu = false), 380);
+		setTimeout(() => {
+			game.showcase = null;
+			game.menu = false;
+		}, wait * 1000);
 	}
 </script>
 
@@ -74,13 +113,13 @@
 	<div class="cut" class:on={dark}></div>
 
 	<div class="title">
-		<span class="logo"><Logo size={88} /></span>
+		<span class="logo" bind:this={logo}><Logo size={88} /></span>
 		<h1>Package</h1>
 		<p>Build, produce and ship across real cities</p>
 	</div>
 
 	<div class="bottom">
-		<div class="city" aria-live="polite"><i></i>{city.name}{#if city.local}<span class="local">{city.local}</span>{/if}</div>
+		<div class="city" aria-live="polite"><i bind:this={dot}></i>{city.name}{#if city.local}<span class="local">{city.local}</span>{/if}</div>
 		<div class="card glass">
 			{#if me}
 				<div class="player">
@@ -160,7 +199,6 @@
 	.logo {
 		display: block;
 		filter: drop-shadow(0 14px 22px rgba(255, 196, 107, 0.28));
-		animation: bob 4s ease-in-out 1s infinite;
 	}
 	h1 {
 		margin: 0;
@@ -319,11 +357,6 @@
 		to {
 			opacity: 1;
 			transform: none;
-		}
-	}
-	@keyframes bob {
-		50% {
-			transform: translateY(-5px);
 		}
 	}
 	@media (prefers-reduced-motion: reduce) {
