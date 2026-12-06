@@ -2,13 +2,12 @@
 	// Telegram sends the player back here after "Log in with Telegram".
 	import { onMount } from 'svelte';
 	import { goto } from '$app/navigation';
-	import { completeTelegramLogin, initTelegram, telegramLoginError } from '#lib/telegram.ts';
+	import { bounceTelegramLogin, completeTelegramLogin, telegramLoginError } from '#lib/telegram.ts';
 
 	onMount(async () => {
+		if (bounceTelegramLogin()) return;
 		telegramLoginError.set(await completeTelegramLogin());
-		await goto('/', { replaceState: true });
-		// Back inside the Mini App (Supabase login test): finish its setup now.
-		initTelegram();
+		goto('/', { replaceState: true });
 	});
 </script>
 

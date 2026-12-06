@@ -4,14 +4,14 @@
 //    stops swipe-to-close from fighting map pans, and signs the player in.
 //  - buyGems(): Telegram Stars purchase.
 //  - backButton(): Telegram's native back button.
-import type { EmailOtpType, Provider } from '@supabase/supabase-js';
+import type { EmailOtpType } from '@supabase/supabase-js';
 import { writable } from 'svelte/store';
 import { post } from '#lib/api.ts';
 import { supabase } from '#lib/auth.ts';
 
 type WebApp = {
 	initData: string;
-	initDataUnsafe: { user?: { id: number }; start_param?: string };
+	initDataUnsafe: { user?: { id: number } };
 	version: string;
 	platform: string;
 	ready(): void;
@@ -95,35 +95,7 @@ export async function initTelegram() {
 	for (const e of ['safeAreaChanged', 'contentSafeAreaChanged', 'fullscreenChanged', 'viewportChanged'])
 		wa.onEvent?.(e, () => applyInsets(wa));
 	telegram.set({ active: true, signingIn: false, error: null });
-	if (useOidcLogin(wa)) await signInWithSupabaseTelegram(wa);
-	else await signIn(wa);
-}
-
-// ---- Test: Mini App sign-in through the Supabase Telegram provider (same account as
-// the website) instead of initData. Opt in with the link t.me/<bot>?startapp=oidc;
-// the choice sticks on this device. Off again with ?startapp=initdata.
-const OIDC_KEY = 'package.telegramOidc';
-function useOidcLogin(wa: WebApp): boolean {
-	const param = wa.initDataUnsafe.start_param;
-	if (param === 'oidc') localStorage.setItem(OIDC_KEY, '1');
-	if (param === 'initdata') localStorage.removeItem(OIDC_KEY);
-	return localStorage.getItem(OIDC_KEY) === '1';
-}
-
-const OIDC_TRIED = 'package.telegramOidcTried';
-async function signInWithSupabaseTelegram(wa: WebApp) {
-	const { data } = await supabase.auth.getSession();
-	const viaTelegram = data.session?.user.identities?.some((i) => i.provider === 'custom:telegram');
-	if (viaTelegram) return sessionStorage.removeItem(OIDC_TRIED);
-	// Came back without a Telegram login (cancelled or failed): don't loop, use the instant sign-in.
-	if (sessionStorage.getItem(OIDC_TRIED)) {
-		sessionStorage.removeItem(OIDC_TRIED);
-		return signIn(wa);
-	}
-	sessionStorage.setItem(OIDC_TRIED, '1');
-	// Leaves the page for Telegram's login; Supabase brings the player back to /auth/telegram/.
-	telegram.update((s) => ({ ...s, signingIn: true, error: null }));
-	await startTelegramLogin();
+	await signIn(wa);
 }
 
 function applyInsets(wa: WebApp) {
@@ -165,23 +137,81 @@ async function useSignInToken(res: Response) {
 	if (error) throw error;
 }
 
-// ---- "Log in with Telegram" on the website (Supabase custom provider custom:telegram)
+// ---- "Log in with Telegram" on the website (Telegram OpenID Connect, code + PKCE)
 
-/** Sends the player to Telegram (through Supabase); they come back to /auth/telegram/ on this site. */
-export async function startTelegramLogin() {
-	const { error } = await supabase.auth.signInWithOAuth({
-		provider: 'custom:telegram' as Provider,
-		options: { redirectTo: `${location.origin}/auth/telegram/`, scopes: 'openid profile' }
-	});
-	if (error) telegramLoginError.set('Telegram login failed. Please try again.');
+const LOGIN_KEY = 'package.telegramLogin';
+const b64url = (bytes: Uint8Array) =>
+	btoa(String.fromCharCode(...bytes)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+const randomString = () => b64url(crypto.getRandomValues(new Uint8Array(32)));
+
+// Telegram only returns to the production site. A login started on a preview build
+// (or locally) puts its origin in `state`; production bounces the code back there,
+// and the preview finishes the login with its own PKCE verifier. PKCE keeps the
+// code useless anywhere else; the allow-list stops this being an open redirect.
+const RETURN_ORIGINS = [/^https:\/\/package-web-[a-z0-9-]+-triangleint\.vercel\.app$/, /^http:\/\/localhost(:\d+)?$/];
+function stateOrigin(state: string | null): string | null {
+	const part = state?.split('.')[1];
+	if (!part) return null;
+	try {
+		return atob(part.replace(/-/g, '+').replace(/_/g, '/'));
+	} catch {
+		return null;
+	}
 }
 
-/** On /auth/telegram: Supabase has signed the player in from the URL. Returns an error message, or null. */
+/** On /auth/telegram: sends a login that started on a preview build back to it. */
+export function bounceTelegramLogin(): boolean {
+	const params = new URLSearchParams(location.search);
+	const origin = stateOrigin(params.get('state'));
+	if (!origin || origin === location.origin || !RETURN_ORIGINS.some((r) => r.test(origin))) return false;
+	location.replace(`${origin}${location.pathname}${location.search}`);
+	return true;
+}
+
+/** Sends the player to Telegram to approve the login; they come back to /auth/telegram. */
+export async function startTelegramLogin(login: { clientId: string; redirectUri: string }) {
+	const verifier = randomString();
+	const state = `${randomString()}.${b64url(new TextEncoder().encode(location.origin))}`;
+	const challenge = b64url(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier))));
+	// localStorage, not sessionStorage: on iOS the return can land in another browsing context.
+	localStorage.setItem(LOGIN_KEY, JSON.stringify({ verifier, state, at: Date.now() }));
+	const url = new URL('https://oauth.telegram.org/auth');
+	url.search = new URLSearchParams({
+		client_id: login.clientId,
+		redirect_uri: login.redirectUri,
+		response_type: 'code',
+		scope: 'openid profile',
+		state,
+		code_challenge: challenge,
+		code_challenge_method: 'S256'
+	}).toString();
+	location.assign(url);
+}
+
+/** On /auth/telegram: finishes the login started above. Returns an error message, or null. */
 export async function completeTelegramLogin(): Promise<string | null> {
-	const params = new URLSearchParams(location.search + '&' + location.hash.slice(1));
+	const params = new URLSearchParams(location.search);
+	const saved = JSON.parse(localStorage.getItem(LOGIN_KEY) ?? 'null') as { verifier: string; state: string; at: number } | null;
+	localStorage.removeItem(LOGIN_KEY);
 	if (params.get('error')) return params.get('error') === 'access_denied' ? null : 'Telegram login failed.';
-	const { data } = await supabase.auth.getSession();
-	return data.session ? null : 'Telegram login expired. Please try again.';
+	const code = params.get('code');
+	if (!code || !saved || saved.state !== params.get('state') || Date.now() - saved.at > 15 * 60_000)
+		return 'Telegram login expired. Please try again.';
+	telegram.update((s) => ({ ...s, signingIn: true, error: null }));
+	try {
+		const res = await fetch('/api/telegram/login', {
+			method: 'POST',
+			headers: { 'Content-Type': 'application/json' },
+			body: JSON.stringify({ code, codeVerifier: saved.verifier })
+		});
+		await useSignInToken(res);
+		return null;
+	} catch (e) {
+		console.error('[telegram] login failed', e);
+		return 'Telegram login failed. Please try again.';
+	} finally {
+		telegram.update((s) => ({ ...s, signingIn: false }));
+	}
 }
 
 export type GemPack = { id: string; gems: number; stars: number };
@@ -191,11 +221,11 @@ export type TelegramInfo = {
 	auth: boolean;
 	payments: boolean;
 	packs: GemPack[];
-	login: boolean;
+	login: { clientId: string; redirectUri: string } | null;
 };
 export async function telegramInfo(): Promise<TelegramInfo> {
 	const res = await fetch('/api/telegram').catch(() => null);
-	return res?.ok ? res.json() : { auth: false, payments: false, packs: [], login: false };
+	return res?.ok ? res.json() : { auth: false, payments: false, packs: [], login: null };
 }
 
 /**

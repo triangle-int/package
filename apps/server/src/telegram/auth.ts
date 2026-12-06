@@ -46,28 +46,3 @@ export async function telegramSignInToken(user: TelegramUser): Promise<{ tokenHa
   if (!res.ok || !data?.hashed_token) throw new Error(`generate_link ${res.status}: ${data?.msg ?? "no token"}`);
   return { tokenHash: data.hashed_token, type: data.verification_type ?? "magiclink" };
 }
-
-// ---- "Log in with Telegram" on the website: Supabase custom OIDC provider
-//
-// Supabase handles the Telegram login (provider `custom:telegram`) entirely.
-// Supabase keeps only Telegram's `sub`, not the numeric user id the Mini App sees,
-// so website and Mini App logins are separate accounts (Timur's call, 2026-12-06).
-export const TELEGRAM_PROVIDER = "custom:telegram";
-
-let providerCheck: { at: number; enabled: boolean } | null = null;
-/** Whether the custom:telegram provider exists and is on in Supabase (cached 5 min). */
-export async function telegramLoginEnabled(): Promise<boolean> {
-  if (!telegramAuthEnabled) return false;
-  if (providerCheck && Date.now() - providerCheck.at < 5 * 60_000) return providerCheck.enabled;
-  let enabled = false;
-  try {
-    const res = await fetch(`${supabaseUrl}/auth/v1/admin/custom-providers`, { headers: adminHeaders() });
-    const data = (await res.json().catch(() => null)) as any;
-    const list: any[] = Array.isArray(data) ? data : (data?.providers ?? data?.custom_providers ?? []);
-    enabled = list.some((p) => p?.identifier === TELEGRAM_PROVIDER && p?.enabled !== false);
-  } catch (e) {
-    console.warn("[telegram] custom provider check failed", e);
-  }
-  providerCheck = { at: Date.now(), enabled };
-  return enabled;
-}
