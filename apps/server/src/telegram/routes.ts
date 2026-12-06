@@ -1,0 +1,89 @@
+import { requireUser } from "../auth";
+import { db } from "../db";
+import { body, errorResponse, json, str } from "../http";
+import { refresh } from "../game/sync";
+import { botToken, callBot, telegramEnabled, webAppUrl, webhookSecret } from "./bot";
+import { telegramAuthEnabled, telegramSignInToken } from "./auth";
+import { verifyInitData } from "./initdata";
+import { checkPreCheckout, completePayment, createInvoice, GEM_PACKS, type SuccessfulPayment } from "./stars";
+
+// Telegram requires a /paysupport answer for bots that sell with Stars.
+const supportContact = process.env.TELEGRAM_SUPPORT_CONTACT ?? "the Package community chat";
+const SUPPORT_TEXT =
+  `Problem with a purchase? Write to ${supportContact} with what you bought and when, and we'll sort it out. ` +
+  "Gems are added to your account right after payment.";
+
+async function handleUpdate(update: any) {
+  const q = update.pre_checkout_query;
+  if (q) {
+    const error = await checkPreCheckout(String(q.invoice_payload), String(q.currency), Number(q.total_amount));
+    await callBot("answerPreCheckoutQuery", error ? { pre_checkout_query_id: q.id, ok: false, error_message: error } : { pre_checkout_query_id: q.id, ok: true });
+    return;
+  }
+  const msg = update.message;
+  if (!msg) return;
+  if (msg.successful_payment) {
+    const userId = await db.transaction((tx) => completePayment(tx, msg.successful_payment as SuccessfulPayment, Number(msg.from?.id)));
+    if (userId) refresh(userId);
+    return;
+  }
+  const text = typeof msg.text === "string" ? msg.text : "";
+  if (text.startsWith("/start")) {
+    await callBot("sendMessage", {
+      chat_id: msg.chat.id,
+      text: "📦 Package: build businesses, run trucks, trade across real cities. Tap Play to start.",
+      reply_markup: { inline_keyboard: [[{ text: "▶️ Play", web_app: { url: webAppUrl } }]] },
+    });
+  } else if (text.startsWith("/paysupport")) {
+    await callBot("sendMessage", { chat_id: msg.chat.id, text: SUPPORT_TEXT });
+  }
+}
+
+export const telegramRoutes = {
+  /** Which Telegram features this server has turned on, and the gem packs. */
+  "/api/telegram": () => json({ auth: telegramAuthEnabled, payments: telegramEnabled, packs: GEM_PACKS }),
+
+  /** Mini App sign-in: initData in, one-time Supabase token out (see auth.ts). */
+  "/api/telegram/auth": {
+    POST: async (req: Request) => {
+      try {
+        if (!telegramAuthEnabled) return json({ error: "telegramDisabled" }, 503);
+        const initData = str((await body(req)).initData, "initData", 8192);
+        const user = verifyInitData(initData, botToken);
+        if (!user) return json({ error: "badInitData" }, 401);
+        return json(await telegramSignInToken(user));
+      } catch (e) {
+        return errorResponse(e);
+      }
+    },
+  },
+
+  /** Starts a Stars purchase for the signed-in player: { pack } -> { purchaseId, link }. */
+  "/api/telegram/invoice": {
+    POST: async (req: Request) => {
+      try {
+        if (!telegramEnabled) return json({ error: "telegramDisabled" }, 503);
+        const user = await requireUser(req);
+        if (!user) return json({ error: "unauthorized" }, 401);
+        return json(await createInvoice(user.id, str((await body(req)).pack, "pack", 32)));
+      } catch (e) {
+        return errorResponse(e);
+      }
+    },
+  },
+
+  /** Bot API webhook. A non-2xx answer makes Telegram retry, and payment handling is idempotent. */
+  "/api/telegram/webhook": {
+    POST: async (req: Request) => {
+      if (!telegramEnabled || req.headers.get("x-telegram-bot-api-secret-token") !== webhookSecret)
+        return new Response("Forbidden", { status: 403 });
+      try {
+        await handleUpdate(await req.json());
+        return new Response("ok");
+      } catch (e) {
+        console.error("[telegram] update failed", e);
+        return new Response("retry", { status: 500 });
+      }
+    },
+  },
+};

@@ -5,6 +5,8 @@ import { startWorker } from "./game/jobs";
 import { gameRoutes } from "./game/routes";
 import { errorResponse, json } from "./http";
 import { saveSubscription, vapidPublicKey } from "./push";
+import { setupBot } from "./telegram/bot";
+import { telegramRoutes } from "./telegram/routes";
 // Job handlers register themselves on import.
 import "./game/factory";
 import "./game/trucks";
@@ -53,6 +55,7 @@ const server = Bun.serve<SocketData | PendingSocket>({
     "/api/ws": (req: Request, srv: Bun.Server<PendingSocket>) =>
       srv.upgrade(req, { data: { userId: null } }) ? undefined : new Response("Upgrade required", { status: 426 }),
     ...gameRoutes,
+    ...telegramRoutes,
     "/api/*": () => json({ error: "notFound" }, 404),
   },
   websocket: {
@@ -92,4 +95,5 @@ const server = Bun.serve<SocketData | PendingSocket>({
 
 attachServer(server as any);
 if (process.env.JOBS !== "off") startWorker();
+setupBot();
 console.log(`Package server on http://${server.hostname}:${server.port}`);

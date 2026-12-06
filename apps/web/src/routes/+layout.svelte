@@ -1,9 +1,19 @@
 <script lang="ts">
+	import { onMount } from 'svelte';
+	import { initTelegram, telegram } from '#lib/telegram.ts';
 	import type { LayoutProps } from './$types';
 	let { children }: LayoutProps = $props();
+
+	onMount(() => {
+		initTelegram();
+	});
 </script>
 
 {@render children()}
+
+{#if $telegram.signingIn}
+	<div class="tg-signin">Signing in with Telegram…</div>
+{/if}
 
 <style>
 	:global(:root) {
@@ -129,5 +139,13 @@
 	}
 	:global(.tabs button) {
 		flex: 1;
+	}
+	.tg-signin {
+		position: fixed;
+		inset: 0;
+		display: grid;
+		place-items: center;
+		background: #181a22;
+		z-index: 1000;
 	}
 </style>

@@ -249,3 +249,27 @@ export const pushSubscription = pgTable(
   },
   (t) => [index("push_user_idx").on(t.userId)],
 ).enableRLS();
+
+/**
+ * Gem purchases paid with Telegram Stars. A row is created when the invoice is
+ * made (`pending`) and flips to `paid` exactly once, on Telegram's
+ * successful_payment; the unique charge id makes a repeated webhook a no-op.
+ */
+export const starPurchase = pgTable(
+  "star_purchase",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    playerId: uuid("player_id")
+      .notNull()
+      .references(() => player.id, { onDelete: "cascade" }),
+    pack: text("pack").notNull(),
+    stars: integer("stars").notNull(),
+    gems: integer("gems").notNull(),
+    status: text("status").$type<"pending" | "paid" | "refunded">().notNull().default("pending"),
+    telegramUserId: bigint("telegram_user_id", { mode: "number" }),
+    chargeId: text("charge_id"),
+    createdAt: ts("created_at").notNull().defaultNow(),
+    paidAt: ts("paid_at"),
+  },
+  (t) => [uniqueIndex("star_purchase_charge_idx").on(t.chargeId), index("star_purchase_player_idx").on(t.playerId)],
+).enableRLS();
