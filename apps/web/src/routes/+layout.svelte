@@ -7,7 +7,7 @@
 	let { children }: LayoutProps = $props();
 
 	onMount(() => {
-		initTelegram();
+		if (location.pathname !== '/auth/telegram') initTelegram();
 	});
 </script>
 
