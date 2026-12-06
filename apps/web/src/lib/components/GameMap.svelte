@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { onMount } from 'svelte';
+	import { onMount, untrack } from 'svelte';
 	import * as maplibregl from 'maplibre-gl';
 	import 'maplibre-gl/dist/maplibre-gl.css';
 	// Bundle MapLibre's worker so it loads from our own origin.
@@ -13,6 +13,9 @@
 	const MIN_ZOOM = 12.5;
 	/** The camera tilt that shows the city as 3D blocks. */
 	const PITCH = 52;
+	/** The main menu's city tour: closer and more tilted, so the blocks stand up. */
+	const SHOWCASE_ZOOM = 15.4;
+	const SHOWCASE_PITCH = 62;
 
 	let el: HTMLDivElement;
 	let map: maplibregl.Map;
@@ -72,6 +75,8 @@
 		const c = map.getCenter();
 		game.center = { lat: c.lat, lng: c.lng };
 		zoomedOut = map.getZoom() < MIN_ZOOM;
+		// The map API needs a player; the menu's city tour runs before sign-in too.
+		if (!game.me) return;
 		if (!zoomedOut) game.loadMap(bounds()).catch((e) => game.fail(e));
 	}
 
@@ -196,6 +201,28 @@
 		map.easeTo({ padding: { top: 0, left: 0, right: 0, bottom }, duration: 200 });
 	});
 
+	// Main menu: hold the camera over a city and turn it slowly. When the menu closes,
+	// fly down to the character (or out to the world for a new player).
+	let showing = false;
+	$effect(() => {
+		const sc = game.showcase;
+		if (!ready) return;
+		if (sc) {
+			showing = true;
+			follow = false;
+			map.jumpTo({ center: [sc.lng, sc.lat], zoom: SHOWCASE_ZOOM, pitch: SHOWCASE_PITCH, bearing: sc.bearing });
+			if (!matchMedia('(prefers-reduced-motion: reduce)').matches)
+				map.easeTo({ bearing: sc.bearing + 30, duration: 30_000, easing: (t) => t });
+			return;
+		}
+		if (!showing) return;
+		showing = false;
+		follow = true;
+		const g = untrack(() => game.position);
+		if (g) map.flyTo({ center: [g.lng, g.lat], zoom: 15.5, pitch: PITCH, bearing: 0, duration: 1800 });
+		else map.flyTo({ center: [37.6176, 55.7558], zoom: 11, pitch: 0, bearing: 0, duration: 1800 });
+	});
+
 	$effect(() => {
 		const l = game.lookAt;
 		if (!ready || !l) return;
@@ -280,7 +307,7 @@
 		if (!ready || !g) return;
 		placeMe(g);
 		source('radius')?.setData(fc([circle(g, BUILD_RADIUS_M)]));
-		if (follow) map.easeTo({ center: [g.lng, g.lat], zoom: Math.max(map.getZoom(), 15.5), pitch: Math.max(map.getPitch(), PITCH) });
+		if (follow && !untrack(() => game.showcase)) map.easeTo({ center: [g.lng, g.lat], zoom: Math.max(map.getZoom(), 15.5), pitch: Math.max(map.getPitch(), PITCH) });
 	});
 
 	function placeMe(g: { lat: number; lng: number }) {

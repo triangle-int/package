@@ -1,0 +1,316 @@
+<script lang="ts">
+	// The title screen, shown on every launch over the live map: the camera tours a few
+	// cities, tilted, while the logo and the Play button wait. Play hands over to sign-in,
+	// player creation or the game, and the map flies down to the character.
+	import { onDestroy, onMount } from 'svelte';
+	import { config } from '@package/game';
+	import { session, supabase } from '#lib/auth.ts';
+	import { game } from '#lib/game.svelte.ts';
+	import { avatarImage } from '#lib/images.ts';
+	import { num } from '#lib/format.ts';
+	import Gem from './Gem.svelte';
+	import Logo from './Logo.svelte';
+	import { openTelegramLink } from '#lib/telegram.ts';
+
+	/** The game's Telegram news channel. */
+	const NEWS_URL = 'https://t.me/packagegame_news';
+
+	const cities = [
+		{ name: 'Moscow', local: 'Москва', lat: 55.7517, lng: 37.6178 },
+		{ name: 'Saint Petersburg', local: 'Санкт-Петербург', lat: 59.9358, lng: 30.3259 },
+		{ name: 'Kazan', local: 'Казань', lat: 55.7905, lng: 49.1146 },
+		{ name: 'Bishkek', local: 'Бишкек', lat: 42.8766, lng: 74.6043 },
+		{ name: 'Almaty', local: 'Алматы', lat: 43.2556, lng: 76.9453 },
+		{ name: 'London', local: '', lat: 51.5101, lng: -0.1337 }
+	];
+	/** Seconds over each city before the cut to the next. */
+	const STAY = 10;
+
+	let index = $state(Math.floor(Math.random() * cities.length));
+	let dark = $state(true);
+	let leaving = $state(false);
+	const city = $derived(cities[index]);
+
+	function show(i: number) {
+		index = i;
+		const c = cities[i];
+		game.showcase = { lat: c.lat, lng: c.lng, bearing: Math.round(Math.random() * 360) };
+	}
+
+	let timer: ReturnType<typeof setInterval>;
+	onMount(() => {
+		show(index);
+		setTimeout(() => (dark = false), 350);
+		timer = setInterval(() => {
+			// Cut through black, so the jump between cities doesn't show tiles loading.
+			dark = true;
+			setTimeout(() => {
+				show((index + 1) % cities.length);
+				setTimeout(() => (dark = false), 350);
+			}, 450);
+		}, STAY * 1000);
+	});
+	onDestroy(() => clearInterval(timer));
+
+	const loading = $derived($session === undefined || ($session && game.me === undefined && !game.banned));
+	const me = $derived($session ? game.me : null);
+	const need = $derived(me ? (config.expreienceForLevel[me.level] ?? 0) : 0);
+	const progress = $derived(me && need ? Math.min(1, Math.max(0, me.experience / need)) : 1);
+
+	function play() {
+		clearInterval(timer);
+		leaving = true;
+		game.showcase = null;
+		setTimeout(() => (game.menu = false), 380);
+	}
+</script>
+
+<div class="menu" class:leaving>
+	<div class="shade"></div>
+	<div class="cut" class:on={dark}></div>
+
+	<div class="title">
+		<span class="logo"><Logo size={88} /></span>
+		<h1>Package</h1>
+		<p>Build, produce and ship across real cities</p>
+	</div>
+
+	<div class="bottom">
+		<div class="city" aria-live="polite"><i></i>{city.name}{#if city.local}{' · ' + city.local}{/if}</div>
+		<div class="card glass">
+			{#if me}
+				<div class="player">
+					<span class="ava"><img src={avatarImage(me.avatar)} alt="" /></span>
+					<span class="who">
+						<b>{me.nickname}</b>
+						<span class="lvl">Lvl {me.level + 1}</span>
+						<span class="bar"><span style:width="{progress * 100}%"></span></span>
+					</span>
+					<span class="wallet">
+						<span class="money">${num(me.money)}</span>
+						<span class="gems"><Gem size={13} /> {num(me.gems)}</span>
+					</span>
+				</div>
+			{/if}
+			<button class="play" disabled={loading} onclick={play}>{loading ? 'Loading…' : me ? 'Continue' : 'Play'}</button>
+			<button class="news" onclick={() => openTelegramLink(NEWS_URL)}>
+				<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M21 4L3 11l6 2 2 6 3-4 5 4z M9 13l8-6" /></svg>
+				News
+			</button>
+		</div>
+		{#if $session}
+			<button class="link" onclick={() => supabase.auth.signOut()}>Sign out</button>
+		{/if}
+	</div>
+</div>
+
+<style>
+	.menu {
+		position: fixed;
+		inset: 0;
+		z-index: 50;
+		display: flex;
+		flex-direction: column;
+		align-items: center;
+		padding: calc(env(safe-area-inset-top) + 12vh) 16px calc(env(safe-area-inset-bottom) + 16px);
+		box-sizing: border-box;
+		transition: opacity 0.38s ease;
+	}
+	.menu.leaving {
+		opacity: 0;
+		pointer-events: none;
+	}
+	.shade,
+	.cut {
+		position: absolute;
+		inset: 0;
+		pointer-events: none;
+	}
+	.shade {
+		background:
+			radial-gradient(120% 60% at 50% 30%, rgba(0, 0, 0, 0.1), rgba(0, 0, 0, 0.7) 75%),
+			linear-gradient(180deg, rgba(0, 0, 0, 0.6), transparent 25%, transparent 55%, rgba(0, 0, 0, 0.92));
+	}
+	.cut {
+		background: #000;
+		opacity: 0;
+		transition: opacity 0.45s ease;
+	}
+	.cut.on {
+		opacity: 1;
+	}
+	.title,
+	.bottom {
+		position: relative;
+		display: flex;
+		flex-direction: column;
+		align-items: center;
+	}
+	.title {
+		gap: var(--s-2);
+		text-align: center;
+		animation: rise 0.9s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+	}
+	.logo {
+		display: block;
+		filter: drop-shadow(0 14px 22px rgba(255, 196, 107, 0.28));
+		animation: bob 4s ease-in-out 1s infinite;
+	}
+	h1 {
+		margin: 0;
+		font-size: 46px;
+		font-weight: 800;
+		letter-spacing: -0.04em;
+		line-height: 1;
+		background: linear-gradient(180deg, #fff 30%, #b9bcc2);
+		-webkit-background-clip: text;
+		background-clip: text;
+		color: transparent;
+	}
+	.title p {
+		color: var(--c-text-2);
+		font-size: var(--t-sm);
+	}
+	.bottom {
+		margin-top: auto;
+		width: 100%;
+		max-width: 400px;
+		gap: var(--s-4);
+		animation: rise 0.9s 0.15s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+	}
+	.city {
+		display: flex;
+		align-items: center;
+		gap: var(--s-2);
+		font-size: 12px;
+		color: var(--c-text-2);
+		padding: 5px 10px;
+		border-radius: var(--r-pill);
+		background: rgba(0, 0, 0, 0.45);
+		border: 1px solid var(--c-line);
+		-webkit-backdrop-filter: blur(10px);
+		backdrop-filter: blur(10px);
+	}
+	.city i {
+		width: 6px;
+		height: 6px;
+		border-radius: 50%;
+		background: var(--c-amber);
+		box-shadow: 0 0 8px var(--c-amber);
+	}
+	.card {
+		width: 100%;
+		box-sizing: border-box;
+		border-radius: var(--r-lg);
+		padding: var(--s-4);
+		display: flex;
+		flex-direction: column;
+		gap: var(--s-3);
+	}
+	.player {
+		display: flex;
+		align-items: center;
+		gap: var(--s-4);
+		padding: 0 var(--s-1) var(--s-1);
+	}
+	.ava {
+		width: 40px;
+		height: 40px;
+		flex: none;
+		border-radius: 50%;
+		background: var(--raised);
+		border: 1px solid var(--c-line);
+		display: grid;
+		place-items: center;
+	}
+	.ava img {
+		width: 30px;
+		height: 30px;
+	}
+	.who {
+		display: flex;
+		flex-direction: column;
+		flex: 1;
+		min-width: 0;
+		font-size: var(--t-md);
+	}
+	.who b {
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+	}
+	.lvl {
+		color: var(--c-text-2);
+		font-size: 12px;
+	}
+	.bar {
+		height: 3px;
+		margin-top: 4px;
+		border-radius: 2px;
+		background: rgba(255, 255, 255, 0.08);
+		overflow: hidden;
+	}
+	.bar span {
+		display: block;
+		height: 100%;
+		background: var(--c-amber);
+	}
+	.wallet {
+		display: flex;
+		flex-direction: column;
+		align-items: flex-end;
+		font-size: var(--t-sm);
+		white-space: nowrap;
+	}
+	.money {
+		color: var(--c-amber);
+		font-weight: 600;
+		font-size: var(--t-md);
+	}
+	.gems {
+		display: flex;
+		align-items: center;
+		gap: 4px;
+		color: var(--c-text-2);
+	}
+	.play {
+		min-height: 50px;
+		font-size: 16px;
+	}
+	.news {
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		gap: var(--s-2);
+		min-height: 40px;
+		border-radius: var(--r-pill);
+		background: var(--raised);
+		border: 1px solid var(--c-line);
+		box-shadow: var(--raised-shadow);
+		color: var(--c-text);
+		font-size: var(--t-sm);
+		font-weight: 500;
+	}
+	@keyframes rise {
+		from {
+			opacity: 0;
+			transform: translateY(40px) scale(0.92);
+		}
+		to {
+			opacity: 1;
+			transform: none;
+		}
+	}
+	@keyframes bob {
+		50% {
+			transform: translateY(-5px);
+		}
+	}
+	@media (prefers-reduced-motion: reduce) {
+		.title,
+		.bottom,
+		.logo {
+			animation: none;
+		}
+	}
+</style>
