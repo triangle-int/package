@@ -1,5 +1,5 @@
 import { and, eq, inArray, ne, sql } from "drizzle-orm";
-import { cellCenter, city, config, distance, NICKNAME_RE, spawnPoint, type CityRow } from "@package/game";
+import { publicSpot, city, config, distance, NICKNAME_RE, spawnPoint, type CityRow } from "@package/game";
 import cityRows from "@package/game/cities.json";
 import type { Q, Tx } from "../db";
 import { entity, player } from "../db/schema";
@@ -90,7 +90,7 @@ export async function setTutorial(tx: Tx, userId: string, tutorial: string) {
 
 /**
  * Other online players in view. Positions are real places, so others only see
- * the centre of the H3 cell (~175 m across) a player is in, never the exact point.
+ * the centre of the coarse H3 cell (res 9, ~350 m across) a player is in, never the exact point.
  */
 export async function playersInView(q: Q, userId: string, b: Bounds) {
   const online = onlinePlayers();
@@ -101,5 +101,5 @@ export async function playersInView(q: Q, userId: string, b: Bounds) {
     .from(entity)
     .innerJoin(player, eq(player.id, entity.ownerId))
     .where(and(eq(entity.kind, "player"), inArray(entity.ownerId, [...online]), ne(entity.ownerId, userId), inBox(b)));
-  return rows.map(({ cell, ...r }) => ({ ...r, ...cellCenter(cell) }));
+  return rows.map(({ cell, ...r }) => ({ ...r, ...publicSpot(cell) }));
 }

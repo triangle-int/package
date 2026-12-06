@@ -3,8 +3,12 @@ import { config } from './config';
 
 export type Coords = { lat: number; lng: number };
 
-/** Buildings sit on H3 cells (resolution 9, ~0.1 km²); one building per cell. */
-export const CELL_RES = 9;
+/** Buildings sit on H3 cells (resolution 10, ~0.015 km², ~130 m across); one building per cell. */
+export const CELL_RES = 10;
+/** Other players see only the centre of the coarser cell you're in (resolution 9, ~350 m across). */
+export const PUBLIC_CELL_RES = 9;
+/** Where other players see you: the centre of your coarse cell, never the exact point. */
+export const publicSpot = (cell: string) => cellCenter(cellToParent(cell, PUBLIC_CELL_RES));
 
 export const cellOf = (c: Coords) => latLngToCell(c.lat, c.lng, CELL_RES);
 export const cellCenter = (cell: string): Coords => {

@@ -102,7 +102,7 @@
   "expForFactoryUpgrade": 500,
   "expForTrade": 3,
   "satelliteCosts": [2500, 10000, 300000],
-  "satelliteRadius": [2, 6, 9],
+  "satelliteRadius": [5, 16, 24],
   "anicheatMinDistance": 1000,
   "anicheatMaxSpeed": 100,
   "boosterTypes": {
