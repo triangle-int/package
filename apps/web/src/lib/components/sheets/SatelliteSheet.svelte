@@ -21,7 +21,7 @@
 
 <Sheet title={b ? `Satellite ${'I'.repeat(b.level)}` : 'Satellite'}>
 	{#if !b}
-		<p class="muted">Loading…</p>
+		<p class="muted">Loading...</p>
 	{:else if !mine}
 		<p class="muted">Owned by {b.owner?.avatar} {b.owner?.nickname}.</p>
 	{:else}

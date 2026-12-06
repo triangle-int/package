@@ -21,9 +21,9 @@
 
 <Sheet title={s ? `Storage ${s.level + 1}` : 'Storage'}>
 	{#if notMine}
-		<p class="muted">Another player’s storage.</p>
+		<p class="muted">Another player's storage.</p>
 	{:else if !s}
-		<p class="muted">Loading…</p>
+		<p class="muted">Loading...</p>
 	{:else}
 		{#if s.inventory.length === 0}
 			<p class="muted">Empty. Send goods here from a factory or a market.</p>

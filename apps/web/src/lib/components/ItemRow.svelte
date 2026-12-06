@@ -8,7 +8,7 @@
 <div class="item">
 	<span class="emoji">{emoji(name)}</span>
 	<span class="name">{itemLabel(name)}</span>
-	{#if count !== undefined}<span class="count">×{num(count)}</span>{/if}
+	{#if count !== undefined}<span class="count">x{num(count)}</span>{/if}
 	{@render children?.()}
 </div>
 

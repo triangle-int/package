@@ -33,7 +33,7 @@
 	<button class="profile" onclick={() => game.open({ kind: 'profile' })} aria-label="Profile">
 		<span class="ava"><img src={avatarImage(me.avatar)} alt="" /></span>
 		<span class="who">
-			<span class="name"><b>{me.nickname}</b> <span class="lvl">· Lvl {me.level + 1}</span></span>
+			<span class="name"><b>{me.nickname}</b> <span class="lvl">Lvl {me.level + 1}</span></span>
 			<span class="bar"><span style:width="{progress * 100}%"></span></span>
 		</span>
 	</button>
@@ -44,12 +44,13 @@
 
 {#if game.travel}
 	<button class="trip secondary" onclick={() => game.open({ kind: 'travel' })}>
-		<Icon name={game.travel.flight ? 'plane' : 'taxi'} size={16} /> {game.travel.flight ? 'Flying' : 'On your way'} · {duration((game.travel.arrivesAt - game.now) / 1000)}
+		<Icon name={game.travel.flight ? 'plane' : 'taxi'} size={16} /> {game.travel.flight ? 'Flying' : 'On your way'}
+		<span class="eta">{duration((game.travel.arrivesAt - game.now) / 1000)}</span>
 	</button>
 {/if}
 
 {#if !game.connected}
-	<div class="offline glass"><i></i>Reconnecting…</div>
+	<div class="offline glass"><i></i>Reconnecting...</div>
 {/if}
 
 <button class="recenter secondary" onclick={onRecenter} aria-label="Go to my character"><Icon name="locate" /></button>
@@ -124,7 +125,12 @@
 		text-overflow: ellipsis;
 	}
 	.lvl {
+		margin-left: 4px;
 		color: var(--c-text-2);
+	}
+	.eta {
+		color: var(--c-text-2);
+		font-variant-numeric: tabular-nums;
 	}
 	.bar {
 		height: 4px;

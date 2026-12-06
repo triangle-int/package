@@ -5,6 +5,7 @@
 	import { game } from '#lib/game.svelte.ts';
 	import { avatarImage } from '#lib/images.ts';
 	import { viewport } from '#lib/viewport.svelte.ts';
+	import Icon from './Icon.svelte';
 
 	// Two steps: who you are, then the city you start in. The server drops you
 	// at a random spot in that city.
@@ -99,7 +100,7 @@
 			</div>
 		{:else}
 			<header>
-				<button class="back" onclick={() => (step = 'you')} aria-label="Back">‹</button>
+				<button class="back" onclick={() => (step = 'you')} aria-label="Back"><Icon name="back" size={18} /></button>
 				<div>
 					<h1>Pick your city</h1>
 					<p class="muted">You can fly to other cities later.</p>
@@ -110,9 +111,9 @@
 
 			<div class="cities">
 				{#if !rows}
-					<p class="muted">Loading cities…</p>
+					<p class="muted">Loading cities...</p>
 				{:else if !matches.length}
-					<p class="muted">No city starts with “{search.trim()}”.</p>
+					<p class="muted">No city starts with "{search.trim()}".</p>
 				{/if}
 				{#each matches as c (c.id)}
 					<button class="city" class:on={picked?.id === c.id} onclick={() => (picked = c)}>

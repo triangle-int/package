@@ -79,7 +79,7 @@
 
 <Sheet title="Build here">
 	{#if !mine}
-		<p class="muted">Loading…</p>
+		<p class="muted">Loading...</p>
 	{:else}
 		<div class="strip">
 			{#each options as o (o.title)}

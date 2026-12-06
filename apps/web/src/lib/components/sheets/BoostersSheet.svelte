@@ -41,28 +41,28 @@
 	// What each booster does, led by its number.
 	const look: Record<string, { stat: string; title: string; text: string; color: string; icon: IconName }> = {
 		[BOOSTER.businessIncome]: {
-			stat: `×${config.boosterIncomeFactor}`,
+			stat: `x${config.boosterIncomeFactor}`,
 			title: 'Business income',
 			text: 'Your businesses earn more',
 			color: '#ffc46b',
 			icon: 'trend'
 		},
 		[BOOSTER.priceDecrease]: {
-			stat: `−${Math.round((1 - config.boosterPriceDecreaseFactor) * 100)}%`,
+			stat: `-${Math.round((1 - config.boosterPriceDecreaseFactor) * 100)}%`,
 			title: 'Costs',
 			text: 'Shipping, building, upgrades and factory fees',
 			color: '#4ade80',
 			icon: 'tag'
 		},
 		[BOOSTER.deliverySpeed]: {
-			stat: `×${Math.round(1 / config.boosterTruckFactor)}`,
+			stat: `x${Math.round(1 / config.boosterTruckFactor)}`,
 			title: 'Delivery speed',
 			text: 'Trucks arrive faster',
 			color: '#7cc8ff',
 			icon: 'bolt'
 		},
 		[BOOSTER.factoryProduction]: {
-			stat: `×${config.boosterFactoryFactor}`,
+			stat: `x${config.boosterFactoryFactor}`,
 			title: 'Factory output',
 			text: 'Factories produce faster',
 			color: '#ff8fb1',
@@ -101,7 +101,7 @@
 			<div class="sub">Enough for {boostersFor(hero.gems)} boosters</div>
 			<div class="price">
 				<button class="gold" onclick={() => buy(hero)}><Star size={17} />{stars(hero.stars)}</button>
-				{#if saving(hero) > 0}<s>{stars(full(hero))}</s><span class="save">−{saving(hero)}%</span>{/if}
+				{#if saving(hero) > 0}<s>{stars(full(hero))}</s><span class="save">-{saving(hero)}%</span>{/if}
 			</div>
 		</div>
 	{/if}
@@ -121,12 +121,12 @@
 					</span>
 					<div class="tags">
 						{#if pop}<span class="badge ice">Popular</span>
-						{:else if off > 0}<span class="badge dim">−{off}%</span>
+						{:else if off > 0}<span class="badge dim">-{off}%</span>
 						{:else}<span class="badge dim">Starter</span>{/if}
 					</div>
 					<div class="g"><Gem size={20} />{p.gems}</div>
 					<div class="eq">
-						{boostersFor(p.gems)} booster{boostersFor(p.gems) === 1 ? '' : 's'}{#if pop && off > 0}&nbsp;· save {off}%{/if}
+						{boostersFor(p.gems)} booster{boostersFor(p.gems) === 1 ? '' : 's'}{#if pop && off > 0}<span class="save">Save {off}%</span>{/if}
 					</div>
 					<button class={pop ? '' : 'secondary'} onclick={() => buy(p)}>
 						<Star size={15} />{stars(p.stars)}{#if off > 0}<s>{stars(full(p))}</s>{/if}
@@ -167,11 +167,11 @@
 				<div class="text">{l?.text ?? (b.description ?? '').replace('{duration}', `${config.boosterDuration}h`)}</div>
 				{#if end}<div class="left">{duration((end - now) / 1000)} left</div>{/if}
 				<div class="acts">
-					<button class="secondary" onclick={() => game.act(post('/api/boosters/buy', { name: b.name }), 'Bought: it’s in your storage')}>
+					<button class="secondary" onclick={() => game.act(post('/api/boosters/buy', { name: b.name }), "Bought: it's in your storage")}>
 						<Gem size={14} />{b.price}
 					</button>
 					<button disabled={have < 1} onclick={() => game.act(post('/api/boosters/activate', { name: b.name }), 'Activated')}>
-						Use · {have}
+						Use <span class="have">{have}</span>
 					</button>
 				</div>
 			</div>
@@ -184,6 +184,15 @@
 </Sheet>
 
 <style>
+	.save {
+		margin-left: 6px;
+		color: var(--c-amber);
+	}
+	.have {
+		margin-left: 4px;
+		opacity: 0.6;
+		font-variant-numeric: tabular-nums;
+	}
 	.badge {
 		display: inline-flex;
 		align-items: center;

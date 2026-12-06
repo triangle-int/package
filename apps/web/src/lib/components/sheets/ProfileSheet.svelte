@@ -28,7 +28,8 @@
 		<img src={avatarImage(me.avatar)} alt="" width="56" height="56" />
 		<span class="grow">
 			<b>{me.nickname}</b><br />
-			<small>Level {me.level + 1} · {num(me.experience)} / {num(config.expreienceForLevel[me.level] ?? 0)} XP</small>
+			<small>Level {me.level + 1}</small>
+			<small class="muted xp">{num(me.experience)} / {num(config.expreienceForLevel[me.level] ?? 0)} XP</small>
 		</span>
 	</div>
 	<div class="card">
@@ -43,7 +44,7 @@
 		{:else if push === 'denied'}
 			<p class="err">Blocked. Allow notifications for this app in Settings.</p>
 		{:else}
-			<p class="muted">This browser doesn’t support them.</p>
+			<p class="muted">This browser doesn't support them.</p>
 		{/if}
 	</div>
 	<div class="card">
@@ -55,6 +56,9 @@
 </Sheet>
 
 <style>
+	.xp {
+		margin-left: 8px;
+	}
 	.grow {
 		flex: 1;
 	}

@@ -16,7 +16,7 @@
 
 <Sheet title="Market">
 	{#if !m}
-		<p class="muted">Loading…</p>
+		<p class="muted">Loading...</p>
 	{:else}
 		<p class="muted">
 			Trades {m.resources.length} resources. Goods you ship here are listed for other players to buy.

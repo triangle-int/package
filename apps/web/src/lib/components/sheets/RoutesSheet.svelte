@@ -24,23 +24,23 @@
 <Sheet title="Deliveries">
 	<button onclick={() => game.open({ kind: 'send' })}>🚚 New delivery</button>
 	{#if !data}
-		<p class="muted">Loading…</p>
+		<p class="muted">Loading...</p>
 	{:else}
 		<h3>On the road</h3>
 		{#if all.length === 0}<p class="muted">No trucks out right now.</p>{/if}
 		{#each all as t (t.id)}
 			<div class="item">
 				<span>{truckEmoji(t.type)}</span>
-				<span class="grow">{emoji(t.resource)} ×{num(t.count)}</span>
+				<span class="grow">{emoji(t.resource)} x{num(t.count)}</span>
 				<span>{new Date(t.arrivesAt).getTime() > now ? until(t.arrivesAt, now) : 'arriving'}</span>
 			</div>
 		{/each}
 		<h3>Repeating</h3>
-		{#if data.schedules.length === 0}<p class="muted">Pick “Every …h” when sending to repeat a delivery.</p>{/if}
+		{#if data.schedules.length === 0}<p class="muted">Pick "Every ...h" when sending to repeat a delivery.</p>{/if}
 		{#each data.schedules as s (s.id)}
 			<div class="item">
 				<span>{truckEmoji(s.type)}</span>
-				<span class="grow">{emoji(s.resource)} ×{num(s.count)} every {config.scheduleInterval[s.interval]}h · next in {until(s.nextAt, now)}</span>
+				<span class="grow">{emoji(s.resource)} x{num(s.count)} every {config.scheduleInterval[s.interval]}h<br /><small class="muted">Next in {until(s.nextAt, now)}</small></span>
 				<button class="link" onclick={() => game.act(del(`/api/trucks/schedules/${s.id}`), 'Stopped')}>Stop</button>
 			</div>
 		{/each}
