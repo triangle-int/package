@@ -90,6 +90,16 @@
 	--accent: var(--c-amber);
 }
 
+/* iOS 26 Home Screen apps: when the page itself has no height (every screen here is a fixed
+   layer), WebKit makes the viewport short by the status bar height, leaving a black strip at the
+   bottom (WebKit bugs 301108, 316008). Giving html that height back fixes it; min() with 100lvh
+   stops it from scrolling when the status bar is opaque. */
+@media (display-mode: standalone) {
+	html {
+		min-height: min(100lvh, calc(100% + env(safe-area-inset-top)));
+	}
+}
+
 html,
 body {
 	margin: 0;
