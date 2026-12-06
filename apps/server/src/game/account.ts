@@ -21,6 +21,10 @@ export async function createAccount(tx: Tx, userId: string, nickname: string, av
   nickname = nickname.trim();
   if (!NICKNAME_RE.test(nickname)) fail("invalid_nickname", 400);
   if (!config.avatars.includes(avatar)) fail("invalid_avatar", 400);
+  // A session can outlive its user: deleting the account in Supabase doesn't revoke tokens
+  // already handed out. Answer 401 so the app signs in again instead of a foreign key error.
+  const [{ found }] = await tx.execute<{ found: boolean }>(sql`select exists(select 1 from auth.users where id = ${userId}) as found`);
+  if (!found) fail("unauthorized", 401);
   if (await getPlayer(tx, userId)) fail("accountExists");
   const [taken] = await tx.select({ id: player.id }).from(player).where(sql`lower(${player.nickname}) = lower(${nickname})`);
   if (taken) fail("nicknameTaken");

@@ -48,6 +48,11 @@ describe("account", () => {
     expect(await code(inTx((tx) => createAccount(tx, other, `PLAYER${n}`, config.avatars[0], HOME)))).toBe("nicknameTaken");
     expect(await code(inTx((tx) => createAccount(tx, other, "x", config.avatars[0], HOME)))).toBe("invalid_nickname");
   });
+
+  test("a session whose user was deleted gets unauthorized, not an internal error", async () => {
+    const gone = crypto.randomUUID();
+    expect(await code(inTx((tx) => createAccount(tx, gone, `ghost${++n}`, config.avatars[0], HOME)))).toBe("unauthorized");
+  });
 });
 
 describe("buildings", () => {

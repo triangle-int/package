@@ -22,6 +22,12 @@ export async function call<T = unknown>(method: string, path: string, body?: unk
 		throw new ApiError('network', 0);
 	}
 	const json = await res.json().catch(() => null);
+	if (res.status === 401 && data.session) {
+		// The session's user no longer exists (or the token was revoked). Drop it so the
+		// app signs in again; in Telegram that happens on its own (see telegram.ts).
+		await supabase.auth.signOut({ scope: 'local' }).catch(() => {});
+		window.dispatchEvent(new Event('package:session-expired'));
+	}
 	if (!res.ok) throw new ApiError(json?.error ?? `http${res.status}`, res.status);
 	return json as T;
 }
