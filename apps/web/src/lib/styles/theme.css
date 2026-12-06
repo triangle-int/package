@@ -88,6 +88,9 @@
 html,
 body {
 	margin: 0;
+	/* No double-tap zoom; pinch belongs to the map only. */
+	touch-action: pan-x pan-y;
+	overscroll-behavior: none;
 	height: 100%;
 	background: var(--c-bg);
 	color: var(--c-text);
