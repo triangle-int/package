@@ -31,7 +31,19 @@
 		return undefined;
 	}
 	const country = guessCountry();
-	const matches = $derived(rows ? findCities(rows, search, { country }) : []);
+	// Only cities inside the play area (all of them when the whole world is open).
+	const matches = $derived(
+		rows
+			? findCities(rows, search, { country, limit: game.areas.length ? rows.length : 30 })
+					.filter((c) => game.playable(c))
+					.slice(0, 30)
+			: []
+	);
+
+	// The play area can arrive after a city was picked.
+	$effect(() => {
+		if (picked && !game.playable(picked)) picked = null;
+	});
 
 	// Start with the biggest city in your country picked, so one tap is enough.
 	$effect(() => {
@@ -102,7 +114,11 @@
 				<button class="back" onclick={() => (step = 'you')}>Back</button>
 				<div>
 					<h1>Pick your city</h1>
-					<p class="muted">You can fly to other cities later.</p>
+					<p class="muted">
+						{game.areas.length
+							? `For now the game is open in ${game.areas.map((a) => a.name).join(', ')}. More cities soon.`
+							: 'You can fly to other cities later.'}
+					</p>
 				</div>
 			</header>
 
