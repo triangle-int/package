@@ -60,5 +60,81 @@ export function deliveryPlan(
 	return { mode: 'plane', seconds: legs.reduce((s, l) => s + l.seconds, 0), legs };
 }
 
-/** Free feed posts a shop gets per day; promoted posts are paid and don't count. */
+// ---- Bazaar feed ---------------------------------------------------------------
+
+/** Posts a shop can make per day. Each post is about one of its listed goods. */
 export const FREE_POSTS_PER_DAY = 3;
+
+/**
+ * Ready-made post lines (no free text yet, so nothing to moderate).
+ * {item}, {market}, {city}, {price} and {count} are filled in from the listing.
+ */
+export const POST_TEMPLATES = {
+	fresh: 'Fresh {item} in stock at {market}',
+	deal: '{item} for ${price}, cheaper than most',
+	bulk: 'Big batch: {count} {item} ready to go',
+	local: 'Local {item} in {city}, no waiting'
+} as const;
+export type PostTemplate = keyof typeof POST_TEMPLATES;
+
+export function postText(
+	t: PostTemplate,
+	v: { item: string; market: string | null; city: string | null; price: number; count: number }
+) {
+	const fill: Record<string, string> = {
+		item: v.item.replace(/_/g, ' '),
+		market: v.market ?? 'the market',
+		city: v.city ?? 'town',
+		price: Math.round(v.price).toLocaleString('en'),
+		count: Math.round(v.count).toLocaleString('en')
+	};
+	const s = (POST_TEMPLATES[t] ?? POST_TEMPLATES.fresh).replace(/\{(\w+)\}/g, (_, k: string) => fill[k] ?? '');
+	return s.charAt(0).toUpperCase() + s.slice(1);
+}
+
+/** Who sees a promoted post at the top of their feed. */
+export type PromoAudience = 'city' | 'country' | 'followers';
+
+/**
+ * Promotions are paid in game money per hour. The price rises with demand:
+ * each other promotion running for the same audience adds `demandStep`.
+ */
+export const PROMO = {
+	hourly: { city: 300, country: 2000, followers: 100 } as Record<PromoAudience, number>,
+	/** Followers promotions also cost this much per follower per hour. */
+	perFollower: 5,
+	demandStep: 0.25,
+	minHours: 1,
+	maxHours: 12,
+	/** Promoted posts take these feed slots (0-based); every 4th slot goes to a new or small shop. */
+	slots: [0, 5, 10],
+	newShopEvery: 4,
+	/** A shop with fewer sales than this, or younger than `newShopDays`, counts as new. */
+	newShopSales: 5,
+	newShopDays: 7
+};
+
+export function promoPrice(audience: PromoAudience, hours: number, running: number, followers = 0) {
+	const h = Math.max(PROMO.minHours, Math.min(PROMO.maxHours, Math.round(hours)));
+	const base = PROMO.hourly[audience] + (audience === 'followers' ? followers * PROMO.perFollower : 0);
+	return Math.round(base * h * (1 + Math.max(0, running) * PROMO.demandStep));
+}
+
+/**
+ * Lays out a feed: promoted posts in their slots, every `newShopEvery`th slot
+ * for a new or small shop, the rest newest first. Lists are used up in order.
+ */
+export function mixFeed<T>(promoted: T[], fresh: T[], organic: T[], size = 30) {
+	const p = [...promoted];
+	const f = [...fresh];
+	const o = [...organic];
+	const out: { post: T; slot: 'promoted' | 'newShop' | 'organic' }[] = [];
+	for (let i = 0; out.length < size && (p.length || f.length || o.length); i++) {
+		if (PROMO.slots.includes(i) && p.length) out.push({ post: p.shift()!, slot: 'promoted' });
+		else if ((i + 1) % PROMO.newShopEvery === 0 && f.length) out.push({ post: f.shift()!, slot: 'newShop' });
+		else if (o.length) out.push({ post: o.shift()!, slot: 'organic' });
+		else if (f.length) out.push({ post: f.shift()!, slot: 'newShop' });
+		else out.push({ post: p.shift()!, slot: 'promoted' });
+	}
+	return out;
+}

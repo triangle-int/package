@@ -201,7 +201,7 @@ export async function homeMarket(q: Q, playerId: string) {
 // ---- Shops and reputation -------------------------------------------------------
 
 /** Sales stats per seller, from completed purchases. */
-async function sellerStats(q: Q, ids: string[]) {
+export async function sellerStats(q: Q, ids: string[]) {
   if (ids.length === 0) return new Map<string, { sales: number; sold: number; rating: number | null; ratings: number }>();
   const rows = await q
     .select({

@@ -241,6 +241,39 @@ export const follow = pgTable(
   (t) => [primaryKey({ columns: [t.followerId, t.shopId] }), index("follow_shop_idx").on(t.shopId)],
 ).enableRLS();
 
+/**
+ * A shop's post in the Bazaar feed, about one of its listings, written from a
+ * ready-made line (`template`). Price, count and place are kept as posted.
+ * A paid promotion pins it near the top of feeds of `promoAudience` until `promoUntil`.
+ */
+export const post = pgTable(
+  "post",
+  {
+    id: serial("id").primaryKey(),
+    authorId: uuid("author_id")
+      .notNull()
+      .references(() => player.id, { onDelete: "cascade" }),
+    tradeId: integer("trade_id").references(() => trade.id, { onDelete: "set null" }),
+    template: text("template").notNull(),
+    name: text("name").notNull(),
+    price: integer("price").notNull(),
+    count: money("count").notNull(),
+    marketId: bigint("market_id", { mode: "number" }).references(() => entity.id, { onDelete: "set null" }),
+    cityId: integer("city_id"),
+    country: text("country"),
+    createdAt: ts("created_at").notNull().defaultNow(),
+    promoAudience: text("promo_audience").$type<"city" | "country" | "followers">(),
+    promoUntil: ts("promo_until"),
+    promoCost: money("promo_cost").notNull().default(sql`0`),
+  },
+  (t) => [
+    index("post_author_idx").on(t.authorId, t.createdAt),
+    index("post_city_idx").on(t.cityId, t.createdAt),
+    index("post_country_idx").on(t.country, t.createdAt),
+    index("post_promo_idx").on(t.promoUntil),
+  ],
+).enableRLS();
+
 export const truckSchedule = pgTable(
   "truck_schedule",
   {

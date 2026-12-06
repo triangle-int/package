@@ -36,6 +36,7 @@ import {
   soloSell,
 } from "./markets";
 import { assertNotBanned } from "./player";
+import { createPost, feed, myPosts, promotePost, promoQuote } from "./social";
 import { refresh } from "./sync";
 import { createSchedule, deliveryTargets, mySchedules, quote, removeSchedule, sendTruck, trucksInView, type Order } from "./trucks";
 import { boardTaxi, cancelTaxi, stopWalk, travel, travelQuote, type Trip } from "./travel";
@@ -236,6 +237,24 @@ export const gameRoutes = {
     POST: act(async ({ tx, user, id, body }) => rateOrder(tx, user.id, id(), int((await body()).rating, "rating", 1, 5))),
   },
   "/api/bazaar/mine": { GET: read(({ user }) => myShop(db, user.id)) },
+  // Feed: posts about listings (ready-made lines), paid promotions.
+  "/api/bazaar/feed": { GET: read(({ user }) => feed(db, user.id)) },
+  "/api/bazaar/posts": {
+    GET: read(({ user }) => myPosts(db, user.id)),
+    POST: act(async ({ tx, user, body }) => {
+      const b = await body();
+      return createPost(tx, user.id, int(b.tradeId, "tradeId", 1), str(b.template, "template", 16));
+    }),
+  },
+  "/api/bazaar/posts/:id/quote": {
+    GET: read(({ user, id, query }) => promoQuote(db, user.id, id(), int(query.get("hours") ?? 3, "hours", 1, 12))),
+  },
+  "/api/bazaar/posts/:id/promote": {
+    POST: act(async ({ tx, user, id, body }) => {
+      const b = await body();
+      return promotePost(tx, user.id, id(), str(b.audience, "audience", 16) as "city" | "country" | "followers", int(b.hours, "hours", 1, 12));
+    }),
+  },
   "/api/trades/:id/price": {
     POST: act(async ({ tx, user, id, body }) => setTradePrice(tx, user.id, id(), int((await body()).price, "price", 0, 1_000_000_000))),
   },
