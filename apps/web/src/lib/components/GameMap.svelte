@@ -49,7 +49,7 @@
 	let follow = true;
 	let me: maplibregl.Marker | null = null;
 	let pinMarker: maplibregl.Marker | null = null;
-	let zoomedOut = $state(false);
+	let zoomedOut = false;
 
 	maplibregl.setWorkerUrl(workerUrl);
 
@@ -378,9 +378,6 @@
 </script>
 
 <div class="map" bind:this={el}></div>
-{#if zoomedOut}
-	<div class="zoom-hint">Zoom in to see buildings</div>
-{/if}
 
 <style>
 	.map {
@@ -424,19 +421,5 @@
 		height: 36px;
 		background: url('/img/buildings/pin.webp') center / contain no-repeat;
 		filter: drop-shadow(0 0 10px rgba(255, 255, 255, 0.5));
-	}
-	.zoom-hint {
-		position: fixed;
-		top: 50%;
-		left: 50%;
-		transform: translate(-50%, -50%);
-		background: var(--surface);
-		border: 1px solid var(--c-line);
-		box-shadow: var(--surface-shadow);
-		color: var(--c-text-2);
-		padding: 8px 14px;
-		border-radius: var(--r-pill);
-		font-size: 13px;
-		pointer-events: none;
 	}
 </style>
