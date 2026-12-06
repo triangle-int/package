@@ -4,6 +4,7 @@ import { attachServer, setView, socketClosed, socketOpened, type SocketData } fr
 import { startWorker } from "./game/jobs";
 import { playAreas } from "./game/area";
 import { gameRoutes } from "./game/routes";
+import { warmRouter } from "./game/router";
 import { PUBLIC_TOPIC, startPulse, worldSnapshot } from "./game/live";
 import { errorResponse, json } from "./http";
 import { saveSubscription, vapidPublicKey } from "./push";
@@ -134,5 +135,6 @@ if (process.env.JOBS !== "off") {
   startWorker();
 }
 startPulse();
+warmRouter();
 setupBot();
 console.log(`Package server on http://${server.hostname}:${server.port}`);
