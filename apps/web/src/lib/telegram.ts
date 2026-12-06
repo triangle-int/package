@@ -11,7 +11,7 @@ import { supabase } from '#lib/auth.ts';
 
 type WebApp = {
 	initData: string;
-	initDataUnsafe: { user?: { id: number } };
+	initDataUnsafe: { user?: { id: number }; start_param?: string };
 	version: string;
 	platform: string;
 	ready(): void;
@@ -95,7 +95,35 @@ export async function initTelegram() {
 	for (const e of ['safeAreaChanged', 'contentSafeAreaChanged', 'fullscreenChanged', 'viewportChanged'])
 		wa.onEvent?.(e, () => applyInsets(wa));
 	telegram.set({ active: true, signingIn: false, error: null });
-	await signIn(wa);
+	if (useOidcLogin(wa)) await signInWithSupabaseTelegram(wa);
+	else await signIn(wa);
+}
+
+// ---- Test: Mini App sign-in through the Supabase Telegram provider (same account as
+// the website) instead of initData. Opt in with the link t.me/<bot>?startapp=oidc;
+// the choice sticks on this device. Off again with ?startapp=initdata.
+const OIDC_KEY = 'package.telegramOidc';
+function useOidcLogin(wa: WebApp): boolean {
+	const param = wa.initDataUnsafe.start_param;
+	if (param === 'oidc') localStorage.setItem(OIDC_KEY, '1');
+	if (param === 'initdata') localStorage.removeItem(OIDC_KEY);
+	return localStorage.getItem(OIDC_KEY) === '1';
+}
+
+const OIDC_TRIED = 'package.telegramOidcTried';
+async function signInWithSupabaseTelegram(wa: WebApp) {
+	const { data } = await supabase.auth.getSession();
+	const viaTelegram = data.session?.user.identities?.some((i) => i.provider === 'custom:telegram');
+	if (viaTelegram) return sessionStorage.removeItem(OIDC_TRIED);
+	// Came back without a Telegram login (cancelled or failed): don't loop, use the instant sign-in.
+	if (sessionStorage.getItem(OIDC_TRIED)) {
+		sessionStorage.removeItem(OIDC_TRIED);
+		return signIn(wa);
+	}
+	sessionStorage.setItem(OIDC_TRIED, '1');
+	// Leaves the page for Telegram's login; Supabase brings the player back to /auth/telegram/.
+	telegram.update((s) => ({ ...s, signingIn: true, error: null }));
+	await startTelegramLogin();
 }
 
 function applyInsets(wa: WebApp) {
