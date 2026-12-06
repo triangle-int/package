@@ -6,6 +6,7 @@
 	import { game } from '#lib/game.svelte.ts';
 	import { avatarImage } from '#lib/images.ts';
 	import { num } from '#lib/format.ts';
+	import { walk } from '#lib/walk.svelte.ts';
 	import Sheet from '../Sheet.svelte';
 
 	let push = $state<PushState>('unsupported');
@@ -44,6 +45,11 @@
 		{:else}
 			<p class="muted">This browser doesn’t support them.</p>
 		{/if}
+	</div>
+	<div class="card">
+		<b>Walk with GPS</b>
+		<small class="muted">Your character follows your phone while this is on. Taxis and planes work either way.</small>
+		<button class={walk.on ? 'secondary' : ''} onclick={() => walk.toggle()}>{walk.on ? 'Turn off' : 'Turn on'}</button>
 	</div>
 	<button class="secondary" onclick={() => supabase.auth.signOut().then(() => location.reload())}>Sign out</button>
 </Sheet>

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { eq, sql } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { cellCenter, cellOf, cellsInRadius, config, factoryUpgradeResources, resourcesOfLevel } from "@package/game";
 import { makeUser } from "./db";
 import { db } from "../src/db";
@@ -14,7 +14,9 @@ import { addToBuilding } from "../src/game/inventory";
 import { drain } from "../src/game/jobs";
 import { buyTrade, setTradePrice, soloBuy, soloSell } from "../src/game/markets";
 import { createSchedule, deliveryTargets, sendTruck, trucksInView } from "../src/game/trucks";
+import { travel, travelQuote } from "../src/game/travel";
 import { inTx } from "../src/game/tx";
+import cityRows from "@package/game/cities.json";
 
 const HOME = { lat: 42.8746, lng: 74.5698 }; // Bishkek
 const near = (dLat: number, dLng = 0) => ({ lat: HOME.lat + dLat, lng: HOME.lng + dLng });
@@ -252,5 +254,54 @@ describe("build radius", () => {
   test("can't build far from your last location", async () => {
     const id = await newPlayer();
     expect(await code(inTx((tx, fx) => buildBusiness(tx, fx, id, near(0.02))))).toBe("tooFarAway");
+  });
+});
+
+describe("travel", () => {
+  const position = async (id: string) =>
+    (await db.select().from(entity).where(and(eq(entity.ownerId, id), eq(entity.kind, "player"))))[0];
+  const arrive = async (id: string) => {
+    const e = await position(id);
+    await db.update(job).set({ runAt: new Date(0) }).where(eq(job.key, `travel:${e.id}`));
+    await drain();
+  };
+
+  test("taxi: pays, can't build or walk on the way, arrives", async () => {
+    const id = await newPlayer();
+    const to = near(0.05, 0.31);
+    const before = await money(id);
+    const q = await db.transaction((tx) => travelQuote(tx, id, { mode: "taxi", to }));
+    const t = await inTx((tx, fx) => travel(tx, fx, id, { mode: "taxi", to }));
+    expect(t.cost).toBe(q.cost);
+    expect(await money(id)).toBe(before - BigInt(q.cost));
+    expect(await code(inTx((tx, fx) => buildStorage(tx, fx, id, HOME)))).toBe("travelling");
+    expect(await code(go(id, near(0.001)))).toBe("travelling");
+    expect(await code(inTx((tx, fx) => travel(tx, fx, id, { mode: "taxi", to: HOME })))).toBe("travelling");
+    expect((await me(db, id))!.travel).not.toBeNull();
+    await arrive(id);
+    const e = await position(id);
+    expect(e.lat).toBeCloseTo(to.lat, 6);
+    expect(e.arrivesAt).toBeNull();
+    expect((await me(db, id))!.travel).toBeNull();
+    await inTx((tx, fx) => buildStorage(tx, fx, id, to));
+  });
+
+  test("taxi has a range; planes fly between cities", async () => {
+    const id = await newPlayer();
+    await setMoney(id, 1_000_000);
+    expect(await code(inTx((tx, fx) => travel(tx, fx, id, { mode: "taxi", to: near(2) })))).toBe("tooFarForTaxi");
+    const rows = cityRows as [string, string, number, number, number][];
+    const almaty = rows.findIndex((r) => r[0] === "Almaty");
+    const bishkek = rows.findIndex((r) => r[0] === "Bishkek");
+    expect(await code(inTx((tx, fx) => travel(tx, fx, id, { mode: "plane", cityId: bishkek })))).toBe("sameCity");
+    const t = await inTx((tx, fx) => travel(tx, fx, id, { mode: "plane", cityId: almaty }));
+    expect(t.arrivesAt.getTime() - t.departsAt.getTime()).toBeGreaterThan(20 * 60_000);
+    await arrive(id);
+    const e = await position(id);
+    expect(e.lat).toBeCloseTo(rows[almaty][2], 4);
+
+    // No airport in the middle of the ocean.
+    await go(id, { lat: 0, lng: -140 });
+    expect(await code(inTx((tx, fx) => travel(tx, fx, id, { mode: "plane", cityId: bishkek })))).toBe("noAirport");
   });
 });

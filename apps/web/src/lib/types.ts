@@ -17,6 +17,8 @@ export type Me = {
 	tutorial: string | null;
 	inventory: { storages: { id: number; slot: number; items: Stack[] }[]; market: Stack[] };
 	boosters: { type: string; endsAt: string }[];
+	/** A taxi ride or flight in progress; lat/lng is where it started. */
+	travel: { from: Coords; to: Coords; departsAt: string; arrivesAt: string } | null;
 };
 
 export type Building = {

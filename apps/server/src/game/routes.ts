@@ -22,6 +22,7 @@ import { buyTrade, getMarket, listTrades, myTrades, setTradePrice, soloBuy, solo
 import { assertNotBanned } from "./player";
 import { refresh } from "./sync";
 import { createSchedule, deliveryTargets, mySchedules, quote, removeSchedule, sendTruck, trucksInView, type Order } from "./trucks";
+import { travel, travelQuote, type Trip } from "./travel";
 import { inTx, type Effects } from "./tx";
 
 type Ctx = {
@@ -33,6 +34,12 @@ type Ctx = {
   body: () => Promise<Record<string, unknown>>;
 };
 type MutCtx = Ctx & { tx: Tx; fx: Effects };
+
+function trip(b: Record<string, unknown>): Trip {
+  if (b.mode === "taxi") return { mode: "taxi", to: coords((b.to ?? {}) as Record<string, unknown>) };
+  if (b.mode === "plane") return { mode: "plane", cityId: int(b.cityId, "cityId", 0) };
+  return fail("invalid_mode", 400);
+}
 
 function context(req: Request & { params?: Record<string, string> }, user: AuthUser): Ctx {
   const params = req.params ?? {};
@@ -211,6 +218,15 @@ export const gameRoutes = {
   "/api/boosters/activate": {
     POST: act(async ({ tx, user, body }) => activateBooster(tx, user.id, str((await body()).name, "name", 64))),
   },
+
+  // ---- Travel
+  "/api/travel/quote": {
+    POST: read(async ({ user, body }) => {
+      const t = trip(await body());
+      return db.transaction((tx) => travelQuote(tx, user.id, t));
+    }),
+  },
+  "/api/travel": { POST: act(async ({ tx, fx, user, body }) => travel(tx, fx, user.id, trip(await body()))) },
 
   // ---- Trucks
   "/api/trucks/targets": { GET: read(({ user }) => deliveryTargets(db, user.id)) },

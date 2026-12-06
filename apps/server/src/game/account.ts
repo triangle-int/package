@@ -37,13 +37,26 @@ export async function me(q: Q, userId: string) {
     listBoosters(q, userId),
     playerPosition(q, userId),
   ]);
-  return { ...p, lat: at?.lat ?? 0, lng: at?.lng ?? 0, inventory, boosters };
+  const travel =
+    at?.arrivesAt && at.departsAt
+      ? {
+          from: { lat: at.lat, lng: at.lng },
+          to: { lat: at.toLat!, lng: at.toLng! },
+          departsAt: at.departsAt,
+          arrivesAt: at.arrivesAt,
+        }
+      : null;
+  return { ...p, lat: at?.lat ?? 0, lng: at?.lng ?? 0, travel, inventory, boosters };
 }
 
-/** Moves the player's marker. The app sends this at most every few seconds. */
+/**
+ * Walking with GPS, for players who turn it on. The app sends this at most every
+ * few seconds. Taxi and plane trips are in travel.ts.
+ */
 export async function setLocation(tx: Tx, userId: string, at: { lat: number; lng: number }) {
   const p = await lockPlayer(tx, userId);
   const prev = await playerPosition(tx, p.id);
+  if (prev?.arrivesAt) fail("travelling");
   if (prev) {
     // Anticheat as before: flag jumps over 1 km at more than 100 m/s. Logged for review only.
     const metres = distance(prev, at);

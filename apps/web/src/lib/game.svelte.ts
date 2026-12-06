@@ -1,4 +1,4 @@
-import { areasForView, BOOSTER } from '@package/game';
+import { areasForView, BOOSTER, travelPosition } from '@package/game';
 import { supabase } from './auth';
 import { ApiError, get } from './api';
 import { errorText } from './errors';
@@ -16,6 +16,7 @@ export type Panel =
 	| { kind: 'trades' }
 	| { kind: 'solo' }
 	| { kind: 'boosters' }
+	| { kind: 'travel'; to?: { lat: number; lng: number } }
 	| { kind: 'profile' };
 
 type Toast = { id: number; text: string; tone: 'info' | 'error' | 'good' };
@@ -28,8 +29,26 @@ class Game {
 	players = $state<OnlinePlayer[]>([]);
 	/** Centre of the map view (new players start here). */
 	center = $state<{ lat: number; lng: number } | null>(null);
-	/** Where the player's character is. Game state on the server; no GPS. */
-	position = $derived(this.me ? { lat: this.me.lat, lng: this.me.lng } : null);
+	/** Ticks every second while travelling, so the character moves along. */
+	now = $state(Date.now());
+	travel = $derived(
+		this.me?.travel
+			? {
+					from: this.me.travel.from,
+					to: this.me.travel.to,
+					departsAt: new Date(this.me.travel.departsAt).getTime(),
+					arrivesAt: new Date(this.me.travel.arrivesAt).getTime()
+				}
+			: null
+	);
+	/** Where the player's character is: game state on the server, moved by taxi, plane or (opted in) GPS. */
+	position = $derived(
+		this.travel
+			? travelPosition(this.travel, this.now)
+			: this.me
+				? { lat: this.me.lat, lng: this.me.lng }
+				: null
+	);
 	panel = $state<Panel | null>(null);
 	history: Panel[] = [];
 	toasts = $state<Toast[]>([]);
@@ -45,6 +64,15 @@ class Game {
 	boosters = $derived(
 		new Set((this.me?.boosters ?? []).filter((b) => new Date(b.endsAt).getTime() > Date.now()).map((b) => b.type))
 	);
+
+	constructor() {
+		// While a trip is on, move the character and pick up the arrival a moment after it lands.
+		setInterval(() => {
+			if (!this.travel) return;
+			this.now = Date.now();
+			if (this.now > this.travel.arrivesAt + 2000 && this.now % 5000 < 1000) this.loadMe().catch(() => {});
+		}, 1000);
+	}
 
 	open(p: Panel) {
 		if (this.panel) this.history.push(this.panel);
