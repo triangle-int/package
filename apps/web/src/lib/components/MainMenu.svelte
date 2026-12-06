@@ -11,6 +11,8 @@
 	import Gem from './Gem.svelte';
 	import Logo from './Logo.svelte';
 	import { openTelegramLink } from '#lib/telegram.ts';
+	import { music } from '#lib/music.svelte.ts';
+	import Icon from './Icon.svelte';
 
 	/** The game's Telegram news channel. */
 	const NEWS_URL = 'https://t.me/packagegame_news';
@@ -39,6 +41,7 @@
 
 	let timer: ReturnType<typeof setInterval>;
 	onMount(() => {
+		music.start();
 		show(index);
 		setTimeout(() => (dark = false), 350);
 		timer = setInterval(() => {
@@ -59,6 +62,7 @@
 
 	function play() {
 		clearInterval(timer);
+		music.finish();
 		leaving = true;
 		game.showcase = null;
 		setTimeout(() => (game.menu = false), 380);
@@ -93,10 +97,12 @@
 				</div>
 			{/if}
 			<button class="play" disabled={loading} onclick={play}>{loading ? 'Loading…' : me ? 'Continue' : 'Play'}</button>
-			<button class="news" onclick={() => openTelegramLink(NEWS_URL)}>
-				<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M21 4L3 11l6 2 2 6 3-4 5 4z M9 13l8-6" /></svg>
-				News
-			</button>
+			<div class="row">
+				<button class="news" onclick={() => openTelegramLink(NEWS_URL)}><Icon name="news" size={16} /> News</button>
+				<button class="sound" onclick={() => music.toggle()} aria-label={music.on ? 'Turn music off' : 'Turn music on'} aria-pressed={music.on}>
+					<Icon name={music.on ? 'sound' : 'muted'} size={18} />
+				</button>
+			</div>
 		</div>
 		{#if $session}
 			<button class="link" onclick={() => supabase.auth.signOut()}>Sign out</button>
@@ -277,7 +283,8 @@
 		min-height: 50px;
 		font-size: 16px;
 	}
-	.news {
+	.news,
+	.sound {
 		display: flex;
 		align-items: center;
 		justify-content: center;
@@ -290,6 +297,16 @@
 		color: var(--c-text);
 		font-size: var(--t-sm);
 		font-weight: 500;
+		padding: 0 var(--s-5);
+	}
+	.sound {
+		flex: none;
+		width: 40px;
+		padding: 0;
+		color: var(--c-text-2);
+	}
+	.sound[aria-pressed='true'] {
+		color: var(--c-text);
 	}
 	@keyframes rise {
 		from {
