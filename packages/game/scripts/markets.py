@@ -27,7 +27,8 @@ FIELDS = ['::type', '::id', '::lat', '::lon', 'name', 'name:en', 'name:ru', 'ame
 
 
 def overpass(selector):
-    q = '[out:csv(%s;true;"\\t")][timeout:1800][maxsize:2147483648];%s;out center;' % (','.join(FIELDS), selector)
+    fields = ','.join(f if f.startswith('::') else '"%s"' % f for f in FIELDS)
+    q = '[out:csv(%s;true;"\\t")][timeout:900][maxsize:1073741824];%s;out center;' % (fields, selector)
     body = urllib.parse.urlencode({'data': q}).encode()
     for attempt in range(12):
         url = MIRRORS[attempt % len(MIRRORS)]
