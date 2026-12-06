@@ -146,7 +146,7 @@
 		position: relative;
 		display: flex;
 		justify-content: center;
-		padding-top: calc(env(safe-area-inset-top) + 10px);
+		padding-top: calc(var(--safe-top) + 10px);
 		box-sizing: border-box;
 	}
 	.kb .window {
@@ -166,7 +166,7 @@
 		display: flex;
 		flex-direction: column;
 		gap: var(--s-4);
-		padding: var(--s-5) var(--s-5) calc(env(safe-area-inset-bottom) + var(--s-3));
+		padding: var(--s-5) var(--s-5) calc(var(--safe-bottom) + var(--s-3));
 		border-radius: var(--r-lg) var(--r-lg) 0 0;
 		border-bottom: 0;
 		box-sizing: border-box;
@@ -175,7 +175,7 @@
 		flex: 1;
 		max-height: none;
 		border-radius: 0;
-		padding-top: calc(env(safe-area-inset-top) + var(--s-4));
+		padding-top: calc(var(--safe-top) + var(--s-4));
 	}
 	header {
 		display: flex;

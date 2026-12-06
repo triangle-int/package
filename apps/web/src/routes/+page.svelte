@@ -49,7 +49,7 @@
 <style>
 	.loading {
 		position: fixed;
-		bottom: calc(env(safe-area-inset-bottom) + 24px);
+		bottom: calc(var(--safe-bottom) + 24px);
 		left: 50%;
 		transform: translateX(-50%);
 		color: var(--c-text-2);

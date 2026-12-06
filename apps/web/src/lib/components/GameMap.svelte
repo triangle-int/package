@@ -664,12 +664,12 @@
 	.map {
 		position: fixed;
 		inset: 0;
-		bottom: calc(-1 * env(safe-area-inset-bottom));
+		bottom: calc(-1 * var(--safe-bottom));
 		background: #000;
 	}
 	.map :global(.maplibregl-ctrl-bottom-left),
 	.map :global(.maplibregl-ctrl-bottom-right) {
-		bottom: env(safe-area-inset-bottom);
+		bottom: var(--safe-bottom);
 	}
 	:global(.me.flying)::after,
 	:global(.me.riding)::after,

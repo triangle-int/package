@@ -79,7 +79,7 @@
 <style>
 	.top {
 		position: fixed;
-		top: calc(env(safe-area-inset-top) + 8px);
+		top: calc(var(--safe-top) + 8px);
 		left: 8px;
 		right: 8px;
 		max-width: 520px;
@@ -179,7 +179,7 @@
 	}
 	.trip {
 		position: fixed;
-		top: calc(env(safe-area-inset-top) + 68px);
+		top: calc(var(--safe-top) + 68px);
 		left: 0;
 		right: 0;
 		width: fit-content;
@@ -198,7 +198,7 @@
 	}
 	.offline {
 		position: fixed;
-		top: calc(env(safe-area-inset-top) + 68px);
+		top: calc(var(--safe-top) + 68px);
 		right: 8px;
 		display: flex;
 		align-items: center;
@@ -219,7 +219,7 @@
 	.recenter {
 		position: fixed;
 		right: 10px;
-		bottom: calc(env(safe-area-inset-bottom) + 86px);
+		bottom: calc(var(--safe-bottom) + 86px);
 		width: 44px;
 		height: 44px;
 		padding: 0;
@@ -231,7 +231,7 @@
 		position: fixed;
 		left: 8px;
 		right: 8px;
-		bottom: calc(env(safe-area-inset-bottom) + 8px);
+		bottom: calc(var(--safe-bottom) + 8px);
 		max-width: 440px;
 		margin: 0 auto;
 		display: flex;

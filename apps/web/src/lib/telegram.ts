@@ -23,9 +23,14 @@ type WebApp = {
 	setBottomBarColor?(c: string): void;
 	openInvoice(url: string, cb?: (status: InvoiceStatus) => void): void;
 	openTelegramLink?(url: string): void;
+	isFullscreen?: boolean;
+	safeAreaInset?: Insets;
+	contentSafeAreaInset?: Insets;
+	onEvent?(event: string, cb: () => void): void;
 	BackButton: { show(): void; hide(): void; onClick(f: () => void): void; offClick(f: () => void): void };
 	HapticFeedback?: { impactOccurred(s: 'light' | 'medium' | 'heavy'): void; notificationOccurred(t: 'error' | 'success' | 'warning'): void };
 };
+type Insets = { top: number; bottom: number; left: number; right: number };
 export type InvoiceStatus = 'paid' | 'cancelled' | 'failed' | 'pending';
 
 declare global {
@@ -84,8 +89,21 @@ export async function initTelegram() {
 		wa.setBackgroundColor?.(BG);
 	}
 	if (wa.isVersionAtLeast('7.10')) wa.setBottomBarColor?.(BG);
+	// Fullscreen mode (BotFather launch mode): Telegram draws its Close and menu
+	// buttons over the page, so top UI moves below them via --safe-top/--safe-bottom.
+	applyInsets(wa);
+	for (const e of ['safeAreaChanged', 'contentSafeAreaChanged', 'fullscreenChanged', 'viewportChanged'])
+		wa.onEvent?.(e, () => applyInsets(wa));
 	telegram.set({ active: true, signingIn: false, error: null });
 	await signIn(wa);
+}
+
+function applyInsets(wa: WebApp) {
+	const top = (wa.safeAreaInset?.top ?? 0) + (wa.contentSafeAreaInset?.top ?? 0);
+	const bottom = (wa.safeAreaInset?.bottom ?? 0) + (wa.contentSafeAreaInset?.bottom ?? 0);
+	const root = document.documentElement.style;
+	root.setProperty('--safe-top', `max(env(safe-area-inset-top), ${top}px)`);
+	root.setProperty('--safe-bottom', `max(env(safe-area-inset-bottom), ${bottom}px)`);
 }
 
 const tgEmail = (id: number) => `tg${id}@telegram.packagegame.com`;
