@@ -13,7 +13,9 @@ The full game from the original app, on the new stack:
 - **Sign-in**: Supabase Auth with emailed codes; Sign in with Apple turns on when the provider is enabled in Supabase.
 - **Web push**: trucks arriving, sales and factory fees, from the Bun server (VAPID).
 
-No GPS: you pick where to start when you create your player. Moving around (taxi and plane, plus optional GPS walking) comes next.
+- **Travel without GPS**: pick where to start, then take a taxi (tap anywhere outside your circle, up to 60 km) or a plane from the city you're in to any city with 100k+ people. Players whose GPS works can turn on **Walk with GPS** in Profile. Prices and speeds are in `packages/game/src/travel.ts`.
+
+City data: [GeoNames](https://www.geonames.org/) (CC BY 4.0), cities with 100k+ people, in `packages/game/src/cities.json`.
 
 ## Layout
 

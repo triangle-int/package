@@ -75,6 +75,7 @@ async function place(
   details: Omit<typeof building.$inferInsert, "id"> = {},
 ) {
   const here = await playerPosition(tx, p.id);
+  if (here?.arrivesAt) fail("travelling");
   if (!here || distance(here, at) > BUILD_RADIUS_M + BUILD_SLACK_M) fail("tooFarAway");
   await charge(tx, p, boostedCost(await activeBoosters(tx, p.id), cost));
   const b = (await insertBuilding(tx, at, { ...e, ownerId: p.id }, details)) ?? fail("cellTaken");

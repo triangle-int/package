@@ -13,6 +13,7 @@
 	import SoloSheet from './sheets/SoloSheet.svelte';
 	import BoostersSheet from './sheets/BoostersSheet.svelte';
 	import ProfileSheet from './sheets/ProfileSheet.svelte';
+	import TravelSheet from './sheets/TravelSheet.svelte';
 
 	const p = $derived(game.panel);
 </script>
@@ -39,6 +40,8 @@
 			<SoloSheet />
 		{:else if p.kind === 'boosters'}
 			<BoostersSheet />
+		{:else if p.kind === 'travel'}
+			<TravelSheet to={p.to} />
 		{:else if p.kind === 'profile'}
 			<ProfileSheet />
 		{/if}

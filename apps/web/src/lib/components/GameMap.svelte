@@ -152,9 +152,10 @@
 			}
 			const at = { lat: e.lngLat.lat, lng: e.lngLat.lng };
 			if (!game.position) return;
-			if (distance(game.position, at) > BUILD_RADIUS_M) return game.toast('Tap inside the yellow circle to build.');
 			game.close();
-			game.open({ kind: 'build', at });
+			// Inside the circle you build; anywhere else, a taxi takes you there.
+			if (game.travel || distance(game.position, at) > BUILD_RADIUS_M) game.open({ kind: 'travel', to: at });
+			else game.open({ kind: 'build', at });
 		});
 		map.on('mouseenter', 'buildings', () => (map.getCanvas().style.cursor = 'pointer'));
 		map.on('mouseleave', 'buildings', () => (map.getCanvas().style.cursor = ''));
@@ -248,7 +249,7 @@
 			div.append(img);
 			me = new maplibregl.Marker({ element: div }).setLngLat(ll).addTo(map);
 		} else me.setLngLat(ll);
-		source('radius')?.setData(fc([circle(g, BUILD_RADIUS_M)]));
+		source('radius')?.setData(game.travel ? empty : fc([circle(g, BUILD_RADIUS_M)]));
 		if (follow) map.easeTo({ center: ll, zoom: Math.max(map.getZoom(), 15.5) });
 	});
 
@@ -259,7 +260,9 @@
 
 	$effect(() => {
 		if (!ready) return;
-		const at = game.panel?.kind === 'build' ? game.panel.at : null;
+		// A pin where you'll build, where a taxi would take you, or where you're headed.
+		const p = game.panel;
+		const at = p?.kind === 'build' ? p.at : p?.kind === 'travel' && p.to && !game.travel ? p.to : (game.travel?.to ?? null);
 		if (!at) {
 			pinMarker?.remove();
 			pinMarker = null;

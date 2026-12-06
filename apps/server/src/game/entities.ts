@@ -77,7 +77,16 @@ export async function lockBuilding(tx: Tx, id: number, ownerId: string, kind?: B
 /** Where a player is: their `player` entity. */
 export async function playerPosition(q: Q, playerId: string) {
   const [e] = await q
-    .select({ id: entity.id, lat: entity.lat, lng: entity.lng, updatedAt: entity.updatedAt })
+    .select({
+      id: entity.id,
+      lat: entity.lat,
+      lng: entity.lng,
+      toLat: entity.toLat,
+      toLng: entity.toLng,
+      departsAt: entity.departsAt,
+      arrivesAt: entity.arrivesAt,
+      updatedAt: entity.updatedAt,
+    })
     .from(entity)
     .where(and(eq(entity.ownerId, playerId), eq(entity.kind, "player")));
   return e ?? null;

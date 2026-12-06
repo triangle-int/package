@@ -2,7 +2,12 @@
 	import { config } from '@package/game';
 	import { game } from '#lib/game.svelte.ts';
 	import { avatarImage } from '#lib/images.ts';
-	import { num } from '#lib/format.ts';
+	import { duration, num } from '#lib/format.ts';
+
+	import { onMount } from 'svelte';
+	import { walk } from '#lib/walk.svelte.ts';
+
+	onMount(() => walk.resume());
 
 	let { onRecenter }: { onRecenter: () => void } = $props();
 
@@ -28,6 +33,7 @@
 
 <nav class="side">
 	<button onclick={onRecenter} aria-label="Go to my character">◎</button>
+	<button onclick={() => game.open({ kind: 'travel' })} aria-label="Travel">🚕</button>
 	<button onclick={() => game.open({ kind: 'inventory' })} aria-label="Inventory">📦</button>
 	<button onclick={() => game.open({ kind: 'routes' })} aria-label="Deliveries">🚚</button>
 	<button onclick={() => game.open({ kind: 'trades' })} aria-label="Player market">🏪</button>
@@ -36,6 +42,12 @@
 		⚡{#if game.boosters.size}<i>{game.boosters.size}</i>{/if}
 	</button>
 </nav>
+
+{#if game.travel}
+	<button class="trip" onclick={() => game.open({ kind: 'travel' })}>
+		On your way · {duration((game.travel.arrivesAt - game.now) / 1000)}
+	</button>
+{/if}
 
 {#if !game.connected}
 	<div class="offline">Reconnecting…</div>
@@ -137,6 +149,17 @@
 		font-size: 11px;
 		border-radius: 8px;
 		padding: 1px 5px;
+	}
+	.trip {
+		position: fixed;
+		top: calc(env(safe-area-inset-top) + 74px);
+		left: 50%;
+		transform: translateX(-50%);
+		width: auto;
+		padding: 6px 14px;
+		border-radius: 14px;
+		font-size: 14px;
+		z-index: 5;
 	}
 	.offline {
 		position: fixed;

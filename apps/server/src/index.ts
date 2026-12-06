@@ -10,6 +10,7 @@ import { telegramRoutes } from "./telegram/routes";
 // Job handlers register themselves on import.
 import "./game/factory";
 import "./game/trucks";
+import "./game/travel";
 
 const port = Number(process.env.PORT ?? 3000);
 const webRoot = process.env.WEB_ROOT ?? join(import.meta.dir, "../../web/build");
