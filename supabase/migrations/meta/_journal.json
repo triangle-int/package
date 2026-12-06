@@ -43,6 +43,20 @@
       "when": 1796592670650,
       "tag": "20261206213110_cells_res10",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1796594512441,
+      "tag": "20261206220152_bazaar",
+      "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1796595177761,
+      "tag": "20261206221257_social",
+      "breakpoints": true
     }
   ]
 }

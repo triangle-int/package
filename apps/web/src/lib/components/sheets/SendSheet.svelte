@@ -40,7 +40,7 @@
 
 	const name = (b: Building) =>
 		b.kind === 'market'
-			? `Market ${b.level}`
+			? (b.name ?? 'Market')
 			: b.kind === 'storage'
 				? `Storage ${b.level + 1}`
 				: b.resource
@@ -114,18 +114,18 @@
 		stock = [];
 		if (!f) return;
 		if (f.kind === 'market') {
-			stock = (game.me?.inventory.market ?? []).filter((i) => itemByName.get(i.name)?.group === f.level);
+			stock = (game.me?.inventory.market ?? []).filter((i) => i.marketId === f.id && i.count > 0).map((i) => ({ name: i.name, count: i.count }));
 			return;
 		}
 		const path = f.kind === 'factory' ? `/api/factory/${f.id}` : `/api/storage/${f.id}`;
 		get<{ inventory: Stack[] }>(path).then((d) => (stock = d.inventory.filter((i) => i.count > 0)), (e) => game.fail(e));
 	});
 
-	// Markets only take their own resource group.
+	// Markets take any resource.
 	const sendable = $derived(
 		stock.filter((i) => {
 			const item = itemByName.get(i.name);
-			return !to || to.kind !== 'market' || (item?.type === 'resource' && item.group === to.level);
+			return !to || to.kind !== 'market' || item?.type === 'resource';
 		})
 	);
 	$effect(() => {
@@ -199,7 +199,7 @@
 				<p class="muted">
 					{slot === 'from'
 						? 'Nothing can be sent from here yet. Build a factory or a storage first.'
-						: 'Nowhere to send this. Build a storage, or a market will appear near your factory.'}
+						: 'Nowhere to send this. Build a storage, or pick a market on the map.'}
 				</p>
 			{:else}
 				<div class="strip">

@@ -18,8 +18,25 @@ import {
 import { collectBusiness, collectSatellite, getBusiness, upgradeBusiness } from "./business";
 import { getFactory, setFactoryResource, toggleFactory, upgradeFactory } from "./factory";
 import { buildingStock } from "./inventory";
-import { buyTrade, getMarket, listTrades, myTrades, setTradePrice, soloBuy, soloCatalog, soloSell } from "./markets";
+import {
+  buyTrade,
+  catalog,
+  getMarket,
+  homeMarket,
+  itemOffers,
+  myOrders,
+  myShop,
+  listShops,
+  rateOrder,
+  setFollow,
+  setTradePrice,
+  shopProfile,
+  soloBuy,
+  soloCatalog,
+  soloSell,
+} from "./markets";
 import { assertNotBanned } from "./player";
+import { createPost, feed, myPosts, promotePost, promoQuote } from "./social";
 import { refresh } from "./sync";
 import { createSchedule, deliveryTargets, mySchedules, quote, removeSchedule, sendTruck, trucksInView, type Order } from "./trucks";
 import { boardTaxi, cancelTaxi, stopWalk, travel, travelQuote, type Trip } from "./travel";
@@ -116,6 +133,10 @@ const order = (b: Record<string, unknown>): Order => ({
 });
 
 const count = (v: unknown) => int(v, "count", 1, 1_000_000_000);
+const uuid = (v: unknown) => {
+  const s = str(v, "shop", 36);
+  return /^[0-9a-f-]{36}$/i.test(s) ? s : fail("invalid_shop", 400);
+};
 
 export const gameRoutes = {
   // ---- Account
@@ -193,22 +214,58 @@ export const gameRoutes = {
 
   // ---- Markets, trades, solo market
   "/api/market/:id": { GET: read(({ user, id }) => getMarket(db, user.id, id())) },
-  "/api/trades": {
-    GET: read(({ query }) =>
-      listTrades(
-        db,
-        int(query.get("page") ?? 0, "page", 0, 10_000),
-        (query.get("resources") ?? "").split(",").filter(Boolean).slice(0, 50),
-        (query.get("nickname") ?? "").slice(0, 15),
-      ),
+  // The Bazaar: shops, item offers (here, across town, other cities), orders, your shop.
+  "/api/bazaar/home": { GET: read(({ user }) => homeMarket(db, user.id)) },
+  "/api/bazaar/catalog": { GET: read(() => catalog(db)) },
+  "/api/bazaar/shops": {
+    GET: read(({ user, query }) => {
+      const f = query.get("filter");
+      const filter = f === "following" || f === "top" || f === "all" ? f : "city";
+      return listShops(db, user.id, filter, int(query.get("page") ?? 0, "page", 0, 1000));
+    }),
+  },
+  "/api/bazaar/shops/:shop": {
+    GET: read(({ user, params }) => shopProfile(db, user.id, uuid(params.shop))),
+  },
+  "/api/bazaar/shops/:shop/follow": {
+    POST: act(async ({ tx, user, params, body }) => setFollow(tx, user.id, uuid(params.shop), bool((await body()).on, "on"))),
+  },
+  "/api/bazaar/items/:name": {
+    GET: read(({ user, params, query }) =>
+      itemOffers(db, user.id, str(params.name, "name", 64), query.get("to") ? int(query.get("to"), "to", 1) : undefined),
     ),
   },
-  "/api/trades/mine": { GET: read(({ user }) => myTrades(db, user.id)) },
+  "/api/bazaar/orders": { GET: read(({ user }) => myOrders(db, user.id)) },
+  "/api/bazaar/orders/:id/rate": {
+    POST: act(async ({ tx, user, id, body }) => rateOrder(tx, user.id, id(), int((await body()).rating, "rating", 1, 5))),
+  },
+  "/api/bazaar/mine": { GET: read(({ user }) => myShop(db, user.id)) },
+  // Feed: posts about listings (ready-made lines), paid promotions.
+  "/api/bazaar/feed": { GET: read(({ user }) => feed(db, user.id)) },
+  "/api/bazaar/posts": {
+    GET: read(({ user }) => myPosts(db, user.id)),
+    POST: act(async ({ tx, user, body }) => {
+      const b = await body();
+      return createPost(tx, user.id, int(b.tradeId, "tradeId", 1), str(b.template, "template", 16));
+    }),
+  },
+  "/api/bazaar/posts/:id/quote": {
+    GET: read(({ user, id, query }) => promoQuote(db, user.id, id(), int(query.get("hours") ?? 3, "hours", 1, 12))),
+  },
+  "/api/bazaar/posts/:id/promote": {
+    POST: act(async ({ tx, user, id, body }) => {
+      const b = await body();
+      return promotePost(tx, user.id, id(), str(b.audience, "audience", 16) as "city" | "country" | "followers", int(b.hours, "hours", 1, 12));
+    }),
+  },
   "/api/trades/:id/price": {
-    POST: act(async ({ tx, user, id, body }) => setTradePrice(tx, user.id, id(), int((await body()).price, "price", 1, 1_000_000_000))),
+    POST: act(async ({ tx, user, id, body }) => setTradePrice(tx, user.id, id(), int((await body()).price, "price", 0, 1_000_000_000))),
   },
   "/api/trades/:id/buy": {
-    POST: act(async ({ tx, fx, user, id, body }) => buyTrade(tx, fx, user.id, id(), count((await body()).count))),
+    POST: act(async ({ tx, fx, user, id, body }) => {
+      const b = await body();
+      return buyTrade(tx, fx, user.id, id(), count(b.count), b.toMarketId == null ? undefined : int(b.toMarketId, "toMarketId", 1));
+    }),
   },
   "/api/solo": { GET: read(() => soloCatalog()) },
   "/api/solo/buy": {

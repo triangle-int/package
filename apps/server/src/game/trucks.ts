@@ -19,9 +19,9 @@ import { building } from "../db/schema";
 import { notify, toAreas } from "./events";
 import { refresh } from "./sync";
 import { tickFactory } from "./factory";
-import { addToBuilding, takeFromBuilding, takeFromPlayer } from "./inventory";
+import { addToBuilding, takeFromBuilding } from "./inventory";
 import { cancel, onJob, schedule } from "./jobs";
-import { addToTrade } from "./markets";
+import { addToTrade, takeFromTrade } from "./markets";
 import { activeBoosters, charge, lockPlayer, type Player } from "./player";
 import type { Effects } from "./tx";
 import { live } from "./live";
@@ -55,21 +55,20 @@ export async function quote(tx: Tx, playerId: string, o: Order) {
   return { ...r, from: { lat: from.lat, lng: from.lng }, to: { lat: to.lat, lng: to.lng }, route: road?.route ?? null };
 }
 
-/** Sends a delivery. Market legs must carry that market's resource group. */
+/** Sends a delivery. Every market takes every good; goods sent from a market come out of your stock there. */
 export async function sendTruck(tx: Tx, fx: Effects, playerId: string, o: Order, scheduleId: number | null = null) {
   const p = await lockPlayer(tx, playerId);
   const { from, to } = await endpoints(tx, p, o);
   const resource = o.resource ?? fail("invalid_resource", 400);
   const item = itemByName.get(resource);
   if (!item) fail("invalid_resource", 400);
-  for (const m of [from, to])
-    if (m.kind === "market" && (item!.type !== "resource" || item!.group !== m.level)) fail("invalidMarketResource");
+  if (to.kind === "market" && item!.type !== "resource") fail("invalidMarketResource");
 
   const road = await roadRoute(from, to);
   const route = truckRoute(distance(from, to), o.type, o.count, await activeBoosters(tx, p.id), road?.metres);
   await charge(tx, p, route.cost);
   if (from.kind === "factory") await tickFactory(tx, from);
-  if (from.kind === "market") await takeFromPlayer(tx, p.id, resource, o.count, "incorrectInventory");
+  if (from.kind === "market") await takeFromTrade(tx, p.id, from.id, resource, o.count, "incorrectInventory");
   else await takeFromBuilding(tx, from.id, resource, o.count, "incorrectInventory");
 
   const now = new Date();
@@ -100,7 +99,7 @@ onJob("truckArrive", async (tx, fx, { truckId }) => {
   if (!t) return;
   const dest = await getBuilding(tx, t.toId);
   // Destination gone (it can't be removed while a truck is inbound, but the owner's account can): drop the cargo.
-  if (dest?.kind === "market") await addToTrade(tx, t.ownerId!, t.resource, t.count);
+  if (dest?.kind === "market") await addToTrade(tx, t.ownerId!, dest.id, t.resource, t.count);
   else if (dest) await addToBuilding(tx, dest.id, t.resource, t.count);
   await tx.delete(entity).where(eq(entity.id, t.id));
   fx.push(() => refresh(t.ownerId!));
@@ -211,7 +210,7 @@ export async function trucksInView(q: Q, b: Bounds) {
   return rows.map(publicTruck);
 }
 
-/** Where a player can send from and to: their factories/storages plus markets within reach of one. */
+/** Where a player can send from and to: their factories/storages, markets within reach of one, and markets holding their goods. */
 export async function deliveryTargets(q: Q, playerId: string) {
   const own = (await selectBuildings(q).where(
     and(eq(entity.ownerId, playerId), inArray(entity.kind, ["factory", "storage"])),
@@ -220,7 +219,8 @@ export async function deliveryTargets(q: Q, playerId: string) {
     and(
       eq(entity.kind, "market"),
       sql`exists (select 1 from entity o where o.owner_id = ${playerId} and o.kind in ('factory', 'storage')
-        and extensions.st_dwithin(o.geog, ${entity.geog}, ${MARKET_REACH_M}))`,
+        and extensions.st_dwithin(o.geog, ${entity.geog}, ${MARKET_REACH_M}))
+        or exists (select 1 from trade t where t.owner_id = ${playerId} and t.market_id = ${entity.id} and t.count > 0)`,
     ),
   )) as Building[];
   return { starts: [...own, ...markets], destinations: [...own.filter((b) => b.kind === "storage"), ...markets] };

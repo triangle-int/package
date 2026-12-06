@@ -6,7 +6,8 @@
     ".": "./src/index.ts",
     "./config.json": "./src/config.json",
     "./cities.json": "./src/cities.json",
-    "./airports.json": "./src/airports.json"
+    "./airports.json": "./src/airports.json",
+    "./markets.json": "./src/markets.json"
   },
   "dependencies": {
     "h3-js": "^4.5.0"
