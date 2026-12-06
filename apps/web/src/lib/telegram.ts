@@ -7,7 +7,7 @@
 import type { EmailOtpType, Provider } from '@supabase/supabase-js';
 import { writable } from 'svelte/store';
 import { post } from '#lib/api.ts';
-import { api, supabase } from '#lib/auth.ts';
+import { supabase } from '#lib/auth.ts';
 
 type WebApp = {
 	initData: string;
@@ -148,29 +148,12 @@ export async function startTelegramLogin() {
 	if (error) telegramLoginError.set('Telegram login failed. Please try again.');
 }
 
-/**
- * On /auth/telegram: finishes the login started above. Supabase has signed the
- * player in by now; the server then ties the login to their one Telegram account
- * (the Mini App's), which may mean switching to it. Returns an error message, or null.
- */
+/** On /auth/telegram: Supabase has signed the player in from the URL. Returns an error message, or null. */
 export async function completeTelegramLogin(): Promise<string | null> {
 	const params = new URLSearchParams(location.search + '&' + location.hash.slice(1));
 	if (params.get('error')) return params.get('error') === 'access_denied' ? null : 'Telegram login failed.';
-	telegram.update((s) => ({ ...s, signingIn: true, error: null }));
-	try {
-		const { data } = await supabase.auth.getSession();
-		if (!data.session) return 'Telegram login expired. Please try again.';
-		const res = await api('/api/telegram/claim', { method: 'POST' });
-		const body = await res.clone().json().catch(() => null);
-		if (!res.ok) throw new Error(body?.error ?? `HTTP ${res.status}`);
-		if (body?.tokenHash) await useSignInToken(res);
-		return null;
-	} catch (e) {
-		console.error('[telegram] login failed', e);
-		return 'Telegram login failed. Please try again.';
-	} finally {
-		telegram.update((s) => ({ ...s, signingIn: false }));
-	}
+	const { data } = await supabase.auth.getSession();
+	return data.session ? null : 'Telegram login expired. Please try again.';
 }
 
 export type GemPack = { id: string; gems: number; stars: number };
