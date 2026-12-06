@@ -113,7 +113,6 @@ export async function buildFactory(tx: Tx, fx: Effects, playerId: string, at: Co
   const [upgrade1, upgrade2, upgrade3] = sampleSize(resourcesOfLevel(1), 3).map((r) => r.name);
   const f = await place(tx, fx, p, at, config.factoryCost, { kind: "factory" }, { upgrade1, upgrade2, upgrade3 });
   await giveExperience(tx, p, config.expForFactory, fx);
-  await generateMarkets(tx, fx, f);
   return f;
 }
 
@@ -135,31 +134,6 @@ export async function removeBuilding(tx: Tx, fx: Effects, playerId: string, id: 
   await tx.execute(sql`delete from job where key = ${`factory:${b.id}`}`);
   await tx.delete(entity).where(eq(entity.id, b.id));
   fx.push(() => toAreas([b], "buildingRemoved", { id: b.id }));
-}
-
-// ---- Markets ------------------------------------------------------------------
-
-/** Every resource group gets a market within `maxMarketDistance` of each factory (as before). */
-export async function generateMarkets(tx: Tx, fx: Effects, factory: Coords) {
-  const nearby = await tx
-    .selectDistinct({ level: entity.level })
-    .from(entity)
-    .where(and(eq(entity.kind, "market"), near(factory, config.maxMarketDistance)));
-  const have = new Set(nearby.map((m) => m.level));
-  for (let group = 1; group <= maxResourceGroup; group++) {
-    if (have.has(group)) continue;
-    // A few tries in case the random cell is already built on.
-    for (let attempt = 0; attempt < 5; attempt++) {
-      const at = randomPointNear(factory, config.marketGenerationDistance);
-      const commission =
-        config.minMarketCommission + Math.random() * (config.maxMarketCommission - config.minMarketCommission);
-      const m = await insertBuilding(tx, at, { kind: "market", level: group }, { commission });
-      if (m) {
-        fx.push(() => toAreas([m], "buildingsChanged", { ids: [m.id] }));
-        break;
-      }
-    }
-  }
 }
 
 // ---- Map ------------------------------------------------------------------------

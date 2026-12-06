@@ -1,0 +1,36 @@
+name: Markets data
+# Regenerates packages/game/src/markets.json from OpenStreetMap (Overpass) and
+# commits it to the branch. Runs by hand only (Actions > Markets data > Run workflow).
+# Launch is Moscow only (city 20); clear "only" to build every city (slow, hours).
+on:
+  workflow_dispatch:
+    inputs:
+      only:
+        description: City ids from cities.json, comma separated (empty = all cities)
+        default: "20"
+      max:
+        description: Most markets per city
+        default: "12"
+
+permissions:
+  contents: write
+
+jobs:
+  markets:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.head_ref || github.ref_name }}
+      - env:
+          ONLY: ${{ inputs.only }}
+          MAX: ${{ inputs.max }}
+        run: python3 packages/game/scripts/markets.py ${ONLY:+--only "$ONLY"} --max "${MAX:-6}" packages/game/src/cities.json packages/game/src/markets.json
+      - name: Commit markets.json
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898729+github-actions[bot]@users.noreply.github.com"
+          git add packages/game/src/markets.json
+          git diff --cached --quiet || git commit -m "Regenerate markets.json from OpenStreetMap"
+          git push

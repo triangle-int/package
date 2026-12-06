@@ -26,3 +26,12 @@ export function minutes(seconds: number) {
 }
 /** A time of day on the player's clock, e.g. "19:32". */
 export const clock = (ms: number) => new Date(ms).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
+
+/** "now", "5m ago", "3h ago", "2d ago". */
+export function ago(iso: string, now = Date.now()) {
+	const s = Math.max(0, (now - new Date(iso).getTime()) / 1000);
+	if (s < 60) return 'now';
+	if (s < 3600) return `${Math.floor(s / 60)}m ago`;
+	if (s < 86400) return `${Math.floor(s / 3600)}h ago`;
+	return `${Math.floor(s / 86400)}d ago`;
+}

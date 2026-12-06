@@ -12,7 +12,10 @@ import { collectBusiness, collectSatellite, upgradeBusiness } from "../src/game/
 import { getFactory, setFactoryResource, toggleFactory, upgradeFactory } from "../src/game/factory";
 import { addToBuilding } from "../src/game/inventory";
 import { drain } from "../src/game/jobs";
-import { buyTrade, setTradePrice, soloBuy, soloSell } from "../src/game/markets";
+import { addToTrade, buyTrade, itemOffers, listShops, myOrders, myShop, rateOrder, seedMarkets, setFollow, setTradePrice, shopProfile, soloBuy, soloSell } from "../src/game/markets";
+import { placeAt } from "../src/game/entities";
+import { createPost, feed, myPosts, promotePost, promoQuote } from "../src/game/social";
+import { mixFeed, type MarketRow } from "@package/game";
 import { createSchedule, deliveryTargets, sendTruck, trucksInView } from "../src/game/trucks";
 import { boardTaxi, cancelTaxi, stopWalk, travel, travelQuote, type Trip } from "../src/game/travel";
 import { inTx } from "../src/game/tx";
@@ -32,6 +35,17 @@ const code = async (p: Promise<unknown>) => {
 const money = async (id: string) => (await db.select().from(player).where(eq(player.id, id)))[0].money;
 const go = (id: string, at: { lat: number; lng: number }) => inTx((tx) => setLocation(tx, id, at));
 const setMoney = (id: string, m: number) => db.update(player).set({ money: BigInt(m) }).where(eq(player.id, id));
+// Test markets: one in Bishkek (where test players live) and one in another city ~110 km north.
+const TEST_MARKETS: MarketRow[] = [
+  ["Bishkek Bazaar", HOME.lat + 0.004, HOME.lng, 646],
+  ["North Market", HOME.lat + 1.03, HOME.lng, 647],
+  ["Moscow Market", 55.7558, 37.6173, 20],
+];
+let seeded = false;
+const seedTestMarkets = async () => {
+  if (!seeded) await inTx((tx) => seedMarkets(tx, TEST_MARKETS));
+  seeded = true;
+};
 let n = 0;
 async function newPlayer() {
   const id = await makeUser();
@@ -88,12 +102,9 @@ describe("buildings", () => {
     expect(await code(go(id, near(0.06)).then(() => inTx((tx, fx) => buildStorage(tx, fx, id, near(0.06)))))).toBe("tooManyStorages");
   });
 
-  test("factory spawns a market for every resource group nearby", async () => {
+  test("a second factory needs a higher level", async () => {
     const id = await newPlayer();
     await go(id, near(0.5)).then(() => inTx((tx, fx) => buildFactory(tx, fx, id, near(0.5))));
-    const markets = await db.select({ level: entity.level }).from(entity).where(eq(entity.kind, "market"));
-    const groups = new Set(markets.map((m) => m.level));
-    expect(groups.size).toBe(5);
     expect(await code(go(id, near(0.51)).then(() => inTx((tx, fx) => buildFactory(tx, fx, id, near(0.51)))))).toBe("tooManyFactories");
   });
 
@@ -207,8 +218,9 @@ describe("factories, trucks and jobs", () => {
     const [stored] = await db.select().from(inventoryItem).where(eq(inventoryItem.entityId, s.id));
     expect(stored.count).toBe(50n);
 
+    await seedTestMarkets();
     const { destinations } = await deliveryTargets(db, seller);
-    const market = destinations.find((d) => d.kind === "market" && d.level === res.group)!;
+    const market = destinations.find((d) => d.kind === "market" && d.name === "North Market")!;
     expect(market).toBeDefined();
     expect(await code(inTx((tx, fx) => sendTruck(tx, fx, seller, { fromId: f.id, toId: market.id, type: 1, resource: res.name, count: 1 })))).toBe("invalidTargets");
     const toMarket = await inTx((tx, fx) => sendTruck(tx, fx, seller, { fromId: s.id, toId: market.id, type: 1, resource: res.name, count: 20 }));
@@ -216,14 +228,67 @@ describe("factories, trucks and jobs", () => {
     await drain();
     const [t] = await db.select().from(trade).where(eq(trade.ownerId, seller));
     expect(t.count).toBe(20n);
+    expect(t.marketId).toBe(market.id);
     await inTx((tx) => setTradePrice(tx, seller, t.id, 7));
 
+    // The buyer is in Bishkek: a truck brings the goods from the town up north (same airport, no flight).
     const buyer = await newPlayer();
     expect(await code(inTx((tx, fx) => buyTrade(tx, fx, seller, t.id, 1)))).toBe("ownTrade");
+    const offers = await itemOffers(db, buyer, res.name);
+    expect(offers.to.name).toBe("Bishkek Bazaar");
+    expect(offers.offers[0]).toMatchObject({ id: t.id, mode: "truck", price: 7 });
+    expect(offers.offers[0].seconds).toBeGreaterThan(3600);
+    // From Moscow it flies: truck to the airport, cargo plane, truck.
+    const moscow = (await db.select({ id: building.id }).from(building).where(eq(building.name, "Moscow Market")))[0];
+    await inTx((tx) => addToTrade(tx, seller, moscow.id, res.name, 3, 6));
+    const fly = (await itemOffers(db, buyer, res.name)).offers.find((o) => o.marketId === moscow.id)!;
+    expect(fly.mode).toBe("plane");
+    expect((await itemOffers(db, buyer, res.name)).offers.map((o) => o.mode)).toEqual(["truck", "plane"]);
     const before = await money(seller);
-    await inTx((tx, fx) => buyTrade(tx, fx, buyer, t.id, 5));
+    const bought = await inTx((tx, fx) => buyTrade(tx, fx, buyer, t.id, 5));
+    expect(bought.order.mode).toBe("truck");
     expect(await money(seller)).toBe(before + 35n);
-    expect((await me(db, buyer))!.inventory.market).toEqual([{ name: res.name, count: 5n }]);
+    expect((await me(db, buyer))!.inventory.market).toEqual([]);
+    expect((await myOrders(db, buyer))[0]).toMatchObject({ arrived: false, count: 5n });
+    await db.update(job).set({ runAt: new Date(0) }).where(eq(job.key, `order:${bought.order.id}`));
+    await drain();
+    const [got] = (await me(db, buyer))!.inventory.market;
+    expect(got).toMatchObject({ name: res.name, count: 5n, market: "Bishkek Bazaar", price: 0 });
+    await inTx((tx) => rateOrder(tx, buyer, bought.order.id, 5));
+    expect(await code(inTx((tx) => rateOrder(tx, buyer, bought.order.id, 4)))).toBe("orderNotFound");
+
+    // Resold in Bishkek, a local buyer gets it at once.
+    await inTx((tx) => setTradePrice(tx, buyer, got.id, 9));
+    const local = await newPlayer();
+    const again = await inTx((tx, fx) => buyTrade(tx, fx, local, got.id, 2));
+    expect(again.order.mode).toBe("here");
+    expect((await me(db, local))!.inventory.market[0]).toMatchObject({ name: res.name, count: 2n });
+
+    // Reputation and shops.
+    const shop = await shopProfile(db, buyer, seller);
+    expect(shop).toMatchObject({ sales: 1, sold: 5, rating: 5, listed: 2 });
+    expect(shop.review).toMatchObject({ rating: 5 });
+    await inTx((tx) => setFollow(tx, buyer, seller, true));
+    expect((await listShops(db, buyer, "following")).shops.map((x) => x.id)).toEqual([seller]);
+    expect((await listShops(db, buyer, "city")).shops.map((x) => x.id)).toEqual([buyer]);
+    expect(await code(inTx((tx) => setFollow(tx, buyer, buyer, true)))).toBe("ownShop");
+    const mine = await myShop(db, buyer);
+    expect(mine.listings[0]).toMatchObject({ price: 9, rank: 3, min: 6, max: 9 });
+    expect(mine.soldToday).toBe(2);
+  });
+
+  test("old markets hand their goods to the nearest real market", async () => {
+    await seedTestMarkets();
+    const id = await newPlayer();
+    const [old] = await db.insert(entity).values({ kind: "market", ...placeAt(near(0.003)) }).returning({ id: entity.id });
+    await db.insert(building).values({ id: old.id });
+    await db.insert(trade).values({ ownerId: id, name: "wheel", count: 4n, price: 3 });
+    await db.insert(inventoryItem).values({ playerId: id, name: "wheel", count: 6n });
+    await inTx((tx) => seedMarkets(tx, TEST_MARKETS));
+    const [t] = await db.select().from(trade).where(eq(trade.ownerId, id));
+    expect(t.count).toBe(10n);
+    expect((await db.select().from(entity).where(eq(entity.id, old.id))).length).toBe(0);
+    expect((await db.select().from(inventoryItem).where(eq(inventoryItem.playerId, id))).length).toBe(0);
   });
 
   test("schedule sends now and re-arms", async () => {
@@ -241,6 +306,54 @@ describe("factories, trucks and jobs", () => {
     expect(trucks.length).toBe(2);
     const [again] = await db.select().from(job).where(eq(job.key, `schedule:${schedule.id}`));
     expect(again.runAt.getTime()).toBeGreaterThan(Date.now() + 3500_000);
+  });
+});
+
+describe("bazaar feed", () => {
+  const bazaarId = async () => (await db.select({ id: building.id }).from(building).where(eq(building.name, "Bishkek Bazaar")))[0].id;
+  const listed = async (owner: string, name: string, price: number) => {
+    const m = await bazaarId();
+    await inTx((tx) => addToTrade(tx, owner, m, name, 20, price));
+    return (await db.select().from(trade).where(and(eq(trade.ownerId, owner), eq(trade.marketId, m), eq(trade.name, name))))[0].id;
+  };
+
+  test("posts about listings, a daily limit, paid promotions priced by demand", async () => {
+    await seedTestMarkets();
+    const [a, b, viewer] = [await newPlayer(), await newPlayer(), await newPlayer()];
+    const t = await listed(a, "wheel", 12);
+    for (const tpl of ["fresh", "deal", "bulk"]) await inTx((tx) => createPost(tx, a, t, tpl));
+    expect(await code(inTx((tx) => createPost(tx, a, t, "local")))).toBe("postLimit");
+    expect((await myPosts(db, a)).left).toBe(0);
+    expect(await code(inTx((tx) => createPost(tx, b, t, "fresh")))).toBe("tradeNotFound");
+    const tb = await listed(b, "drum", 30);
+    await inTx((tx) => setTradePrice(tx, b, tb, 0));
+    expect(await code(inTx((tx) => createPost(tx, b, tb, "fresh")))).toBe("notListed");
+    await inTx((tx) => setTradePrice(tx, b, tb, 30));
+    const { id: pb } = await inTx((tx) => createPost(tx, b, tb, "deal"));
+
+    // The viewer in Bishkek sees both shops' posts; nobody sees their own.
+    const f = await feed(db, viewer);
+    const ids = (await myPosts(db, a)).posts.map((p) => p.id);
+    expect(f.items.filter((i) => ids.includes(i.id)).length).toBe(3);
+    expect(f.items.some((i) => i.id === pb && i.onSale && i.livePrice === 30)).toBe(true);
+    expect((await feed(db, a)).items.some((i) => ids.includes(i.id))).toBe(false);
+
+    // Promotion: city price for 2 hours, then the next one for the same city costs more.
+    const before = await money(a);
+    const q = await promoQuote(db, a, ids[0], 2);
+    const { cost } = await inTx((tx) => promotePost(tx, a, ids[0], "city", 2));
+    expect(cost).toBe(q.city.cost);
+    expect(await money(a)).toBe(before - BigInt(cost));
+    expect(await code(inTx((tx) => promotePost(tx, a, ids[0], "city", 2)))).toBe("alreadyPromoted");
+    expect((await promoQuote(db, b, pb, 2)).city.cost).toBeGreaterThan(cost);
+    expect(await code(inTx((tx) => promotePost(tx, b, ids[0], "city", 2)))).toBe("postNotFound");
+    const top = (await feed(db, viewer)).items[0];
+    expect(top.promoted).toBe(true);
+  });
+
+  test("feed layout: promoted slots, every 4th slot for new shops", () => {
+    const out = mixFeed(["P1"], ["N1", "N2"], ["o1", "o2", "o3", "o4", "o5", "o6"]);
+    expect(out.map((x) => x.post)).toEqual(["P1", "o1", "o2", "N1", "o3", "o4", "o5", "N2", "o6"]);
   });
 });
 

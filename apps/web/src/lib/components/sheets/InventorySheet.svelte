@@ -4,6 +4,17 @@
 	import ItemRow from '../ItemRow.svelte';
 
 	const inv = $derived(game.me?.inventory);
+	// Goods in markets, one card per market.
+	const marketGroups = $derived.by(() => {
+		const m = new Map<number, { id: number; name: string; items: { name: string; count: number }[] }>();
+		for (const g of inv?.market ?? []) {
+			if (g.count <= 0) continue;
+			const e = m.get(g.marketId) ?? { id: g.marketId, name: g.market ?? 'Market', items: [] };
+			e.items.push({ name: g.name, count: g.count });
+			m.set(g.marketId, e);
+		}
+		return [...m.values()];
+	});
 </script>
 
 <Sheet title="Inventory">
@@ -20,11 +31,13 @@
 			{#each s.items as i (i.name)}<ItemRow name={i.name} count={i.count} />{/each}
 		</div>
 	{/each}
-	{#if inv?.market.length}
+	{#each marketGroups as g (g.id)}
 		<div class="card">
-			<b>At the markets</b>
-			<p class="muted">Bought from players. Send them to a storage from any market.</p>
-			{#each inv.market as i (i.name)}<ItemRow name={i.name} count={i.count} />{/each}
+			<div class="row">
+				<b>🏪 {g.name}</b>
+				<button class="link" onclick={() => game.open({ kind: 'building', id: g.id, type: 'market' })}>Open</button>
+			</div>
+			{#each g.items as i (i.name)}<ItemRow name={i.name} count={i.count} />{/each}
 		</div>
-	{/if}
+	{/each}
 </Sheet>
