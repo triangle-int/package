@@ -13,7 +13,8 @@
 	import { live, type Building, type FeedItem } from './live.svelte.ts';
 
 	/** The place the camera is showing, for the caption over the map. */
-	let { focus = $bindable<Focus | null>(null) }: { focus?: Focus | null } = $props();
+	/** `showcase`: tour only the showcase spots (before release, when the map holds test builds). */
+	let { focus = $bindable<Focus | null>(null), showcase = false }: { focus?: Focus | null; showcase?: boolean } = $props();
 
 	maplibregl.setWorkerUrl(workerUrl);
 
@@ -210,14 +211,14 @@
 		clearTimeout(tourTimer);
 		tourTimer = setTimeout(nextStop, STAY_MS + 5200);
 		if (Date.now() < userBusyUntil) return;
-		const spots = hotSpots();
+		const spots = showcase ? [] : hotSpots();
 		const list = spots.length >= 3 ? spots : [...spots, ...SHOWCASE];
 		show(list[tourIndex++ % list.length]);
 	}
 
 	/** A new event: go and look, unless the visitor is moving the map. */
 	export function visit(item: FeedItem, force = false) {
-		if (!ready || item.type !== 'built') return;
+		if (!ready || item.type !== 'built' || (showcase && !force)) return;
 		if (!force && Date.now() < userBusyUntil) return;
 		pulses.push({ lng: item.lng, lat: item.lat, at: Date.now() + 1500 });
 		show({ lat: item.lat, lng: item.lng, label: item.city ?? '' }, 16);

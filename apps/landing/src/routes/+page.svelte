@@ -4,6 +4,7 @@
 	import LiveMap, { type Focus } from '#lib/LiveMap.svelte';
 	import { i18n } from '#lib/i18n.svelte.ts';
 	import { live, type FeedItem } from '#lib/live.svelte.ts';
+	import { RELEASE_AT } from '#lib/release.ts';
 
 	const PLAY_URL = 'https://play.packagegame.com';
 	const NEWS_URL = 'https://t.me/packagegame_news';
@@ -14,9 +15,19 @@
 	let mapRef = $state<ReturnType<typeof LiveMap>>();
 	let now = $state(Date.now());
 
+	// Prerendered before the release, so the HTML starts in announcement mode.
+	const released = $derived(now >= RELEASE_AT);
+	const countdown = $derived.by(() => {
+		const s = Math.max(0, Math.floor((RELEASE_AT - now) / 1000));
+		return [Math.floor(s / 86400), Math.floor(s / 3600) % 24, Math.floor(s / 60) % 60, s % 60];
+	});
+	const pad = (n: number) => String(n).padStart(2, '0');
+
 	onMount(() => {
 		i18n.detect();
-		const tick = setInterval(() => (now = Date.now()), 15_000);
+		now = Date.now();
+		// Every second while counting down, then only for the feed's "5m ago".
+		const tick = setInterval(() => (now = Date.now()), 1000);
 		return () => clearInterval(tick);
 	});
 
@@ -108,7 +119,7 @@
 </header>
 
 <section class="hero">
-	<LiveMap bind:focus bind:this={mapRef} />
+	<LiveMap bind:focus bind:this={mapRef} showcase={!released} />
 	<div class="shade" aria-hidden="true"></div>
 
 	{#if focus?.label}
@@ -121,43 +132,83 @@
 	{/if}
 
 	<div class="pitch">
-		<div class="badge" class:off={!live.connected}>
-			<span class="dot"></span>
-			{live.connected ? t.live : t.connecting}
-		</div>
-		<h1>{t.h1}</h1>
-		<p class="lead">{t.lead}</p>
-		<div class="actions">
-			<a class="btn chrome" href={PLAY_URL}>{t.play}</a>
-			{#if live.telegram}
-				<a class="btn glass-btn" href={live.telegram} target="_blank" rel="noopener">
-					<span class="emoji">✈️</span>
-					{t.telegram}
+		{#if released}
+			<div class="badge" class:off={!live.connected}>
+				<span class="dot"></span>
+				{live.connected ? t.live : t.connecting}
+			</div>
+			<h1>{t.h1}</h1>
+			<p class="lead">{t.lead}</p>
+			<div class="actions">
+				<a class="btn chrome" href={PLAY_URL}>{t.play}</a>
+				{#if live.telegram}
+					<a class="btn glass-btn" href={live.telegram} target="_blank" rel="noopener">
+						<span class="emoji">✈️</span>
+						{t.telegram}
+					</a>
+				{/if}
+			</div>
+			<p class="free">{t.free}</p>
+		{:else}
+			<div class="badge soon">
+				<span class="emoji">📅</span>
+				{t.soon}
+			</div>
+			<h1>{t.h1}</h1>
+			<p class="lead">{t.announceLead}</p>
+			<div class="countdown" role="timer" aria-label={t.soon}>
+				{#each countdown as n, i (i)}
+					<div class="unit glass">
+						<span class="num">{i === 0 ? n : pad(n)}</span>
+						<span class="label">{t.units[i]}</span>
+					</div>
+				{/each}
+			</div>
+			<div class="actions">
+				<a class="btn chrome" href={NEWS_URL} target="_blank" rel="noopener">
+					<span class="emoji">📣</span>
+					{t.follow}
 				</a>
-			{/if}
-		</div>
-		<p class="free">{t.free}</p>
+				<a class="btn glass-btn" href="#trailer">
+					<span class="emoji">🎬</span>
+					{t.watch}
+				</a>
+			</div>
+			<p class="free">{t.announceNote}</p>
+		{/if}
 	</div>
 
-	<aside class="feed glass desk" aria-live="polite">
-		{@render feedList()}
-	</aside>
+	{#if released}
+		<aside class="feed glass desk" aria-live="polite">
+			{@render feedList()}
+		</aside>
+	{/if}
 </section>
 
-<aside class="feed glass mob">
-	{@render feedList()}
-</aside>
+{#if released}
+	<aside class="feed glass mob">
+		{@render feedList()}
+	</aside>
 
-<section class="stats">
-	{#each stats as s (s.key)}
-		<div class="stat glass">
-			<span class="value">
-				{#if s.dot}<span class="dot"></span>{/if}
-				{live.loaded ? num(s.value) : '-'}
-			</span>
-			<span class="label">{s.label}</span>
-		</div>
-	{/each}
+	<section class="stats">
+		{#each stats as s (s.key)}
+			<div class="stat glass">
+				<span class="value">
+					{#if s.dot}<span class="dot"></span>{/if}
+					{live.loaded ? num(s.value) : '-'}
+				</span>
+				<span class="label">{s.label}</span>
+			</div>
+		{/each}
+	</section>
+{/if}
+
+<section class="trailer" id="trailer">
+	<h2>{t.trailerTitle}</h2>
+	<div class="frame glass">
+		<!-- svelte-ignore a11y_media_has_caption -->
+		<video src="/video/trailer.mp4" poster="/video/trailer-poster.jpg" controls playsinline preload="none"></video>
+	</div>
 </section>
 
 <section class="features">
@@ -190,17 +241,28 @@
 
 <section class="cta">
 	<span class="emoji logo-big">📦</span>
-	<h2>{t.ctaTitle}</h2>
-	<div class="actions center">
-		<a class="btn chrome" href={PLAY_URL}>{t.play}</a>
-		{#if live.telegram}
-			<a class="btn glass-btn" href={live.telegram} target="_blank" rel="noopener">
-				<span class="emoji">✈️</span>
-				{t.telegram}
+	{#if released}
+		<h2>{t.ctaTitle}</h2>
+		<div class="actions center">
+			<a class="btn chrome" href={PLAY_URL}>{t.play}</a>
+			{#if live.telegram}
+				<a class="btn glass-btn" href={live.telegram} target="_blank" rel="noopener">
+					<span class="emoji">✈️</span>
+					{t.telegram}
+				</a>
+			{/if}
+		</div>
+		<p class="free">{t.free}</p>
+	{:else}
+		<h2>{t.ctaSoon}</h2>
+		<div class="actions center">
+			<a class="btn chrome" href={NEWS_URL} target="_blank" rel="noopener">
+				<span class="emoji">📣</span>
+				{t.follow}
 			</a>
-		{/if}
-	</div>
-	<p class="free">{t.free}</p>
+		</div>
+		<p class="free">{t.announceNote}</p>
+	{/if}
 </section>
 
 <footer>
@@ -431,6 +493,47 @@
 		margin: 12px 0 0;
 		font-size: var(--t-sm);
 		color: var(--c-text-3);
+	}
+
+	/* ---- Announcement ---- */
+	.badge.soon {
+		background: rgba(255, 196, 107, 0.1);
+		box-shadow: inset 0 0 0 1px rgba(255, 196, 107, 0.35);
+		color: var(--c-amber);
+	}
+	.countdown {
+		display: flex;
+		gap: 8px;
+		margin: 0 0 20px;
+	}
+	.unit {
+		display: flex;
+		flex-direction: column;
+		align-items: center;
+		min-width: 68px;
+		padding: 10px 8px 8px;
+		border-radius: var(--r-md);
+	}
+	.num {
+		font-size: 28px;
+		font-weight: 800;
+		letter-spacing: -0.02em;
+		font-variant-numeric: tabular-nums;
+	}
+	.unit .label {
+		font-size: var(--t-xs);
+		color: var(--c-text-2);
+	}
+	.frame {
+		overflow: hidden;
+		padding: 6px;
+	}
+	video {
+		display: block;
+		width: 100%;
+		aspect-ratio: 16 / 9;
+		border-radius: calc(var(--r-lg) - 6px);
+		background: #000;
 	}
 
 	/* ---- Live feed ---- */
