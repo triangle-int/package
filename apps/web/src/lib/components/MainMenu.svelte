@@ -1,7 +1,7 @@
 <script lang="ts">
 	// The title screen, shown on every launch over the live map: the camera tours a few
-	// cities, tilted, while the logo and the Play button wait. Play hands over to sign-in,
-	// player creation or the game, and the map flies down to the character.
+	// cities, tilted, while the logo waits. Signed out, the card holds the sign-in options;
+	// signed in, Play or Continue hands over to player creation or the game, and the map flies down to the character.
 	import { onDestroy, onMount } from 'svelte';
 	import { config } from '@package/game';
 	import { session, supabase } from '#lib/auth.ts';
@@ -10,6 +10,8 @@
 	import { num } from '#lib/format.ts';
 	import Gem from './Gem.svelte';
 	import Logo from './Logo.svelte';
+	import SignIn from './SignIn.svelte';
+	import { viewport } from '#lib/viewport.svelte.ts';
 	import { openTelegramLink } from '#lib/telegram.ts';
 	import { BEAT, HITS, music } from '#lib/music.svelte.ts';
 	import Icon from './Icon.svelte';
@@ -91,6 +93,10 @@
 	});
 	onDestroy(() => cancelAnimationFrame(frame));
 
+	// With the keyboard open (typing an email), fit the menu into what's left of the screen.
+	viewport.start();
+	const kb = $derived(viewport.keyboard);
+
 	const loading = $derived($session === undefined || ($session && game.me === undefined && !game.banned));
 	const me = $derived($session ? game.me : null);
 	const need = $derived(me ? (config.expreienceForLevel[me.level] ?? 0) : 0);
@@ -108,7 +114,13 @@
 	}
 </script>
 
-<div class="menu" class:leaving>
+<div
+	class="menu"
+	class:leaving
+	class:kb
+	style:top={kb ? `${viewport.top}px` : null}
+	style:height={kb ? `${viewport.height}px` : null}
+>
 	<div class="shade"></div>
 	<div class="cut" class:on={dark}></div>
 
@@ -135,7 +147,11 @@
 					</span>
 				</div>
 			{/if}
-			<button class="play" disabled={loading} onclick={play}>{loading ? 'Loading...' : me ? 'Continue' : 'Play'}</button>
+			{#if $session === null}
+				<SignIn />
+			{:else}
+				<button class="play" disabled={loading} onclick={play}>{loading ? 'Loading...' : me ? 'Continue' : 'Play'}</button>
+			{/if}
 			<div class="row">
 				<button class="news" onclick={() => openTelegramLink(NEWS_URL)}><Icon name="news" size={16} /> News</button>
 				<button class="sound" onclick={() => music.toggle()} aria-label={music.on ? 'Turn music off' : 'Turn music on'} aria-pressed={music.on}>
@@ -160,6 +176,15 @@
 		padding: calc(env(safe-area-inset-top) + 12vh) 16px calc(env(safe-area-inset-bottom) + 16px);
 		box-sizing: border-box;
 		transition: opacity 0.38s ease;
+	}
+	.menu.kb {
+		bottom: auto;
+		padding-top: var(--s-4);
+		padding-bottom: var(--s-4);
+	}
+	.menu.kb .title,
+	.menu.kb .city {
+		display: none;
 	}
 	.menu.leaving {
 		opacity: 0;
