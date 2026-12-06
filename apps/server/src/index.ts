@@ -2,6 +2,7 @@ import { join, normalize } from "node:path";
 import { requireUser, verifyToken } from "./auth";
 import { attachServer, setAway, setView, socketClosed, socketOpened, type SocketData } from "./game/events";
 import { startWorker } from "./game/jobs";
+import { announce, announceGone } from "./game/presence";
 import { playAreas } from "./game/area";
 import { gameRoutes } from "./game/routes";
 import { warmRouter } from "./game/router";
@@ -110,7 +111,7 @@ const server = Bun.serve<SocketData | PendingSocket>({
       if (!user) return ws.close(4001, "unauthorized");
       clearTimeout(d.timer);
       d.userId = user.id;
-      socketOpened(ws as any);
+      if (socketOpened(ws as any)) announce(user.id);
       ws.send(JSON.stringify({ channel: "ready", data: null }));
     },
     close(ws) {
@@ -120,7 +121,7 @@ const server = Bun.serve<SocketData | PendingSocket>({
         return;
       }
       clearTimeout(d.timer);
-      if (d.userId) socketClosed(ws as any);
+      if (d.userId && socketClosed(ws as any)) announceGone(d.userId);
     },
   },
   fetch(req) {

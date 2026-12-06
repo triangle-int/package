@@ -5,6 +5,7 @@ import { db } from "../db";
 import { entity, job, player, STATIC_KINDS, truck } from "../db/schema";
 import { mainAppLink } from "../telegram/bot";
 import { entityCols } from "./entities";
+import { jobPayload } from "./presence";
 import { onlinePlayers, PUBLIC_TOPIC, publicSubscribers, toPublic } from "./events";
 
 /**
@@ -169,7 +170,7 @@ export async function buildSnapshot() {
       .from(entity)
       .innerJoin(player, eq(player.id, entity.ownerId))
       .innerJoin(job, eq(job.key, sql`'travel:' || ${entity.id}`))
-      .where(and(eq(entity.kind, "player"), gt(entity.arrivesAt, now), sql`${job.payload}->>'mode' = 'plane'`))
+      .where(and(eq(entity.kind, "player"), gt(entity.arrivesAt, now), sql`${jobPayload}->>'mode' = 'plane'`))
       .limit(MAX_MOVERS),
     onlineSpots(),
     stats(),

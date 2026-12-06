@@ -80,7 +80,10 @@ export type Truck = {
 	arrivesAt: string;
 };
 
-export type OnlinePlayer = { id: string; avatar: string; lat: number; lng: number };
+/** Another player's trip, played back on the map from its route and times (like trucks). */
+export type PlayerTrip = { mode: 'walk' | 'taxi' | 'plane'; from: Coords; to: Coords; route: string | null; departsAt: number; arrivesAt: number };
+/** Another online player: where they stand, or the trip they're on. */
+export type OnlinePlayer = { id: string; avatar: string; lat: number; lng: number; trip: PlayerTrip | null };
 
 export type Schedule = {
 	id: number;

@@ -113,6 +113,8 @@ export const entity = pgTable(
     route: text("route"),
     departsAt: ts("departs_at"),
     arrivesAt: ts("arrives_at"),
+    /** Players only: this spot came from the phone's GPS (a real place), so others see just its coarse cell. */
+    gps: boolean("gps").notNull().default(false),
     updatedAt: ts("updated_at").notNull().defaultNow(),
     createdAt: ts("created_at").notNull().defaultNow(),
   },

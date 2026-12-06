@@ -34,6 +34,7 @@ import { activeBoosters, charge, credit, getPlayer, lockPlayer } from "./player"
 import { refresh } from "./sync";
 import type { Effects } from "./tx";
 import { live } from "./live";
+import { announce } from "./presence";
 
 /**
  * Walking, taxis and planes. The player's entity keeps its start point and
@@ -207,10 +208,12 @@ async function startTrip(
   const arrivesAt = new Date(now.getTime() + quote.seconds * 1000);
   await tx
     .update(entity)
-    .set({ ...(from ? pointAt(from) : {}), ...routeTo(from ?? here, to, road), departsAt, arrivesAt, updatedAt: now })
+    // A flight leaves from an airport: no longer a GPS spot.
+    .set({ ...(from ? { ...pointAt(from), gps: false } : {}), ...routeTo(from ?? here, to, road), departsAt, arrivesAt, updatedAt: now })
     .where(eq(entity.id, here.id));
   await schedule(tx, "playerArrive", arriveKey(here.id), arrivesAt, { entityId: here.id, place, mode: quote.mode });
   fx.push(() => refresh(p.id));
+  fx.push(() => announce(p.id));
   if (quote.mode === "plane" && from) {
     const pl = await getPlayer(tx, playerId);
     const [a, b] = [airportAt(rows, from), airportAt(rows, to)];
@@ -250,6 +253,7 @@ export async function stopWalk(tx: Tx, fx: Effects, userId: string) {
   await tx.update(entity).set({ ...pointAt(now.at), ...noRoute, updatedAt: new Date() }).where(eq(entity.id, now.here.id));
   await cancel(tx, arriveKey(now.here.id));
   fx.push(() => refresh(p.id));
+  fx.push(() => announce(p.id));
   return now.at;
 }
 
@@ -265,10 +269,12 @@ onJob("playerArrive", async (tx, fx, { entityId, place, mode }) => {
   if (!e || e.toLat == null || e.toLng == null) return;
   await tx
     .update(entity)
-    .set({ ...pointAt({ lat: e.toLat, lng: e.toLng }), ...noRoute, updatedAt: new Date() })
+    // Arrived where they chose in the game: a game place, not a GPS one.
+    .set({ ...pointAt({ lat: e.toLat, lng: e.toLng }), ...noRoute, gps: false, updatedAt: new Date() })
     .where(eq(entity.id, e.id));
   const ownerId = e.ownerId!;
   fx.push(() => refresh(ownerId));
+  fx.push(() => announce(ownerId));
   if (place) fx.push(() => notify(ownerId, "✈️ You've landed", `Welcome to ${place}`));
   else if (mode === "taxi") fx.push(() => notify(ownerId, "🚕 You've arrived", "Your taxi dropped you off."));
 });
