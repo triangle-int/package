@@ -99,8 +99,26 @@ export const TAXI = {
 	maxM: 60_000,
 	perKm: 50,
 	min: 100,
-	kmh: 60
+	kmh: 60,
+	/** A taxi you order starts this far away and drives to you first. */
+	pickupMinM: 200,
+	pickupMaxM: 800,
+	/** How long it waits for you once it's there before it leaves (and you get your money back). */
+	waitS: 120
 };
+
+/** Where an ordered taxi starts: a random spot `TAXI.pickupMinM` to `pickupMaxM` from you. */
+export function taxiSpawn(at: Coords, random = Math.random): Coords {
+	const m = TAXI.pickupMinM + random() * (TAXI.pickupMaxM - TAXI.pickupMinM);
+	const a = random() * Math.PI * 2;
+	return {
+		lat: at.lat + (m * Math.sin(a)) / 111_320,
+		lng: at.lng + (m * Math.cos(a)) / (111_320 * Math.cos((at.lat * Math.PI) / 180))
+	};
+}
+
+/** How long a taxi takes to drive `metres` to pick you up. */
+export const pickupSeconds = (metres: number, cls?: string) => Math.max(15, Math.round((metres / 1000 / taxiClass(cls).kmh) * 3600));
 
 /**
  * Taxi classes, like a real ride-hailing app: pay more to get there faster.

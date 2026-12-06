@@ -5,7 +5,7 @@
 	import 'maplibre-gl/dist/maplibre-gl.css';
 	// Bundle MapLibre's worker so it loads from our own origin.
 	import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url';
-	import { airportAt, BUILD_RADIUS_M, cellCenter, cellOf, decodePath, distance, greatCircleLine, pathStops, pointAlong, travelHeading, travelPosition, type AirportRow, type Path } from '@package/game';
+	import { airportAt, BUILD_RADIUS_M, cellCenter, cellOf, TAXI_CLASSES, decodePath, distance, greatCircleLine, pathStops, pointAlong, travelHeading, travelPosition, type AirportRow, type Path } from '@package/game';
 	import { game } from '#lib/game.svelte.ts';
 	import { midnightStyle } from '#lib/map/midnight.ts';
 	import { setPlacesMap } from '#lib/map/places.ts';
@@ -467,13 +467,15 @@
 		const myId = game.me?.id;
 		// A taxi you're about to order: draw its route before you go, like a taxi app does.
 		const p = game.panel;
+		// The taxi you ordered, on its way to you.
+		const pickupLine = pickup && !pickupHere ? [{ from: pickup.from, to: pickup.to, ownerId: myId, flight: false, route: pickup.route ?? null }] : [];
 		const preview =
-			p?.kind === 'travel' && p.to && !game.travel && game.position
+			p?.kind === 'travel' && p.to && !game.travel && !game.me?.taxi && game.position
 				? [{ from: game.position, to: p.to, ownerId: myId, flight: false, route: game.previewRoute }]
 				: [];
 		source('routes')?.setData(
 			fc(
-				[...game.trucks, ...(game.travel ? [{ ...game.travel, ownerId: myId }] : []), ...preview].map((t) => ({
+				[...game.trucks, ...(game.travel ? [{ ...game.travel, ownerId: myId }] : []), ...preview, ...pickupLine].map((t) => ({
 					type: 'Feature' as const,
 					properties: { mine: t.ownerId === myId },
 					geometry: {
@@ -493,6 +495,44 @@
 		);
 		for (const type of new Set(game.trucks.map((t) => t.type))) ensureImage(`t:${type}`, truckImage(type));
 		drawTrucks();
+	});
+
+	// The taxi you ordered: a car emoji that drives to you along its road, then waits beside you.
+	const pickup = $derived(game.me?.taxi ?? null);
+	const pickupHere = $derived(!!game.taxi?.here);
+	$effect(() => {
+		const t = pickup;
+		if (!ready || !t) return;
+		const div = document.createElement('div');
+		div.className = 'taxi-car';
+		div.textContent = TAXI_CLASSES.find((c) => c.id === t.class)?.emoji ?? '🚕';
+		// A little to the side, so it pulls up next to your avatar rather than on top of it.
+		const marker = new maplibregl.Marker({ element: div, offset: [24, -4] }).setLngLat([t.from.lng, t.from.lat]).addTo(map);
+		// Show where it's coming from and you, like a taxi app does after you order.
+		if (!untrack(() => game.taxi?.here)) {
+			const sheet = document.querySelector('.sheet')?.getBoundingClientRect().height ?? 200;
+			map.fitBounds(
+				[
+					[Math.min(t.from.lng, t.to.lng), Math.min(t.from.lat, t.to.lat)],
+					[Math.max(t.from.lng, t.to.lng), Math.max(t.from.lat, t.to.lat)]
+				],
+				{ padding: { top: 170, bottom: sheet + 60, left: 60, right: 60 }, maxZoom: 16.5, pitch: map.getPitch(), bearing: map.getBearing(), duration: 700 }
+			);
+		}
+		let frame = 0;
+		const step = () => {
+			const g = untrack(() => game.taxi);
+			if (g) {
+				const at = travelPosition(g, Date.now());
+				marker.setLngLat([at.lng, at.lat]);
+			}
+			frame = requestAnimationFrame(step);
+		};
+		frame = requestAnimationFrame(step);
+		return () => {
+			cancelAnimationFrame(frame);
+			marker.remove();
+		};
 	});
 
 	// Decoded truck roads, kept while trucks are on the map so frames don't decode again.
@@ -552,7 +592,7 @@
 	$effect(() => {
 		const p = game.panel;
 		const from = untrack(() => game.position);
-		if (!ready || p?.kind !== 'travel' || !p.to || untrack(() => game.travel) || !from) return;
+		if (!ready || p?.kind !== 'travel' || !p.to || untrack(() => game.travel || game.me?.taxi) || !from) return;
 		const to = p.to;
 		const t = setTimeout(() => {
 			const sheet = document.querySelector('.sheet')?.getBoundingClientRect().height ?? 360;
@@ -723,6 +763,11 @@
 		width: 44px;
 		height: 44px;
 		filter: drop-shadow(0 2px 4px rgba(0, 0, 0, 0.7));
+	}
+	:global(.taxi-car) {
+		font-size: 30px;
+		line-height: 1;
+		filter: drop-shadow(0 3px 6px rgba(0, 0, 0, 0.7));
 	}
 	:global(.pin-label) {
 		position: absolute;

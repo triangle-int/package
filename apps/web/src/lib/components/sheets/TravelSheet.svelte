@@ -107,8 +107,9 @@
 
 	// The map shows the ride time on the pin and the taxi's road before you order.
 	$effect(() => {
-		game.pinLabel = tab === 'go' && chosen && !game.travel ? minutes(chosen.seconds) : null;
-		game.previewRoute = tab === 'go' && picked !== 'walk' ? (taxi?.route ?? null) : null;
+		const ordered = !!game.me?.taxi;
+		game.pinLabel = tab === 'go' && chosen && !game.travel && !ordered ? minutes(chosen.seconds) : null;
+		game.previewRoute = tab === 'go' && picked !== 'walk' && !ordered ? (taxi?.route ?? null) : null;
 		return () => {
 			game.pinLabel = null;
 			game.previewRoute = null;
@@ -125,8 +126,17 @@
 		if (tab === 'plane') {
 			if (dest) go({ mode: 'plane', airport: dest.id }, '✈️ Boarding');
 		} else if (to && picked === 'walk') go({ mode: 'walk', to }, '🚶 Walking');
-		else if (to) go({ mode: 'taxi', to, class: picked }, `${TAXI_CLASSES.find((c) => c.id === picked)!.emoji} On your way`);
+		else if (to) orderTaxi(to);
 	}
+
+	// Ordering keeps the sheet open: it turns into the pickup card while the taxi drives to you.
+	async function orderTaxi(t: { lat: number; lng: number }) {
+		busy = true;
+		await game.act(post('/api/travel', { mode: 'taxi', to: t, class: picked }), `${pickedClass.emoji} Taxi ordered`);
+		busy = false;
+	}
+	const pickedClass = $derived(picked === 'walk' ? TAXI_CLASSES[0] : TAXI_CLASSES.find((c) => c.id === picked)!);
+	const taxiClassOf = (id: string) => TAXI_CLASSES.find((c) => c.id === id) ?? TAXI_CLASSES[0];
 
 	/** Head for an airport: walk or taxi to it, then call a plane there. */
 	function getTo(a: Airport) {
@@ -144,7 +154,34 @@
 </script>
 
 <Sheet title="Travel" bare>
-	{#if game.travel}
+	{#if game.taxi && !game.travel}
+		{@const t = game.taxi}
+		{@const c = taxiClassOf(t.class)}
+		<div class="ride">
+			<span class="car">{c.emoji}</span>
+			<div class="grow">
+				<b>{t.here ? 'Your taxi is here' : `${c.name} is on the way`}</b>
+				<span class="muted">
+					{t.here ? `Waits until ${clock(t.waitUntil)}` : `Arrives at ${clock(t.arrivesAt)}`}
+				</span>
+			</div>
+			<span class="eta">{t.here ? minutes((t.waitUntil - game.now) / 1000) : minutes((t.arrivesAt - game.now) / 1000)}</span>
+		</div>
+		{#if !t.here}
+			<div class="bar">
+				<i style:width="{Math.min(1, Math.max(0, (game.now - t.departsAt) / Math.max(1, t.arrivesAt - t.departsAt))) * 100}%"></i>
+			</div>
+		{/if}
+		<div class="order">
+			<button class="secondary cancel" disabled={busy} onclick={async () => { busy = true; await game.cancelTaxi(); busy = false; }}>
+				Cancel
+			</button>
+			<button disabled={busy || !t.here} onclick={async () => { busy = true; const r = await game.boardTaxi(); busy = false; if (r) game.close(); }}>
+				{t.here ? 'Get in' : 'Waiting for the taxi'}
+			</button>
+		</div>
+		<p class="muted small">You paid ${num(t.cost)}. Cancel before you get in to get it back.</p>
+	{:else if game.travel}
 		<div class="ride">
 			<span class="car">{rideIcon}</span>
 			<div class="grow">
@@ -392,6 +429,11 @@
 		flex: 1;
 		min-height: 54px;
 		font-size: 17px;
+	}
+	.order .cancel {
+		flex: none;
+		width: auto;
+		padding: 0 16px;
 	}
 	.wallet {
 		padding: 0 12px;

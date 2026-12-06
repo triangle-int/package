@@ -73,7 +73,8 @@ export const booster = pgTable(
 ).enableRLS();
 
 export const STATIC_KINDS = ["business", "factory", "storage", "satellite", "market"] as const;
-export type EntityKind = (typeof STATIC_KINDS)[number] | "truck" | "player";
+/** "taxi": one you ordered, driving to pick you up (see travel.ts). */
+export type EntityKind = (typeof STATIC_KINDS)[number] | "truck" | "player" | "taxi";
 
 /**
  * Everything on the map, in one table: buildings, markets, trucks, players
