@@ -303,7 +303,8 @@
 			if (!game.position) return;
 			game.close();
 			// Inside the circle you build; anywhere else, a taxi takes you there.
-			if (game.travel || distance(game.position, at) > BUILD_RADIUS_M) game.open({ kind: 'travel', to: at });
+			// On foot or in a taxi the circle moves with you, so you can build on the way; not from a plane.
+			if (game.travel?.flight || distance(game.position, at) > BUILD_RADIUS_M) game.open({ kind: 'travel', to: at });
 			else game.open({ kind: 'build', at });
 		});
 		for (const layer of ['buildings', 'airports', 'send-dots']) {
@@ -549,14 +550,20 @@
 	$effect(() => {
 		const t = game.travel;
 		if (!ready || !t) return;
-		source('radius')?.setData(empty);
 		const flight = t.flight;
+		if (flight) source('radius')?.setData(empty);
+		let drawn = 0;
 		chase = false;
 		if (flight && follow && !untrack(() => game.showcase)) fitRoute(t);
 		let frame = 0;
 		const step = () => {
 			const g = travelPosition(t, Date.now());
 			placeMe(g);
+			// The build circle comes along on foot and by taxi, redrawn a few times a second.
+			if (!flight && performance.now() - drawn > 200) {
+				drawn = performance.now();
+				source('radius')?.setData(fc([circle(g, BUILD_RADIUS_M)]));
+			}
 			const el = me?.getElement();
 			el?.classList.add(flight ? 'flying' : t.mode === 'walk' ? 'walking' : 'riding');
 			// The plane emoji is turned 45deg in CSS to point north; turn it to the plane's heading on the map.

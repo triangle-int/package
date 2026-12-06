@@ -7,6 +7,7 @@ import {
   planeQuote,
   taxiQuote,
   TAXI,
+  decodePath,
   travelPosition,
   WALK,
   walkQuote,
@@ -93,23 +94,35 @@ export async function travel(tx: Tx, fx: Effects, userId: string, trip: Trip) {
   return { mode: quote.mode, cost, departsAt, arrivesAt, route: road?.route ?? null };
 }
 
-/** Stops a walk where the player is now. Taxis and planes can't be stopped on the way. */
-export async function stopWalk(tx: Tx, fx: Effects, userId: string) {
-  const p = await lockPlayer(tx, userId);
-  const here = (await playerPosition(tx, p.id)) ?? fail("noAccount", 404);
+/**
+ * Where the player is right now: their spot, or the point they've reached on
+ * a walk, taxi ride or flight. `mode` is null when standing still.
+ */
+export async function playerNow(q: Q, playerId: string) {
+  const here = await playerPosition(q, playerId);
+  if (!here) return null;
   const { departsAt, arrivesAt, toLat, toLng } = here;
-  if (!departsAt || !arrivesAt || toLat == null || toLng == null) return fail("notTravelling");
-  if ((await travelMode(tx, here.id)) !== "walk") fail("notWalking");
+  if (!departsAt || !arrivesAt || toLat == null || toLng == null) return { here, at: { lat: here.lat, lng: here.lng }, mode: null };
   const at = travelPosition({
     from: here,
     to: { lat: toLat, lng: toLng },
+    path: here.route ? decodePath(here.route) : null,
     departsAt: departsAt.getTime(),
     arrivesAt: arrivesAt.getTime(),
   });
-  await tx.update(entity).set({ ...pointAt(at), ...noRoute, updatedAt: new Date() }).where(eq(entity.id, here.id));
-  await cancel(tx, arriveKey(here.id));
+  return { here, at, mode: await travelMode(q, here.id) };
+}
+
+/** Stops a walk where the player is now. Taxis and planes can't be stopped on the way. */
+export async function stopWalk(tx: Tx, fx: Effects, userId: string) {
+  const p = await lockPlayer(tx, userId);
+  const now = (await playerNow(tx, p.id)) ?? fail("noAccount", 404);
+  if (!now.mode) fail("notTravelling");
+  if (now.mode !== "walk") fail("notWalking");
+  await tx.update(entity).set({ ...pointAt(now.at), ...noRoute, updatedAt: new Date() }).where(eq(entity.id, now.here.id));
+  await cancel(tx, arriveKey(now.here.id));
   fx.push(() => refresh(p.id));
-  return at;
+  return now.at;
 }
 
 /** How the player is travelling right now, from the arrival job. */

@@ -265,7 +265,7 @@ describe("travel", () => {
     await drain();
   };
 
-  test("taxi: pays, can't build or walk on the way, arrives", async () => {
+  test("taxi: pays, builds around where you are on the way, can't walk with GPS, arrives", async () => {
     const id = await newPlayer();
     const to = near(0.05, 0.31);
     const before = await money(id);
@@ -273,7 +273,18 @@ describe("travel", () => {
     const t = await inTx((tx, fx) => travel(tx, fx, id, { mode: "taxi", to }));
     expect(t.cost).toBe(q.cost);
     expect(await money(id)).toBe(before - BigInt(q.cost));
-    expect(await code(inTx((tx, fx) => buildStorage(tx, fx, id, HOME)))).toBe("travelling");
+    // Just left: still at home, so home is in reach.
+    await inTx((tx, fx) => buildStorage(tx, fx, id, HOME));
+    // Halfway: the build circle has moved with the taxi.
+    await setMoney(id, 1_000_000);
+    const e0 = await position(id);
+    const total = e0.arrivesAt!.getTime() - e0.departsAt!.getTime();
+    await db
+      .update(entity)
+      .set({ departsAt: new Date(Date.now() - total / 2), arrivesAt: new Date(Date.now() + total / 2) })
+      .where(eq(entity.id, e0.id));
+    expect(await code(inTx((tx, fx) => buildBusiness(tx, fx, id, near(0.001))))).toBe("tooFarAway");
+    await inTx((tx, fx) => buildBusiness(tx, fx, id, near(0.025, 0.155)));
     expect(await code(go(id, near(0.001)))).toBe("travelling");
     expect(await code(inTx((tx, fx) => travel(tx, fx, id, { mode: "taxi", to: HOME })))).toBe("travelling");
     expect((await me(db, id))!.travel).not.toBeNull();
@@ -343,6 +354,7 @@ describe("travel", () => {
     expect(t.departsAt.getTime() - Date.now()).toBeGreaterThan(19 * 60_000);
     const m = (await me(db, id))!;
     expect(m.travel!.mode).toBe("plane");
+    expect(await code(inTx((tx, fx) => buildStorage(tx, fx, id, manas)))).toBe("flying");
     expect(m.travel!.from.lat).toBeCloseTo(manas.lat, 4);
     await arrive(id);
     // Lands at Almaty's airport, not the city centre.
