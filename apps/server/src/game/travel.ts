@@ -25,6 +25,7 @@ import airportRows from "@package/game/airports.json";
 import type { Q, Tx } from "../db";
 import { entity, job } from "../db/schema";
 import { fail } from "../http";
+import { assertInPlayArea } from "./area";
 import { noRoute, playerPosition, pointAt, routeTo } from "./entities";
 import { roadRoute } from "./router";
 import { notify } from "./events";
@@ -68,6 +69,7 @@ async function plan(tx: Tx, userId: string, trip: Trip) {
   if (await taxiOrderJob(tx, userId)) fail("taxiOrdered");
   if (trip.mode !== "plane") {
     const walk = trip.mode === "walk";
+    await assertInPlayArea(trip.to);
     const q = walk ? walkQuote(here, trip.to) : taxiQuote(here, trip.to, undefined, trip.class);
     if (q.metres > (walk ? WALK.maxM : TAXI.maxM)) fail(walk ? "tooFarToWalk" : "tooFarForTaxi");
     if (walk) return { here, from: null, to: trip.to, quote: q, place: null, road: null };
@@ -80,6 +82,7 @@ async function plan(tx: Tx, userId: string, trip: Trip) {
   const dest = airport(rows, trip.airport) ?? fail("airportNotFound", 404);
   const origin = airportAt(rows, here) ?? fail("notAtAirport");
   if (origin.id === dest.id) fail("sameAirport");
+  await assertInPlayArea(dest);
   return {
     here,
     // The plane leaves from the airport itself, wherever on its grounds you stood.

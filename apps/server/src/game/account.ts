@@ -4,6 +4,7 @@ import cityRows from "@package/game/cities.json";
 import type { Q, Tx } from "../db";
 import { entity, player } from "../db/schema";
 import { fail } from "../http";
+import { assertInPlayArea } from "./area";
 import { listBoosters } from "./boosters";
 import { entityCols, inBox, playerPosition, pointAt, type Bounds } from "./entities";
 import { onlinePlayers } from "./events";
@@ -21,6 +22,7 @@ export async function createAccount(tx: Tx, userId: string, nickname: string, av
   nickname = nickname.trim();
   if (!NICKNAME_RE.test(nickname)) fail("invalid_nickname", 400);
   if (!config.avatars.includes(avatar)) fail("invalid_avatar", 400);
+  await assertInPlayArea(at);
   // A session can outlive its user: deleting the account in Supabase doesn't revoke tokens
   // already handed out. Answer 401 so the app signs in again instead of a foreign key error.
   const [{ found }] = await tx.execute<{ found: boolean }>(sql`select exists(select 1 from auth.users where id = ${userId}) as found`);
@@ -72,6 +74,7 @@ export async function setLocation(tx: Tx, userId: string, at: { lat: number; lng
   const p = await lockPlayer(tx, userId);
   const prev = await playerPosition(tx, p.id);
   if (prev?.arrivesAt) fail("travelling");
+  await assertInPlayArea(at);
   if (prev) {
     // Anticheat as before: flag jumps over 1 km at more than 100 m/s. Logged for review only.
     const metres = distance(prev, at);
