@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { untrack } from 'svelte';
-	import { city, cityAt, TAXI, type City, type CityRow, type Quote } from '@package/game';
+	import { cityAt, findCities, TAXI, type City, type CityRow, type Quote } from '@package/game';
 	import { post } from '#lib/api.ts';
 	import { game } from '#lib/game.svelte.ts';
 	import { duration, metres, num } from '#lib/format.ts';
@@ -24,16 +24,7 @@
 
 	const here = $derived(game.position);
 	const current = $derived(rows && here ? cityAt(rows, here) : null);
-	const matches = $derived.by(() => {
-		if (!rows) return [];
-		const q = search.trim().toLowerCase();
-		const out: City[] = [];
-		for (let id = 0; id < rows.length && out.length < 30; id++) {
-			if (id === current?.id) continue;
-			if (!q || rows[id][0].toLowerCase().startsWith(q)) out.push(city(rows, id)!);
-		}
-		return out;
-	});
+	const matches = $derived(rows ? findCities(rows, search, { skip: current?.id }) : []);
 
 	const trip = $derived(
 		tab === 'taxi' ? (to ? { mode: 'taxi', to } : null) : dest ? { mode: 'plane', cityId: dest.id } : null

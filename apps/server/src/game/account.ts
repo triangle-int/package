@@ -1,5 +1,6 @@
 import { and, eq, inArray, ne, sql } from "drizzle-orm";
-import { cellCenter, config, distance, NICKNAME_RE } from "@package/game";
+import { cellCenter, city, config, distance, NICKNAME_RE, spawnPoint, type CityRow } from "@package/game";
+import cityRows from "@package/game/cities.json";
 import type { Q, Tx } from "../db";
 import { entity, player } from "../db/schema";
 import { fail } from "../http";
@@ -8,6 +9,12 @@ import { entityCols, inBox, playerPosition, pointAt, type Bounds } from "./entit
 import { onlinePlayers } from "./events";
 import { playerInventory } from "./inventory";
 import { assertNotBanned, getPlayer, lockPlayer, startingPlayer } from "./player";
+
+/** A random starting spot inside the city a new player picked. */
+export function startIn(cityId: number) {
+  const c = city(cityRows as CityRow[], cityId) ?? fail("cityNotFound", 404);
+  return spawnPoint(c, c.population);
+}
 
 export async function createAccount(tx: Tx, userId: string, nickname: string, avatar: string, at: { lat: number; lng: number }) {
   nickname = nickname.trim();

@@ -3,7 +3,7 @@ import { requireUser, type AuthUser } from "../auth";
 import { db, type Tx } from "../db";
 import { getBuilding } from "./entities";
 import { body, bool, coords, errorResponse, fail, int, json, num, str } from "../http";
-import { createAccount, me, playersInView, setLocation, setTutorial } from "./account";
+import { createAccount, me, startIn, playersInView, setLocation, setTutorial } from "./account";
 import { activateBooster, buyBooster } from "./boosters";
 import {
   buildBusiness,
@@ -118,7 +118,10 @@ export const gameRoutes = {
     POST: act(
       async ({ tx, user, body }) => {
         const b = await body();
-        return createAccount(tx, user.id, str(b.nickname, "nickname", 15), str(b.avatar, "avatar", 16), coords(b));
+        // New clients send the starting city and the server picks a random spot in it;
+        // older cached clients still send the map centre.
+        const at = b.cityId !== undefined ? startIn(int(b.cityId, "cityId", 0)) : coords(b);
+        return createAccount(tx, user.id, str(b.nickname, "nickname", 15), str(b.avatar, "avatar", 16), at);
       },
       { needsAccount: false },
     ),

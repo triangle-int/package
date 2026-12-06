@@ -227,6 +227,13 @@
 	});
 
 	$effect(() => {
+		const l = game.lookAt;
+		if (!ready || !l) return;
+		follow = false;
+		map.flyTo({ center: [l.lng, l.lat], zoom: l.zoom, pitch: PITCH, duration: 1200 });
+	});
+
+	$effect(() => {
 		if (!ready) return;
 		const myId = game.me?.id;
 		const now = Date.now();

@@ -54,6 +54,42 @@ export function cityAt(rows: CityRow[], at: Coords): City | null {
 	return best;
 }
 
+/**
+ * Where a new player who picked this city appears: a random spot within the
+ * inner 30% of its area (3 to 12 km from the centre), uniform over that disc.
+ */
+export function spawnPoint(c: Coords, population: number, random = Math.random): Coords {
+	const r = cityRadiusM(population) * 0.3 * Math.sqrt(random());
+	const a = random() * Math.PI * 2;
+	const dLat = (r * Math.sin(a)) / 111_320;
+	const dLng = (r * Math.cos(a)) / (111_320 * Math.cos((c.lat * Math.PI) / 180));
+	return { lat: c.lat + dLat, lng: c.lng + dLng };
+}
+
+/**
+ * Cities whose name starts with the search, largest first. With no search,
+ * the given country's cities come first (a guess at where the player lives).
+ */
+export function findCities(rows: CityRow[], search: string, opts: { limit?: number; country?: string; skip?: number } = {}): City[] {
+	const q = search.trim().toLowerCase();
+	const limit = opts.limit ?? 30;
+	const out: City[] = [];
+	const seen = new Set<number>();
+	const add = (pick: (r: CityRow) => boolean) => {
+		for (let id = 0; id < rows.length && out.length < limit; id++)
+			if (id !== opts.skip && !seen.has(id) && pick(rows[id])) {
+				seen.add(id);
+				out.push(city(rows, id)!);
+			}
+	};
+	if (q) add((r) => r[0].toLowerCase().startsWith(q));
+	else {
+		if (opts.country) add((r) => r[1] === opts.country);
+		add(() => true);
+	}
+	return out;
+}
+
 export type Quote = { mode: 'taxi' | 'plane'; metres: number; cost: number; seconds: number };
 
 export function taxiQuote(from: Coords, to: Coords): Quote {
