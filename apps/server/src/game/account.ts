@@ -9,6 +9,7 @@ import { entityCols, inBox, playerPosition, pointAt, type Bounds } from "./entit
 import { onlinePlayers } from "./events";
 import { playerInventory } from "./inventory";
 import { assertNotBanned, getPlayer, lockPlayer, startingPlayer } from "./player";
+import { travelMode } from "./travel";
 
 /** A random starting spot inside the city a new player picked. */
 export function startIn(cityId: number) {
@@ -51,6 +52,7 @@ export async function me(q: Q, userId: string) {
           to: { lat: at.toLat!, lng: at.toLng! },
           departsAt: at.departsAt,
           arrivesAt: at.arrivesAt,
+          mode: await travelMode(q, at.id),
         }
       : null;
   return { ...p, lat: at?.lat ?? 0, lng: at?.lng ?? 0, travel, inventory, boosters };
@@ -58,7 +60,7 @@ export async function me(q: Q, userId: string) {
 
 /**
  * Walking with GPS, for players who turn it on. The app sends this at most every
- * few seconds. Taxi and plane trips are in travel.ts.
+ * few seconds. Walks, taxis and planes are in travel.ts.
  */
 export async function setLocation(tx: Tx, userId: string, at: { lat: number; lng: number }) {
   const p = await lockPlayer(tx, userId);

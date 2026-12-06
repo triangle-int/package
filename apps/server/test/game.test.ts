@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { and, eq, sql } from "drizzle-orm";
-import { cellCenter, cellOf, cellsInRadius, config, factoryUpgradeResources, resourcesOfLevel } from "@package/game";
+import { cellCenter, cellOf, cellsInRadius, config, factoryUpgradeResources, PLANE, resourcesOfLevel } from "@package/game";
 import { makeUser } from "./db";
 import { db } from "../src/db";
 import { building, entity, inventoryItem, job, player, trade, truck } from "../src/db/schema";
@@ -16,7 +16,6 @@ import { buyTrade, setTradePrice, soloBuy, soloSell } from "../src/game/markets"
 import { createSchedule, deliveryTargets, sendTruck, trucksInView } from "../src/game/trucks";
 import { travel, travelQuote } from "../src/game/travel";
 import { inTx } from "../src/game/tx";
-import cityRows from "@package/game/cities.json";
 
 const HOME = { lat: 42.8746, lng: 74.5698 }; // Bishkek
 const near = (dLat: number, dLng = 0) => ({ lat: HOME.lat + dLat, lng: HOME.lng + dLng });
@@ -286,22 +285,45 @@ describe("travel", () => {
     await inTx((tx, fx) => buildStorage(tx, fx, id, to));
   });
 
-  test("taxi has a range; planes fly between cities", async () => {
+  test("walking is free and short", async () => {
+    const id = await newPlayer();
+    const before = await money(id);
+    expect(await code(inTx((tx, fx) => travel(tx, fx, id, { mode: "walk", to: near(0.05) })))).toBe("tooFarToWalk");
+    const to = near(0.01);
+    const t = await inTx((tx, fx) => travel(tx, fx, id, { mode: "walk", to }));
+    expect(t.cost).toBe(0);
+    expect(t.mode).toBe("walk");
+    expect((await me(db, id))!.travel!.mode).toBe("walk");
+    await arrive(id);
+    expect((await position(id)).lat).toBeCloseTo(to.lat, 6);
+    expect(await money(id)).toBe(before);
+  });
+
+  test("planes fly from airport to airport", async () => {
     const id = await newPlayer();
     await setMoney(id, 1_000_000);
     expect(await code(inTx((tx, fx) => travel(tx, fx, id, { mode: "taxi", to: near(2) })))).toBe("tooFarForTaxi");
-    const rows = cityRows as [string, string, number, number, number][];
-    const almaty = rows.findIndex((r) => r[0] === "Almaty");
-    const bishkek = rows.findIndex((r) => r[0] === "Bishkek");
-    expect(await code(inTx((tx, fx) => travel(tx, fx, id, { mode: "plane", cityId: bishkek })))).toBe("sameCity");
-    const t = await inTx((tx, fx) => travel(tx, fx, id, { mode: "plane", cityId: almaty }));
-    expect(t.arrivesAt.getTime() - t.departsAt.getTime()).toBeGreaterThan(20 * 60_000);
+    // Flying unlocks at a level.
+    expect(await code(inTx((tx, fx) => travel(tx, fx, id, { mode: "plane", airport: "ALA" })))).toBe("levelTooLowToFly");
+    await db.update(player).set({ level: PLANE.minLevel - 1 }).where(eq(player.id, id));
+    // The city centre has no airport: get to Manas first.
+    expect(await code(inTx((tx, fx) => travel(tx, fx, id, { mode: "plane", airport: "ALA" })))).toBe("notAtAirport");
+    const manas = { lat: 43.0613, lng: 74.4776 };
+    await inTx((tx, fx) => travel(tx, fx, id, { mode: "taxi", to: { lat: manas.lat + 0.005, lng: manas.lng } }));
     await arrive(id);
-    const e = await position(id);
-    expect(e.lat).toBeCloseTo(rows[almaty][2], 4);
 
-    // No airport in the middle of the ocean.
-    await go(id, { lat: 0, lng: -140 });
-    expect(await code(inTx((tx, fx) => travel(tx, fx, id, { mode: "plane", cityId: bishkek })))).toBe("noAirport");
+    expect(await code(inTx((tx, fx) => travel(tx, fx, id, { mode: "plane", airport: "FRU" })))).toBe("sameAirport");
+    expect(await code(inTx((tx, fx) => travel(tx, fx, id, { mode: "plane", airport: "XXX" })))).toBe("airportNotFound");
+    const t = await inTx((tx, fx) => travel(tx, fx, id, { mode: "plane", airport: "ALA" }));
+    // Boarding first: the plane takes off later and sits at the airport until then.
+    expect(t.departsAt.getTime() - Date.now()).toBeGreaterThan(19 * 60_000);
+    const m = (await me(db, id))!;
+    expect(m.travel!.mode).toBe("plane");
+    expect(m.travel!.from.lat).toBeCloseTo(manas.lat, 4);
+    await arrive(id);
+    // Lands at Almaty's airport, not the city centre.
+    const e = await position(id);
+    expect(e.lat).toBeCloseTo(43.3543, 4);
+    expect(e.lng).toBeCloseTo(77.0428, 4);
   });
 });

@@ -4,7 +4,7 @@
 	import 'maplibre-gl/dist/maplibre-gl.css';
 	// Bundle MapLibre's worker so it loads from our own origin.
 	import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url';
-	import { BUILD_RADIUS_M, distance, greatCircleLine, travelHeading, travelPosition } from '@package/game';
+	import { airportAt, BUILD_RADIUS_M, distance, greatCircleLine, travelHeading, travelPosition, type AirportRow } from '@package/game';
 	import { game } from '#lib/game.svelte.ts';
 	import { midnightStyle } from '#lib/map/midnight.ts';
 	import { avatarImage, buildingIcon, buildingImage, truckImage } from '#lib/images.ts';
@@ -66,6 +66,29 @@
 		return { type: 'Feature', properties: {}, geometry: { type: 'Polygon', coordinates: [pts] } };
 	}
 
+	/** An emoji drawn to a map image, so symbol layers can use it. */
+	function emojiImage(name: string, char: string, px = 64) {
+		if (map.hasImage(name)) return;
+		const c = document.createElement('canvas');
+		c.width = c.height = px;
+		const g = c.getContext('2d')!;
+		g.font = `${px * 0.78}px 'Apple Color Emoji', 'Segoe UI Emoji', 'Noto Color Emoji', sans-serif`;
+		g.textAlign = 'center';
+		g.textBaseline = 'middle';
+		g.fillText(char, px / 2, px / 2 + px * 0.04);
+		map.addImage(name, g.getImageData(0, 0, px, px), { pixelRatio: 2 });
+	}
+
+	// Airports are where planes leave from and land. Loaded once (230 KB) after the map.
+	let airportRows: AirportRow[] = [];
+	async function loadAirports() {
+		airportRows = (await import('@package/game/airports.json')).default as unknown as AirportRow[];
+		emojiImage('airport', '🛫');
+		source('airports')?.setData(
+			fc(airportRows.map((r) => pt(r[5], r[4], { id: r[0], name: r[1], large: r[6] === 1, sort: r[6] === 1 ? 0 : 1 })))
+		);
+	}
+
 	const source = (id: string) => map?.getSource(id) as maplibregl.GeoJSONSource | undefined;
 
 	function bounds() {
@@ -103,6 +126,7 @@
 			map.addSource('buildings', { type: 'geojson', data: empty });
 			map.addSource('trucks', { type: 'geojson', data: empty });
 			map.addSource('players', { type: 'geojson', data: empty });
+			map.addSource('airports', { type: 'geojson', data: empty });
 			map.addLayer({
 				id: 'radius',
 				type: 'fill',
@@ -137,6 +161,27 @@
 				}
 			});
 			const iconSize: maplibregl.ExpressionSpecification = ['interpolate', ['linear'], ['zoom'], 12, 0.18, 16, 0.42, 19, 0.7];
+			// Big airports from far out, the rest once you're looking at a region; names up close.
+			map.addLayer({
+				id: 'airports',
+				type: 'symbol',
+				source: 'airports',
+				minzoom: 4,
+				filter: ['any', ['get', 'large'], ['>=', ['zoom'], 7]],
+				layout: {
+					'icon-image': 'airport',
+					'icon-size': ['interpolate', ['linear'], ['zoom'], 4, 0.6, 10, 0.9, 16, 1.2],
+					'icon-allow-overlap': ['step', ['zoom'], false, 9, true],
+					'symbol-sort-key': ['get', 'sort'],
+					'text-field': ['step', ['zoom'], '', 9, ['get', 'name']],
+					'text-font': ['Noto Sans Regular'],
+					'text-size': 11,
+					'text-offset': [0, 1.6],
+					'text-anchor': 'top',
+					'text-optional': true
+				},
+				paint: { 'text-color': '#ffd9a0', 'text-halo-color': 'rgba(0, 0, 0, 0.8)', 'text-halo-width': 1.2 }
+			});
 			map.addLayer({
 				id: 'buildings',
 				type: 'symbol',
@@ -168,6 +213,7 @@
 			});
 			ready = true;
 			onMove();
+			loadAirports().catch(() => {});
 		});
 		map.on('moveend', onMove);
 		map.on('click', (e) => {
@@ -177,6 +223,15 @@
 				game.open({ kind: 'building', id, type: kind });
 				return;
 			}
+			const port = map.queryRenderedFeatures(e.point, { layers: ['airports'] })[0];
+			if (port && game.position) {
+				const p = port.properties as { id: string };
+				const [lng, lat] = (port.geometry as unknown as { coordinates: [number, number] }).coordinates;
+				const here = !game.travel && airportAt(airportRows, game.position)?.id === p.id;
+				game.close();
+				game.open({ kind: 'travel', to: { lat, lng }, airport: p.id, tab: here ? 'plane' : 'go' });
+				return;
+			}
 			const at = { lat: e.lngLat.lat, lng: e.lngLat.lng };
 			if (!game.position) return;
 			game.close();
@@ -184,8 +239,10 @@
 			if (game.travel || distance(game.position, at) > BUILD_RADIUS_M) game.open({ kind: 'travel', to: at });
 			else game.open({ kind: 'build', at });
 		});
-		map.on('mouseenter', 'buildings', () => (map.getCanvas().style.cursor = 'pointer'));
-		map.on('mouseleave', 'buildings', () => (map.getCanvas().style.cursor = ''));
+		for (const layer of ['buildings', 'airports']) {
+			map.on('mouseenter', layer, () => (map.getCanvas().style.cursor = 'pointer'));
+			map.on('mouseleave', layer, () => (map.getCanvas().style.cursor = ''));
+		}
 
 		// Trucks move along straight lines; redraw their positions a few times a second.
 		const timer = setInterval(drawTrucks, 250);
@@ -356,7 +413,7 @@
 			const g = travelPosition(t, Date.now());
 			placeMe(g);
 			const el = me?.getElement();
-			el?.classList.add(flight ? 'flying' : 'riding');
+			el?.classList.add(flight ? 'flying' : t.mode === 'walk' ? 'walking' : 'riding');
 			// The plane emoji is turned 45deg in CSS to point north; turn it to the plane's heading on the map.
 			if (flight) el?.style.setProperty('--heading', `${travelHeading(t, Date.now()) - map.getBearing()}deg`);
 			if (follow && (!flight || chase) && !map.isMoving()) map.jumpTo({ center: [g.lng, g.lat] });
@@ -365,7 +422,7 @@
 		frame = requestAnimationFrame(step);
 		return () => {
 			cancelAnimationFrame(frame);
-			me?.getElement().classList.remove('flying', 'riding');
+			me?.getElement().classList.remove('flying', 'riding', 'walking');
 		};
 	});
 
@@ -426,7 +483,8 @@
 		bottom: env(safe-area-inset-bottom);
 	}
 	:global(.me.flying)::after,
-	:global(.me.riding)::after {
+	:global(.me.riding)::after,
+	:global(.me.walking)::after {
 		position: absolute;
 		right: -10px;
 		bottom: -6px;
@@ -444,6 +502,9 @@
 	}
 	:global(.me.riding)::after {
 		content: '🚕';
+	}
+	:global(.me.walking)::after {
+		content: '🚶';
 	}
 	/* Just the avatar emoji, no disc behind it (Timur, 2026-12-06). */
 	:global(.me) {
