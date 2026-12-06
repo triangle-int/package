@@ -60,7 +60,7 @@
 	const left = $derived(game.travel ? (game.travel.arrivesAt - game.now) / 1000 : 0);
 </script>
 
-<Sheet title={game.travel ? 'On your way' : 'Travel'}>
+<Sheet title={game.travel ? (game.travel.flight ? 'Flying' : 'On your way') : 'Travel'}>
 	{#if game.travel}
 		<p>Arriving in <b>{duration(left)}</b>. You can build again once you're there.</p>
 	{:else}

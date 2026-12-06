@@ -1,4 +1,4 @@
-import { areasForView, BOOSTER, travelPosition } from '@package/game';
+import { areasForView, BOOSTER, distance, TAXI, travelPosition } from '@package/game';
 import { supabase } from './auth';
 import { ApiError, get } from './api';
 import { errorText } from './errors';
@@ -38,6 +38,8 @@ class Game {
 			? {
 					from: this.me.travel.from,
 					to: this.me.travel.to,
+					/** Taxi rides are short; anything longer is a flight. */
+					flight: distance(this.me.travel.from, this.me.travel.to) > TAXI.maxM,
 					departsAt: new Date(this.me.travel.departsAt).getTime(),
 					arrivesAt: new Date(this.me.travel.arrivesAt).getTime()
 				}

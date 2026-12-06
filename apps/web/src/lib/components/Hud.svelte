@@ -43,7 +43,7 @@
 
 {#if game.travel}
 	<button class="trip secondary" onclick={() => game.open({ kind: 'travel' })}>
-		<Icon name="taxi" size={16} /> On your way · {duration((game.travel.arrivesAt - game.now) / 1000)}
+		<Icon name={game.travel.flight ? 'plane' : 'taxi'} size={16} /> {game.travel.flight ? 'Flying' : 'On your way'} · {duration((game.travel.arrivesAt - game.now) / 1000)}
 	</button>
 {/if}
 

@@ -4,7 +4,7 @@
 	import 'maplibre-gl/dist/maplibre-gl.css';
 	// Bundle MapLibre's worker so it loads from our own origin.
 	import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url';
-	import { BUILD_RADIUS_M, distance, TAXI, travelPosition } from '@package/game';
+	import { BUILD_RADIUS_M, distance, travelPosition } from '@package/game';
 	import { game } from '#lib/game.svelte.ts';
 	import { avatarImage, buildingIcon, buildingImage, truckImage } from '#lib/images.ts';
 
@@ -320,7 +320,7 @@
 		const t = game.travel;
 		if (!ready || !t) return;
 		source('radius')?.setData(empty);
-		const flight = distance(t.from, t.to) > TAXI.maxM;
+		const flight = t.flight;
 		if (flight && follow) {
 			map.fitBounds(
 				[
