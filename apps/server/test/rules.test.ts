@@ -16,3 +16,25 @@ test("truck route matches the original formula", () => {
   // 1 km by truck (type 1): 1000/25 s, ceil(1000*0.25) per truck, 150 units -> 2 trucks.
   expect(truckRoute(1000, 1, 150, new Set())).toEqual({ distance: 1000, duration: 40, costPerTruck: 250, trucks: 2, cost: 500 });
 });
+
+test("new players start inside the city they picked", async () => {
+  const { city, cityAt, cityRadiusM, distance, findCities, spawnPoint } = await import("@package/game");
+  const rows = (await import("@package/game/cities.json")).default as import("@package/game").CityRow[];
+  const moscow = findCities(rows, "mosc")[0]!;
+  expect(moscow.name).toBe("Moscow");
+  for (let i = 0; i < 200; i++) {
+    const at = spawnPoint(moscow, moscow.population);
+    expect(distance(moscow, at)).toBeLessThanOrEqual(cityRadiusM(moscow.population) * 0.3 + 1);
+    // Inside some city's area (big cities list their districts too), so flights work from day one.
+    expect(cityAt(rows, at)).not.toBeNull();
+  }
+  // Edge of the disc, due east.
+  const edge = spawnPoint(moscow, moscow.population, () => 0.9999999);
+  expect(Math.round(distance(moscow, edge) / 100)).toBe(Math.round((cityRadiusM(moscow.population) * 0.3) / 100));
+  // With no search, the guessed country comes first, then the rest of the world.
+  const list = findCities(rows, "", { country: "KG", limit: 5 });
+  expect(list[0]!.country).toBe("KG");
+  expect(list.some((c) => c.country !== "KG")).toBe(true);
+  expect(findCities(rows, "", { skip: 0 })[0]!.id).toBe(1);
+  expect(city(rows, -1)).toBeNull();
+});
