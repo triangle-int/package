@@ -43,6 +43,8 @@ primary_region = "arn"
     path = "/status"
     timeout = "5s"
 
+# Serving reads the tile archive through mmap, so a small machine is enough
+# (about $10/month with the volume). Building needs more: see README.md.
 [[vm]]
-  size = "shared-cpu-2x"
-  memory = "2gb"
+  size = "shared-cpu-1x"
+  memory = "1gb"

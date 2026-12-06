@@ -13,16 +13,16 @@ From the repo root, with `flyctl` signed in:
 
 ```sh
 fly apps create packagegame-router
-fly volumes create valhalla_data -a packagegame-router -r arn -s 40 -y
+fly volumes create valhalla_data -a packagegame-router -r arn -s 25 -y
 # Private IP only, so it isn't reachable from the internet.
 fly ips allocate-v6 --private -a packagegame-router
-fly deploy -c infra/router/fly.toml --ha=false
+fly deploy -c infra/router/fly.toml --ha=false --detach
 
 # The first start downloads ~5 GB of OSM data and builds the tiles. Do that on
 # a bigger machine, then shrink it back once `/status` answers:
 fly machine update <id> -a packagegame-router --vm-size performance-2x --vm-memory 8192 -y
 fly logs -a packagegame-router          # wait for "Starting valhalla_service"
-fly machine update <id> -a packagegame-router --vm-size shared-cpu-2x --vm-memory 2048 -y
+fly machine update <id> -a packagegame-router --vm-size shared-cpu-1x --vm-memory 1024 -y
 
 # Point the API at it.
 fly secrets set ROUTER_URL=http://packagegame-router.flycast:8002 -a packagegame-api
