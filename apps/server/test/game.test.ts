@@ -103,7 +103,7 @@ describe("businesses and satellites", () => {
     const b = await go(id, near(0.04)).then(() => inTx((tx, fx) => buildBusiness(tx, fx, id, near(0.04))));
     await db.update(building).set({ tickedAt: new Date(Date.now() - 24 * 3600_000) }).where(eq(building.id, b.id));
     const before = await money(id);
-    const { money: earned } = await inTx((tx) => collectBusiness(tx, id, b.id));
+    const { money: earned } = await inTx((tx, fx) => collectBusiness(tx, fx, id, b.id));
     // 1/min at level 1, 12h cap, tax 0.005 for one level-1 business... (0.5 - 2) clamps to 0.
     expect(earned).toBe(config.businessMoneyPerMinute[0] * 12 * 60);
     expect(await money(id)).toBe(before + BigInt(earned));
@@ -129,7 +129,7 @@ describe("businesses and satellites", () => {
     for (const cell of ring.slice(0, 5)) ids.push((await go(id, cellCenter(cell)).then(() => inTx((tx, fx) => buildBusiness(tx, fx, id, cellCenter(cell))))).id);
     await db.execute(sql`update building set ticked_at = now() - interval '1 hour' where owner_id = ${id}`);
     const sat = await go(id, cellCenter(center)).then(() => inTx((tx, fx) => buildSatellite(tx, fx, id, cellCenter(center), 1)));
-    const r = await inTx((tx) => collectSatellite(tx, id, sat.id));
+    const r = await inTx((tx, fx) => collectSatellite(tx, fx, id, sat.id));
     expect(r.businesses).toBe(5);
     expect(r.money).toBeGreaterThan(0);
   });
@@ -163,7 +163,7 @@ describe("factories, trucks and jobs", () => {
     const up = await inTx((tx, fx) => upgradeFactory(tx, fx, id, f.id));
     expect(up.level).toBe(2);
 
-    await inTx((tx) => toggleFactory(tx, id, f.id, false));
+    await inTx((tx, fx) => toggleFactory(tx, fx, id, f.id, false));
     expect((await db.select().from(job).where(eq(job.key, `factory:${f.id}`))).length).toBe(0);
   });
 

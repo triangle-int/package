@@ -1,4 +1,4 @@
-import { cellToLatLng, gridDisk, latLngToCell } from 'h3-js';
+import { cellToLatLng, cellToParent, getResolution, gridDisk, isValidCell, latLngToCell, polygonToCells } from 'h3-js';
 import { config } from './config';
 
 export type Coords = { lat: number; lng: number };
@@ -51,3 +51,29 @@ export function randomPointNear(c: Coords, metres: number, random = Math.random)
 	const v = norm([0, 1, 2].map((i) => x[i] * r * Math.cos(t) + y[i] * r * Math.sin(t) + dir[i] * z));
 	return { lat: Math.asin(v[1]) / rad, lng: Math.atan2(v[2], v[0]) / rad };
 }
+
+// ---- Live update areas ----------------------------------------------------------
+// The map is split into coarse H3 cells (resolution 6, ~36 km², ~3.7 km edge).
+// Clients subscribe to the areas covering their screen; the server publishes
+// changes (trucks, buildings, and later NPCs) to the areas they touch.
+export const AREA_RES = 6;
+export const MAX_AREAS = 150;
+export const areaOf = (c: Coords) => cellToParent(cellOf(c), AREA_RES);
+
+/** Areas covering a map view, padded by one ring so edges aren't missed. Empty if the view is too large. */
+export function areasForView(b: { minLat: number; minLng: number; maxLat: number; maxLng: number }) {
+	const ring = [
+		[b.minLat, b.minLng],
+		[b.minLat, b.maxLng],
+		[b.maxLat, b.maxLng],
+		[b.maxLat, b.minLng],
+		[b.minLat, b.minLng]
+	];
+	const inside = polygonToCells([ring], AREA_RES);
+	const corners = ring.slice(0, 4).map(([lat, lng]) => latLngToCell(lat, lng, AREA_RES));
+	const all = new Set<string>();
+	for (const c of [...inside, ...corners]) for (const n of gridDisk(c, 1)) all.add(n);
+	return all.size > MAX_AREAS ? [] : [...all];
+}
+export const isArea = (s: unknown): s is string =>
+	typeof s === 'string' && /^[0-9a-f]{15}$/.test(s) && isValidCell(s) && getResolution(s) === AREA_RES;

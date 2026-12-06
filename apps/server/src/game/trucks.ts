@@ -14,7 +14,7 @@ import type { Q, Tx } from "../db";
 import { building, truck, truckSchedule } from "../db/schema";
 import { fail } from "../http";
 import { inBounds, type Bounds, type Building } from "./buildings";
-import { notify, toWorld } from "./events";
+import { notify, toAreas } from "./events";
 import { refresh } from "./sync";
 import { tickFactory } from "./factory";
 import { addToBuilding, takeFromBuilding, takeFromPlayer } from "./inventory";
@@ -90,7 +90,7 @@ export async function sendTruck(tx: Tx, fx: Effects, playerId: string, o: Order,
     })
     .returning();
   await schedule(tx, "truckArrive", arriveKey(t.id), arrivesAt, { truckId: t.id });
-  fx.push(() => toWorld("truckCreated", publicTruck(t)));
+  fx.push(() => toAreas([from, to], "truckCreated", publicTruck(t)));
   return { truck: publicTruck(t), cost: route.cost };
 }
 
@@ -106,7 +106,7 @@ onJob("truckArrive", async (tx, fx, { truckId }) => {
   const emoji = itemByName.get(t.resource)?.emoji ?? t.resource;
   const [icon, name] = truckLabel(t.type);
   fx.push(() => notify(t.ownerId, `${icon} The ${name} has arrived`, `The ${name} with ${t.count} ${emoji} in place`));
-  fx.push(() => toWorld("truckArrived", { id: t.id, ownerId: t.ownerId }));
+  fx.push(() => toAreas([{ lat: t.fromLat, lng: t.fromLng }, { lat: t.toLat, lng: t.toLng }], "truckArrived", { id: t.id, ownerId: t.ownerId }));
 });
 
 // ---- Schedules ---------------------------------------------------------------------

@@ -1,6 +1,6 @@
 import { join, normalize } from "node:path";
 import { requireUser, verifyToken } from "./auth";
-import { attachServer, socketClosed, socketOpened, type SocketData } from "./game/events";
+import { attachServer, setView, socketClosed, socketOpened, type SocketData } from "./game/events";
 import { startWorker } from "./game/jobs";
 import { gameRoutes } from "./game/routes";
 import { errorResponse, json } from "./http";
@@ -76,11 +76,15 @@ const server = Bun.serve<SocketData | PendingSocket>({
     },
     async message(ws, message) {
       const d = ws.data as PendingSocket;
-      if (d.userId) return; // Authenticated sockets only receive.
-      let token: unknown;
+      let msg: any;
       try {
-        token = JSON.parse(String(message)).token;
-      } catch {}
+        msg = JSON.parse(String(message));
+      } catch {
+        return;
+      }
+      // After sign-in the only message is the map view: {"view": [area cells]}.
+      if (d.userId) return setView(ws as any, msg?.view);
+      const token = msg?.token;
       const user = typeof token === "string" ? await verifyToken(token) : null;
       if (!user) return ws.close(4001, "unauthorized");
       clearTimeout(d.timer);

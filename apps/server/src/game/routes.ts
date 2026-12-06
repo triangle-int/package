@@ -150,9 +150,9 @@ export const gameRoutes = {
 
   // ---- Businesses and satellites
   "/api/business/:id": { GET: read(({ id }) => getBusiness(db, id())) },
-  "/api/business/:id/collect": { POST: act(({ tx, user, id }) => collectBusiness(tx, user.id, id())) },
+  "/api/business/:id/collect": { POST: act(({ tx, fx, user, id }) => collectBusiness(tx, fx, user.id, id())) },
   "/api/business/:id/upgrade": { POST: act(({ tx, fx, user, id }) => upgradeBusiness(tx, fx, user.id, id())) },
-  "/api/satellite/:id/collect": { POST: act(({ tx, user, id }) => collectSatellite(tx, user.id, id())) },
+  "/api/satellite/:id/collect": { POST: act(({ tx, fx, user, id }) => collectSatellite(tx, fx, user.id, id())) },
 
   // ---- Factories and storages
   // Reading a factory ticks its production, so it runs as a transaction too (no refresh needed).
@@ -163,7 +163,7 @@ export const gameRoutes = {
     ),
   },
   "/api/factory/:id/toggle": {
-    POST: act(async ({ tx, user, id, body }) => toggleFactory(tx, user.id, id(), bool((await body()).on, "on"))),
+    POST: act(async ({ tx, fx, user, id, body }) => toggleFactory(tx, fx, user.id, id(), bool((await body()).on, "on"))),
   },
   "/api/factory/:id/upgrade": { POST: act(({ tx, fx, user, id }) => upgradeFactory(tx, fx, user.id, id())) },
   "/api/storage/:id": {

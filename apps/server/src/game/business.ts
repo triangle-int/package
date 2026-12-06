@@ -19,6 +19,7 @@ import { lockBuilding } from "./buildings";
 import { takeFromStorages } from "./inventory";
 import { activeBoosters, credit, giveExperience, lockPlayer } from "./player";
 import type { Effects } from "./tx";
+import { toAreas } from "./events";
 
 export async function taxOf(q: Q, ownerId: string) {
   const [r] = await q
@@ -39,12 +40,12 @@ export async function getBusiness(q: Q, id: number) {
 }
 
 /** Collects from the given (owned) businesses in one go. Returns the money earned. */
-async function collect(tx: Tx, ownerId: string, ids: number[]) {
+async function collect(tx: Tx, fx: Effects, ownerId: string, ids: number[]) {
   if (ids.length === 0) return 0;
   const now = new Date();
   const [tax, boosters] = await Promise.all([taxOf(tx, ownerId), activeBoosters(tx, ownerId)]);
   const rows = await tx
-    .select({ id: building.id, level: building.level, tickedAt: building.tickedAt })
+    .select({ id: building.id, level: building.level, tickedAt: building.tickedAt, lat: building.lat, lng: building.lng })
     .from(building)
     .where(and(inArray(building.id, ids), eq(building.ownerId, ownerId), eq(building.kind, "business")))
     .for("update");
@@ -52,13 +53,14 @@ async function collect(tx: Tx, ownerId: string, ids: number[]) {
   for (const b of rows) total += businessIncome(b.level, b.tickedAt.getTime(), now.getTime(), tax, boosters);
   await tx.update(building).set({ tickedAt: now }).where(inArray(building.id, rows.map((r) => r.id)));
   await credit(tx, ownerId, total);
+  fx.push(() => toAreas(rows, "buildingsChanged", { ids: rows.map((r) => r.id) }));
   return total;
 }
 
-export async function collectBusiness(tx: Tx, playerId: string, id: number) {
+export async function collectBusiness(tx: Tx, fx: Effects, playerId: string, id: number) {
   const p = await lockPlayer(tx, playerId);
   await lockBuilding(tx, id, p.id, "business");
-  return { money: await collect(tx, p.id, [id]) };
+  return { money: await collect(tx, fx, p.id, [id]) };
 }
 
 export async function upgradeBusiness(tx: Tx, fx: Effects, playerId: string, id: number) {
@@ -74,6 +76,7 @@ export async function upgradeBusiness(tx: Tx, fx: Effects, playerId: string, id:
     .where(eq(building.id, b.id))
     .returning();
   await giveExperience(tx, p, businessUpgradeExp(b.level), fx);
+  fx.push(() => toAreas([b], "buildingsChanged", { ids: [b.id] }));
   return updated;
 }
 
@@ -82,7 +85,7 @@ export async function upgradeBusiness(tx: Tx, fx: Effects, playerId: string, id:
  * (n > 1) instead triggers the level n-1 satellites in its radius, recursively.
  * Each satellite and business is visited once. Radii are H3 rings.
  */
-export async function collectSatellite(tx: Tx, playerId: string, id: number) {
+export async function collectSatellite(tx: Tx, fx: Effects, playerId: string, id: number) {
   const p = await lockPlayer(tx, playerId);
   const root = await lockBuilding(tx, id, p.id, "satellite");
   const seenSatellites = new Set([root.id]);
@@ -116,7 +119,7 @@ export async function collectSatellite(tx: Tx, playerId: string, id: number) {
       .where(and(eq(building.ownerId, p.id), eq(building.kind, "business"), inArray(building.cell, cells)));
     for (const b of found) businesses.add(b.id);
   }
-  const money = await collect(tx, p.id, [...businesses]);
+  const money = await collect(tx, fx, p.id, [...businesses]);
   return { money, businesses: businesses.size, tree };
 }
 

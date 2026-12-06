@@ -26,7 +26,7 @@ import { building, player, truck } from "../db/schema";
 import { fail } from "../http";
 import { activeBoosters, charge, giveExperience, lockPlayer, type Player } from "./player";
 import type { Effects } from "./tx";
-import { toUser } from "./events";
+import { toAreas } from "./events";
 
 export type Building = typeof building.$inferSelect;
 
@@ -51,6 +51,7 @@ const countOwned = async (q: Q, ownerId: string, kind: Discriminator) =>
 /** Charges the (boosted) cost and places a building on the cell under `at`. */
 async function place(
   tx: Tx,
+  fx: Effects,
   p: Player,
   at: Coords,
   cost: number,
@@ -67,12 +68,13 @@ async function place(
     .onConflictDoNothing({ target: building.cell })
     .returning();
   if (!b) fail("cellTaken");
+  fx.push(() => toAreas([b], "buildingsChanged", { ids: [b.id] }));
   return b;
 }
 
 export async function buildBusiness(tx: Tx, fx: Effects, playerId: string, at: Coords) {
   const p = await lockPlayer(tx, playerId);
-  const b = await place(tx, p, at, businessBuildCost(), {
+  const b = await place(tx, fx, p, at, businessBuildCost(), {
     kind: "business",
     upgrade1: sample(resourcesOfLevel(1)).name,
   });
@@ -91,14 +93,14 @@ export async function buildStorage(tx: Tx, fx: Effects, playerId: string, at: Co
   const used = new Set(slots.map((s) => s.level));
   let slot = 0;
   while (used.has(slot)) slot++;
-  return place(tx, p, at, config.storageCost, { kind: "storage", level: slot });
+  return place(tx, fx, p, at, config.storageCost, { kind: "storage", level: slot });
 }
 
 export async function buildFactory(tx: Tx, fx: Effects, playerId: string, at: Coords) {
   const p = await lockPlayer(tx, playerId);
   if ((await countOwned(tx, p.id, "factory")) >= maxFactories(p.level)) fail("tooManyFactories");
   const [u1, u2, u3] = sampleSize(resourcesOfLevel(1), 3).map((r) => r.name);
-  const f = await place(tx, p, at, config.factoryCost, { kind: "factory", upgrade1: u1, upgrade2: u2, upgrade3: u3 });
+  const f = await place(tx, fx, p, at, config.factoryCost, { kind: "factory", upgrade1: u1, upgrade2: u2, upgrade3: u3 });
   await giveExperience(tx, p, config.expForFactory, fx);
   await generateMarkets(tx, f);
   return f;
@@ -111,7 +113,7 @@ export async function buildSatellite(tx: Tx, fx: Effects, playerId: string, at: 
     countOwned(tx, p.id, "satellite"),
   ]);
   if (!canBuildSatellite(businesses, satellites)) fail("tooManySatellites");
-  return place(tx, p, at, config.satelliteCosts[level - 1], { kind: "satellite", level });
+  return place(tx, fx, p, at, config.satelliteCosts[level - 1], { kind: "satellite", level });
 }
 
 export async function removeBuilding(tx: Tx, fx: Effects, playerId: string, id: number) {
@@ -124,7 +126,7 @@ export async function removeBuilding(tx: Tx, fx: Effects, playerId: string, id: 
   // Jobs keyed on this building (factory fee) are dropped; their handlers also tolerate a missing building.
   await tx.execute(sql`delete from job where key = ${`factory:${b.id}`}`);
   await tx.delete(building).where(eq(building.id, b.id));
-  fx.push(() => toUser(p.id, "buildingRemoved", { id: b.id }));
+  fx.push(() => toAreas([b], "buildingRemoved", { id: b.id }));
 }
 
 // ---- Markets ------------------------------------------------------------------

@@ -18,7 +18,7 @@ import type { Tx } from "../db";
 import { building, player } from "../db/schema";
 import { fail } from "../http";
 import { lockBuilding, type Building } from "./buildings";
-import { notify, toUser } from "./events";
+import { notify, toAreas, toUser } from "./events";
 import { refresh } from "./sync";
 import { addToBuilding, buildingStock, takeFromStorages } from "./inventory";
 import { cancel, onJob, schedule } from "./jobs";
@@ -63,19 +63,20 @@ export async function setFactoryResource(tx: Tx, fx: Effects, playerId: string, 
   await tx.update(building).set({ resource }).where(eq(building.id, f.id));
   f.resource = resource;
   await addToBuilding(tx, f.id, resource, config.factoryStartResrources);
-  return setEnabled(tx, f, true);
+  return setEnabled(tx, fx, f, true);
 }
 
-export async function toggleFactory(tx: Tx, playerId: string, id: number, on: boolean) {
+export async function toggleFactory(tx: Tx, fx: Effects, playerId: string, id: number, on: boolean) {
   const p = await lockPlayer(tx, playerId);
   const f = await lockBuilding(tx, id, p.id, "factory");
   if (!f.resource) fail("factoryResourceNotSet");
   if (f.enabled === on) fail("factoryAlreadyToggled");
-  return setEnabled(tx, f, on);
+  return setEnabled(tx, fx, f, on);
 }
 
-async function setEnabled(tx: Tx, f: Building, on: boolean) {
+async function setEnabled(tx: Tx, fx: Effects, f: Building, on: boolean) {
   const now = new Date();
+  fx.push(() => toAreas([f], "buildingsChanged", { ids: [f.id] }));
   if (on) {
     // The fee clock pauses while switched off: the next fee is due 24h after
     // the last one, plus the time the factory spent off.
@@ -104,6 +105,7 @@ onJob("factoryFee", async (tx, fx, { factoryId }) => {
     await tx.update(building).set({ enabled: false, turnedOffAt: now }).where(eq(building.id, f.id));
     fx.push(() => notify(p.id, "🛑 Your factory has been shut down", "Because you were unable to pay for the production"));
     fx.push(() => toUser(p.id, "factoryStopped", { id: f.id }));
+    fx.push(() => toAreas([f], "buildingsChanged", { ids: [f.id] }));
     return;
   }
   await tx.update(player).set({ money: p.money - fee }).where(eq(player.id, p.id));
