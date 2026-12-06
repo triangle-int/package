@@ -314,11 +314,20 @@
 			map.on('mouseleave', layer, () => (map.getCanvas().style.cursor = ''));
 		}
 
-		// Trucks move along straight lines; redraw their positions a few times a second.
-		const timer = setInterval(drawTrucks, 250);
+		// One frame loop moves everything that moves: trucks, other players, and my own trip.
+		let frame = 0;
+		const tick = () => {
+			const now = Date.now();
+			for (const f of movers) f(now);
+			frame = requestAnimationFrame(tick);
+		};
+		frame = requestAnimationFrame(tick);
+		movers.add(drawTrucks);
+		movers.add(drawPlayers);
 		setPlacesMap(map);
 		return () => {
-			clearInterval(timer);
+			cancelAnimationFrame(frame);
+			movers.clear();
 			setPlacesMap(null);
 			map.remove();
 		};
@@ -472,7 +481,6 @@
 			)
 		);
 		for (const type of new Set(game.trucks.map((t) => t.type))) ensureImage(`t:${type}`, truckImage(type));
-		drawTrucks();
 	});
 
 	// Decoded truck roads, kept while trucks are on the map so frames don't decode again.
@@ -488,9 +496,15 @@
 		return r;
 	}
 
-	function drawTrucks() {
+	// Everything that moves registers here and is called once per animation frame.
+	const movers = new Set<(now: number) => void>();
+
+	let hadTrucks = false;
+	function drawTrucks(now: number) {
 		if (!ready) return;
-		const now = Date.now();
+		// Nothing to move: skip the GeoJSON upload, but clear the last frame once.
+		if (!game.trucks.length && !hadTrucks) return;
+		hadTrucks = game.trucks.length > 0;
 		source('trucks')?.setData(
 			fc(
 				game.trucks.map((t) => {
@@ -510,13 +524,44 @@
 		);
 	}
 
+	// Other players: the server only sends where they are now, so glide from where we drew
+	// them last to the new spot instead of jumping.
+	const GLIDE_MS = 1000;
+	type Glide = { from: { lat: number; lng: number }; to: { lat: number; lng: number }; at: number; icon: string };
+	const glides = new Map<string, Glide>();
+	let playersDirty = false;
+	function glideAt(g: Glide, now: number) {
+		const k = Math.min(1, (now - g.at) / GLIDE_MS);
+		const e = k * (2 - k); // ease out
+		return { lat: g.from.lat + (g.to.lat - g.from.lat) * e, lng: g.from.lng + (g.to.lng - g.from.lng) * e };
+	}
 	$effect(() => {
 		if (!ready) return;
-		const list = game.players.map((p) => ({ p, icon: `a:${p.avatar}` }));
-		Promise.all(list.map(({ p, icon }) => ensureImage(icon, avatarImage(p.avatar)))).then(() =>
-			source('players')?.setData(fc(list.map(({ p, icon }) => pt(p.lng, p.lat, { icon }))))
-		);
+		const list = game.players;
+		const now = Date.now();
+		Promise.all(list.map((p) => ensureImage(`a:${p.avatar}`, avatarImage(p.avatar)))).then(() => {
+			const seen = new Set<string>();
+			for (const p of list) {
+				seen.add(p.id);
+				const old = glides.get(p.id);
+				const to = { lat: p.lat, lng: p.lng };
+				const icon = `a:${p.avatar}`;
+				if (!old) glides.set(p.id, { from: to, to, at: now, icon });
+				else if (old.to.lat !== to.lat || old.to.lng !== to.lng) glides.set(p.id, { from: glideAt(old, now), to, at: now, icon });
+				else old.icon = icon;
+			}
+			for (const id of glides.keys()) if (!seen.has(id)) glides.delete(id);
+			playersDirty = true;
+		});
 	});
+	function drawPlayers(now: number) {
+		if (!ready) return;
+		let moving = false;
+		for (const g of glides.values()) if (now - g.at < GLIDE_MS) moving = true;
+		if (!moving && !playersDirty) return;
+		playersDirty = moving;
+		source('players')?.setData(fc([...glides.values()].map((g) => { const p = glideAt(g, now); return pt(p.lng, p.lat, { icon: g.icon }); })));
+	}
 
 	// My character: avatar marker and build radius. The camera follows until the map is dragged.
 	// During a trip a frame loop below moves the marker, so this only handles standing still.
@@ -584,9 +629,8 @@
 		let drawn = 0;
 		chase = false;
 		if (flight && follow && !untrack(() => game.showcase)) fitRoute(t);
-		let frame = 0;
-		const step = () => {
-			const g = travelPosition(t, Date.now());
+		const step = (now: number) => {
+			const g = travelPosition(t, now);
 			placeMe(g);
 			// The build circle comes along on foot and by taxi, redrawn a few times a second.
 			if (!flight && performance.now() - drawn > 200) {
@@ -596,13 +640,12 @@
 			const el = me?.getElement();
 			el?.classList.add(flight ? 'flying' : t.mode === 'walk' ? 'walking' : 'riding');
 			// The plane emoji is turned 45deg in CSS to point north; turn it to the plane's heading on the map.
-			if (flight) el?.style.setProperty('--heading', `${travelHeading(t, Date.now()) - map.getBearing()}deg`);
+			if (flight) el?.style.setProperty('--heading', `${travelHeading(t, now) - map.getBearing()}deg`);
 			if (follow && (!flight || chase) && !map.isMoving()) map.jumpTo({ center: [g.lng, g.lat] });
-			frame = requestAnimationFrame(step);
 		};
-		frame = requestAnimationFrame(step);
+		movers.add(step);
 		return () => {
-			cancelAnimationFrame(frame);
+			movers.delete(step);
 			me?.getElement().classList.remove('flying', 'riding', 'walking');
 		};
 	});
