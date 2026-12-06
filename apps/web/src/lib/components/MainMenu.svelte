@@ -13,7 +13,7 @@
 	import SignIn from './SignIn.svelte';
 	import { viewport } from '#lib/viewport.svelte.ts';
 	import { openTelegramLink } from '#lib/telegram.ts';
-	import { BEAT, HITS, music } from '#lib/music.svelte.ts';
+	import { music } from '#lib/music.svelte.ts';
 	import Icon from './Icon.svelte';
 
 	/** The game's Telegram news channel. */
@@ -28,16 +28,12 @@
 		{ name: 'London', local: '', lat: 51.5101, lng: -0.1337 }
 	];
 	/** Bars over each city (a bar is 4 beats, 3.2 s), so cuts land on a downbeat. */
-	const BARS = 4;
-	/** The cut to black starts this many beats before the downbeat. */
-	const LEAD = 0.6;
+	const BARS = 2;
 
 	let index = $state(Math.floor(Math.random() * cities.length));
 	let dark = $state(true);
 	let leaving = $state(false);
 	const city = $derived(cities[index]);
-	let logo: HTMLElement;
-	let dot: HTMLElement;
 
 	function show(i: number) {
 		index = i;
@@ -45,44 +41,23 @@
 		game.showcase = { lat: c.lat, lng: c.lng, bearing: Math.round(Math.random() * 360) };
 	}
 
-	// One frame loop reads the music's position and fires what falls on the grid:
-	// the logo and the city dot bounce on the drum hits, and the city changes on every
-	// BARS-th downbeat, through black that starts a little before it.
+	// One frame loop reads the music's position and switches city exactly on every
+	// BARS-th downbeat, like the old prototype: a hard cut to black on the beat, then the
+	// new city fades in while its tiles load.
 	let frame = 0;
-	let lastSixteenth = -1;
 	let lastScene = -1;
-	const still = typeof matchMedia !== 'undefined' && matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 	function tick() {
 		frame = requestAnimationFrame(tick);
 		if (leaving) return;
-		const b = music.beats();
-		const sixteenth = Math.floor(b * 4);
-		if (sixteenth !== lastSixteenth) {
-			lastSixteenth = sixteenth;
-			const hit = HITS.get(((sixteenth % 16) + 16) % 16);
-			if (hit && !still) bounce(hit);
-		}
-		const span = BARS * 4;
-		const scene = Math.floor((b + LEAD) / span);
+		const scene = Math.floor(music.beats() / (BARS * 4));
 		if (lastScene === -1) lastScene = scene;
 		else if (scene !== lastScene) {
 			lastScene = scene;
 			dark = true;
-			setTimeout(() => {
-				if (leaving) return;
-				show((index + 1) % cities.length);
-				dark = false;
-			}, LEAD * BEAT * 1000);
+			show((index + 1) % cities.length);
+			requestAnimationFrame(() => requestAnimationFrame(() => (dark = false)));
 		}
-	}
-
-	function bounce(k: number) {
-		logo?.animate([{ transform: `translateY(${-3 * k}px) scale(${1 + 0.05 * k})` }, { transform: 'none' }], {
-			duration: 260,
-			easing: 'cubic-bezier(0.2, 0.8, 0.2, 1)'
-		});
-		dot?.animate([{ transform: `scale(${1 + 0.8 * k})`, opacity: 1 }, { transform: 'none' }], { duration: 300, easing: 'ease-out' });
 	}
 
 	onMount(() => {
@@ -125,13 +100,13 @@
 	<div class="cut" class:on={dark}></div>
 
 	<div class="title">
-		<span class="logo" bind:this={logo}><Logo size={88} /></span>
+		<span class="logo"><Logo size={88} /></span>
 		<h1>Package</h1>
 		<p>Build, produce and ship across real cities</p>
 	</div>
 
 	<div class="bottom">
-		<div class="city" aria-live="polite"><i bind:this={dot}></i>{city.name}{#if city.local}<span class="local">{city.local}</span>{/if}</div>
+		<div class="city" aria-live="polite"><i></i>{city.name}{#if city.local}<span class="local">{city.local}</span>{/if}</div>
 		<div class="card glass">
 			{#if me}
 				<div class="player">
@@ -204,10 +179,11 @@
 	.cut {
 		background: #000;
 		opacity: 0;
-		transition: opacity 0.45s ease;
+		transition: opacity 0.5s ease-out;
 	}
 	.cut.on {
 		opacity: 1;
+		transition: none;
 	}
 	.title,
 	.bottom {
@@ -222,8 +198,16 @@
 		animation: rise 0.9s cubic-bezier(0.2, 0.8, 0.2, 1) both;
 	}
 	.logo {
+		position: relative;
 		display: block;
-		filter: drop-shadow(0 14px 22px rgba(255, 196, 107, 0.28));
+	}
+	.logo::before {
+		content: '';
+		position: absolute;
+		inset: 10% 5% -10%;
+		border-radius: 50%;
+		background: radial-gradient(closest-side, rgba(255, 196, 107, 0.28), transparent);
+		z-index: -1;
 	}
 	h1 {
 		margin: 0;

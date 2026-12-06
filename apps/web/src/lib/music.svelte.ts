@@ -3,8 +3,8 @@
 // for the first tap when autoplay is refused. The on/off choice is remembered.
 //
 // The menu animates to the loop's beat. Measured from the master (Pup.flac):
-// 75 BPM, first downbeat at 0.743 s; the drum pattern in each 4-beat bar hits on
-// sixteenths 0, 3, 6, 8, 12 and 14. Without sound the same grid runs off the clock.
+// 75 BPM, first downbeat at 0.743 s (the drums hit on sixteenths 0, 3, 6, 8, 12, 14
+// of each 4-beat bar). Without sound the same grid runs off the clock.
 
 const KEY = 'package:sound';
 const LOOP = '/audio/menu.m4a';
@@ -15,27 +15,30 @@ const VOLUME = 0.6;
 export const BEAT = 60 / 75;
 /** Where the first downbeat falls in the loop, in seconds. */
 const FIRST = 0.743;
-/** Sixteenths of a bar where the drums hit, with how hard (1 = strongest). */
-export const HITS = new Map([
-	[0, 1],
-	[3, 0.7],
-	[6, 0.6],
-	[8, 0.8],
-	[12, 1],
-	[14, 0.5]
-]);
 
 class Music {
 	on = $state(read() !== 'off');
 	private loop: HTMLAudioElement | null = null;
 	private wanted = false;
 	private fade: ReturnType<typeof setInterval> | null = null;
-	/** Fallback clock while the loop isn't playing. */
+	/** performance.now() at loop time 0: the frame clock the beat grid runs on. */
 	private t0 = performance.now() - FIRST * 1000;
 
-	/** Position in the beat grid, in beats since the first downbeat. */
+	/**
+	 * Position in the beat grid, in beats since the first downbeat. Runs off the frame
+	 * clock and only re-locks to the audio when they drift apart: iOS updates currentTime
+	 * in coarse steps, and following it directly makes anything tied to it stutter.
+	 */
 	beats() {
-		const t = this.loop && !this.loop.paused ? this.loop.currentTime : (performance.now() - this.t0) / 1000;
+		const now = performance.now();
+		let t = (now - this.t0) / 1000;
+		if (this.loop && !this.loop.paused) {
+			const audio = this.loop.currentTime;
+			if (Math.abs(audio - t) > 0.08) {
+				this.t0 = now - audio * 1000;
+				t = audio;
+			}
+		}
 		return (t - FIRST) / BEAT;
 	}
 
