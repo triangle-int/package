@@ -663,8 +663,9 @@ describe("public world", () => {
   test("the public world shows buildings, trucks and the feed without owner ids", async () => {
     const id = await newPlayer();
     await setMoney(id, 1_000_000);
-    const a = near(2);
-    const b = near(2.004, 0.006);
+    // A spot no other test builds on.
+    const a = near(-2.37, 1.41);
+    const b = near(-2.366, 1.416);
     const s = await go(id, b).then(() => inTx((tx, fx) => buildStorage(tx, fx, id, b)));
     const f = await go(id, a).then(() => inTx((tx, fx) => buildFactory(tx, fx, id, a)));
     const res = resourcesOfLevel(1)[0];
