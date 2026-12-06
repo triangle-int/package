@@ -5,6 +5,7 @@
 	import { i18n } from '#lib/i18n.svelte.ts';
 	import { live, type FeedItem } from '#lib/live.svelte.ts';
 	import { RELEASE_AT } from '#lib/release.ts';
+	import { initAnalytics } from '#lib/analytics.ts';
 
 	const PLAY_URL = 'https://play.packagegame.com';
 	const NEWS_URL = 'https://t.me/packagegame_news';
@@ -25,6 +26,7 @@
 
 	onMount(() => {
 		i18n.detect();
+		initAnalytics(i18n.lang).catch((e) => console.warn('[analytics]', e));
 		now = Date.now();
 		// Every second while counting down, then only for the feed's "5m ago".
 		const tick = setInterval(() => (now = Date.now()), 1000);

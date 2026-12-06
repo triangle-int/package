@@ -6,6 +6,7 @@ import { botToken, callBot, mainAppLink, telegramEnabled, webAppUrl, webhookSecr
 import { telegramAuthEnabled, telegramSignInToken } from "./auth";
 import { verifyInitData } from "./initdata";
 import { clientId, exchangeLoginCode, loginRedirectUri, telegramLoginEnabled } from "./login";
+import { capture } from "../analytics";
 import { checkPreCheckout, completePayment, createInvoice, GEM_PACKS, type SuccessfulPayment } from "./stars";
 
 // Telegram requires a /paysupport answer for bots that sell with Stars.
@@ -25,7 +26,10 @@ async function handleUpdate(update: any) {
   if (!msg) return;
   if (msg.successful_payment) {
     const userId = await db.transaction((tx) => completePayment(tx, msg.successful_payment as SuccessfulPayment, Number(msg.from?.id)));
-    if (userId) refresh(userId);
+    if (userId) {
+      refresh(userId);
+      capture(userId, "gems_purchased", { stars: Number(msg.successful_payment.total_amount), $insert_id: String(msg.successful_payment.telegram_payment_charge_id) });
+    }
     return;
   }
   const text = typeof msg.text === "string" ? msg.text : "";

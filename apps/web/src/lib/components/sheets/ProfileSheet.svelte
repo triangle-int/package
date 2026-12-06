@@ -9,6 +9,7 @@
 	import { walk } from '#lib/walk.svelte.ts';
 	import { music } from '#lib/music.svelte.ts';
 	import Sheet from '../Sheet.svelte';
+	import { track } from '#lib/analytics.ts';
 
 	let push = $state<PushState>('unsupported');
 	onMount(() => (push = pushState()));
@@ -17,6 +18,7 @@
 	async function turnOn() {
 		try {
 			push = await enablePush();
+			track('push_prompt', { result: push });
 			if (push === 'granted') game.toast('Notifications on', 'good');
 		} catch (e) {
 			game.toast((e as Error).message, 'error');
