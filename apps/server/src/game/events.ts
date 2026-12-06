@@ -9,22 +9,30 @@ import { areaOf, isArea, MAX_AREAS, type Coords } from "@package/game";
 // - `area:<h3 res-6 cell>`: changes inside that part of the map. Clients send
 //   {"view": [cells]} whenever their screen moves (see areasForView).
 // One instance for now; a second one would need Redis (or Postgres) pub/sub to fan out.
-export type SocketData = { userId: string; areas?: Set<string> };
+/** `away`: the app is in the background (tab hidden, Telegram Mini App minimized). */
+export type SocketData = { userId: string; areas?: Set<string>; away?: boolean };
 let server: Server<SocketData> | null = null;
 export const attachServer = (s: Server<SocketData>) => {
   server = s;
 };
 
-const connections = new Map<string, number>();
+const connections = new Map<string, Set<ServerWebSocket<SocketData>>>();
 export const onlinePlayers = () => new Set(connections.keys());
+/** Has the game open and in front: they see changes live, so no Telegram message. */
+const watching = (userId: string) => [...(connections.get(userId) ?? [])].some((ws) => !ws.data.away);
 export const socketOpened = (ws: ServerWebSocket<SocketData>) => {
   ws.subscribe(`user:${ws.data.userId}`);
-  connections.set(ws.data.userId, (connections.get(ws.data.userId) ?? 0) + 1);
+  const set = connections.get(ws.data.userId) ?? new Set();
+  set.add(ws);
+  connections.set(ws.data.userId, set);
 };
 export const socketClosed = (ws: ServerWebSocket<SocketData>) => {
-  const n = (connections.get(ws.data.userId) ?? 1) - 1;
-  if (n <= 0) connections.delete(ws.data.userId);
-  else connections.set(ws.data.userId, n);
+  const set = connections.get(ws.data.userId);
+  set?.delete(ws);
+  if (!set?.size) connections.delete(ws.data.userId);
+};
+export const setAway = (ws: ServerWebSocket<SocketData>, away: boolean) => {
+  ws.data.away = away;
 };
 
 const replacer = (_: string, v: unknown) => (typeof v === "bigint" ? Number(v) : v);
@@ -54,9 +62,10 @@ export function setView(ws: ServerWebSocket<SocketData>, cells: unknown) {
 
 /**
  * Web push to all of a player's devices, plus a Telegram bot message for Telegram
- * players who aren't in the game right now (they'd see it live anyway).
+ * players who don't have the game open in front of them (they'd see it live anyway).
  */
 export const notify = (userId: string, title: string, body: string, url = "/") => {
   sendToUser(userId, { title, body, url }).catch((e) => console.error("[notify]", e));
-  if (!connections.has(userId)) sendTelegramNotice(userId, title, body).catch((e) => console.error("[notify] telegram", e));
+  if (watching(userId)) return console.log("[notify] in game, no Telegram message", userId);
+  sendTelegramNotice(userId, title, body).catch((e) => console.error("[notify] telegram", e));
 };
