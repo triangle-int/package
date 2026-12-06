@@ -1,6 +1,10 @@
 <script lang="ts">
 	import { supabase } from '#lib/auth.ts';
 	import Sheet from './Sheet.svelte';
+	import { startTelegramLogin, telegramInfo, telegramLoginError, type TelegramInfo } from '#lib/telegram.ts';
+
+	let tgLogin = $state<TelegramInfo['login']>(null);
+	telegramInfo().then((i) => (tgLogin = i.login));
 
 	let email = $state('');
 	let code = $state('');
@@ -29,12 +33,15 @@
 </script>
 
 <Sheet title="Welcome to Package" closable={false}>
-	<p class="muted">Build businesses and factories where you are, and ship goods between them.</p>
+	<p class="muted">Build businesses and factories in cities around the world, and ship goods between them.</p>
 	{#if !codeSent}
 		<form class="row" onsubmit={(e) => (e.preventDefault(), sendCode())}>
 			<input type="email" placeholder="you@example.com" bind:value={email} required autocomplete="email" />
 			<button disabled={busy}>Email me a code</button>
 		</form>
+		{#if tgLogin}
+			<button class="telegram" onclick={() => tgLogin && startTelegramLogin(tgLogin)}>Log in with Telegram</button>
+		{/if}
 		<button class="secondary" onclick={apple}>Sign in with Apple</button>
 	{:else}
 		<form class="row" onsubmit={(e) => (e.preventDefault(), verify())}>
@@ -51,4 +58,12 @@
 		<button class="link" onclick={() => (codeSent = false)}>Use another email</button>
 	{/if}
 	{#if error}<p class="err">{error}</p>{/if}
+	{#if $telegramLoginError}<p class="err">{$telegramLoginError}</p>{/if}
 </Sheet>
+
+<style>
+	.telegram {
+		background: #2aabee;
+		color: #fff;
+	}
+</style>
