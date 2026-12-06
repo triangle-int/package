@@ -219,6 +219,13 @@
 
 	// ---- Data → map ----------------------------------------------------------------
 
+	// Keep the centre (where a new player starts) in the part of the map that isn't covered.
+	$effect(() => {
+		const bottom = game.mapInset;
+		if (!ready) return;
+		map.easeTo({ padding: { top: 0, left: 0, right: 0, bottom }, duration: 200 });
+	});
+
 	$effect(() => {
 		if (!ready) return;
 		const myId = game.me?.id;

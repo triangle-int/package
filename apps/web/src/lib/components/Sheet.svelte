@@ -2,32 +2,23 @@
 	import type { Snippet } from 'svelte';
 	import { game } from '#lib/game.svelte.ts';
 	import Icon from './Icon.svelte';
+	import { viewport } from '#lib/viewport.svelte.ts';
 
 	let { title, children, closable = true }: { title: string; children: Snippet; closable?: boolean } = $props();
 
-	// iOS doesn't shrink the layout viewport for the keyboard, so a fixed bottom
-	// sheet ends up behind it. Lift the sheet by the part the keyboard covers.
-	let keyboard = $state(0);
-	$effect(() => {
-		const vv = window.visualViewport;
-		if (!vv) return;
-		const update = () => {
-			keyboard = Math.max(0, Math.round(window.innerHeight - vv.height - vv.offsetTop));
-			if (keyboard > 0) window.scrollTo(0, 0);
-		};
-		vv.addEventListener('resize', update);
-		vv.addEventListener('scroll', update);
-		update();
-		return () => {
-			vv.removeEventListener('resize', update);
-			vv.removeEventListener('scroll', update);
-		};
-	});
+	// With the keyboard open, sit on top of it: anchor to the visible area, not the layout viewport.
+	viewport.start();
+	const kb = $derived(viewport.keyboard);
 </script>
 
 <svelte:window onkeydown={(e) => closable && e.key === 'Escape' && game.close()} />
 
-<section class="sheet glass" class:kb={keyboard > 0} style:bottom="calc({keyboard}px + var(--sheet-gap))">
+<section
+	class="sheet glass"
+	class:kb
+	style:top={kb ? `${viewport.top + viewport.height - 6}px` : null}
+	style:max-height={kb ? `${viewport.height - 12}px` : null}
+>
 	<header>
 		{#if closable && game.history.length}
 			<button class="icon secondary" onclick={() => game.back()} aria-label="Back"><Icon name="back" size={18} /></button>
@@ -44,17 +35,16 @@
 
 <style>
 	.sheet {
-		--sheet-gap: 6px;
 		position: fixed;
 		left: 6px;
 		right: 6px;
+		bottom: 6px;
 		max-width: 520px;
 		margin: 0 auto;
 		max-height: 74dvh;
 		display: flex;
 		flex-direction: column;
 		border-radius: var(--r-lg);
-		transition: bottom 0.15s ease-out;
 		z-index: 10;
 		animation: rise 0.18s ease-out;
 	}
@@ -94,6 +84,11 @@
 		display: flex;
 		flex-direction: column;
 		gap: var(--s-4);
+	}
+	.sheet.kb {
+		bottom: auto;
+		transform: translateY(-100%);
+		animation: none;
 	}
 	.kb .body {
 		padding-bottom: var(--s-4);
