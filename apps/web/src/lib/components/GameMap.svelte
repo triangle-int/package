@@ -4,7 +4,7 @@
 	import 'maplibre-gl/dist/maplibre-gl.css';
 	// Bundle MapLibre's worker so it loads from our own origin.
 	import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url';
-	import { BUILD_RADIUS_M, distance, travelPosition } from '@package/game';
+	import { BUILD_RADIUS_M, distance, greatCircleLine, travelHeading, travelPosition } from '@package/game';
 	import { game } from '#lib/game.svelte.ts';
 	import { midnightStyle } from '#lib/map/midnight.ts';
 	import { avatarImage, buildingIcon, buildingImage, truckImage } from '#lib/images.ts';
@@ -232,10 +232,14 @@
 					properties: { mine: t.ownerId === myId },
 					geometry: {
 						type: 'LineString' as const,
-						coordinates: [
-							[t.from.lng, t.from.lat],
-							[t.to.lng, t.to.lat]
-						]
+						// Flights follow the curve of the earth; trucks and taxis are short enough to draw straight.
+						coordinates:
+							'flight' in t && t.flight
+								? greatCircleLine(t.from, t.to)
+								: [
+										[t.from.lng, t.from.lat],
+										[t.to.lng, t.to.lat]
+									]
 					}
 				}))
 			)
@@ -299,19 +303,26 @@
 		source('radius')?.setData(empty);
 		const flight = t.flight;
 		if (flight && follow) {
+			// Fit the arc, which bulges towards the pole, not just its two ends.
+			const line = greatCircleLine(t.from, t.to, 32);
+			const lngs = line.map((p) => p[0]);
+			const lats = line.map((p) => p[1]);
 			map.fitBounds(
 				[
-					[Math.min(t.from.lng, t.to.lng), Math.min(t.from.lat, t.to.lat)],
-					[Math.max(t.from.lng, t.to.lng), Math.max(t.from.lat, t.to.lat)]
+					[Math.min(...lngs), Math.min(...lats)],
+					[Math.max(...lngs), Math.max(...lats)]
 				],
-				{ padding: 80, pitch: 0, duration: 1200, maxZoom: 9 }
+				{ padding: 80, pitch: 0, bearing: 0, duration: 1200, maxZoom: 9 }
 			);
 		}
 		let frame = 0;
 		const step = () => {
 			const g = travelPosition(t, Date.now());
 			placeMe(g);
-			me?.getElement().classList.add(flight ? 'flying' : 'riding');
+			const el = me?.getElement();
+			el?.classList.add(flight ? 'flying' : 'riding');
+			// The plane icon points north; turn it to the plane's heading on the map.
+			if (flight) el?.style.setProperty('--heading', `${travelHeading(t, Date.now()) - map.getBearing()}deg`);
 			if (follow && !flight && !map.isMoving()) map.jumpTo({ center: [g.lng, g.lat] });
 			frame = requestAnimationFrame(step);
 		};
@@ -370,8 +381,15 @@
 		font-size: 20px;
 		filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.6));
 	}
+	/* A plane drawn nose-up (emoji planes point different ways on different phones). */
 	:global(.me.flying)::after {
-		content: '✈️';
+		content: '';
+		right: -16px;
+		bottom: -12px;
+		width: 26px;
+		height: 26px;
+		background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M12 1.5c.9 0 1.6.8 1.6 1.7V9l7.4 4.3v2.2l-7.4-2.3v5.3l2.2 1.7v1.8L12 21l-3.8 1v-1.8l2.2-1.7v-5.3L3 15.5v-2.2L10.4 9V3.2c0-.9.7-1.7 1.6-1.7z' fill='%23fff' stroke='%23000' stroke-opacity='.5' stroke-width='.8'/%3E%3C/svg%3E") center / contain no-repeat;
+		transform: rotate(var(--heading, 0deg));
 	}
 	:global(.me.riding)::after {
 		content: '🚕';
