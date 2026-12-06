@@ -13,7 +13,10 @@ export type AuthUser = { id: string; email?: string };
 export async function requireUser(req: Request): Promise<AuthUser | null> {
   const header = req.headers.get("authorization");
   const token = header?.startsWith("Bearer ") ? header.slice(7) : null;
-  if (!token) return null;
+  return token ? verifyToken(token) : null;
+}
+
+export async function verifyToken(token: string): Promise<AuthUser | null> {
   try {
     const { payload } = await jwtVerify(token, jwks, { issuer, audience: "authenticated" });
     if (!payload.sub) return null;
