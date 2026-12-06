@@ -92,10 +92,12 @@
 		{/if}
 
 		{#if quote}
-			<div class="card stats">
-				<span>{metres(quote.metres)}</span>
-				<span>⏱ {duration(quote.seconds)}</span>
-				<span>💵 {num(quote.cost)}</span>
+			<div class="card">
+				<div class="stats">
+					<span>{metres(quote.metres)}</span>
+					<span>⏱ {duration(quote.seconds)}</span>
+					<span>💵 {num(quote.cost)}</span>
+				</div>
 			</div>
 			<button disabled={busy || (game.me?.money ?? 0) < quote.cost} onclick={go}>
 				{tab === 'taxi' ? 'Go' : `Fly to ${dest?.name}`}
