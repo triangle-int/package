@@ -6,7 +6,10 @@
 		factoryMaxLevel,
 		factoryPerMinute,
 		factoryUpgradeResources,
-		resourcesOfLevel
+		resourceOf,
+		resourcesOfLevel,
+		soloSellPrice,
+		maxResourceLevel
 	} from '@package/game';
 	import { del, get, post } from '#lib/api.ts';
 	import { game } from '#lib/game.svelte.ts';
@@ -33,6 +36,12 @@
 	});
 	const need = $derived(f && f.level < factoryMaxLevel ? factoryUpgradeResources(f.level) : 0);
 	const upgrades = $derived(f ? [f.upgrade1, f.upgrade2, f.upgrade3].filter(Boolean) as string[] : []);
+	const starters = resourcesOfLevel(1);
+	let pick = $state(starters[0]?.name);
+	const picked = $derived(starters.find((r) => r.name === pick) ?? starters[0]);
+	const chain = $derived(
+		Array.from({ length: maxResourceLevel }, (_, i) => resourceOf(picked.group!, i + 1)).filter((r) => !!r)
+	);
 	const canUpgrade = $derived(upgrades.every((u) => (totals.get(u) ?? 0) >= need));
 </script>
 
@@ -42,16 +51,24 @@
 	{:else if !mine}
 		<p class="muted">Owned by {f.owner.avatar} {f.owner.nickname}. Level {f.level}, makes {emoji(f.resource)}.</p>
 	{:else if !f.resource}
-		<p>Pick what this factory makes. You can’t change it later, but upgrades move it up the chain.</p>
-		<div class="grid">
-			{#each resourcesOfLevel(1) as r (r.name)}
-				<button
-					class="pick"
-					onclick={() => game.act(post(`/api/factory/${id}/resource`, { resource: r.name }), 'Factory started')}
-				>
+		<p class="lead">Pick what this factory makes. It's permanent, but upgrades move it up the chain.</p>
+		<div class="strip">
+			{#each starters as r (r.name)}
+				<button class="pick" class:on={r === picked} aria-pressed={r === picked} onclick={() => (pick = r.name)}>
 					<span>{r.emoji}</span><small>{itemLabel(r.name)}</small>
 				</button>
 			{/each}
+		</div>
+		<div class="chain" aria-label="Upgrade chain">
+			{#each chain as c, i (c.name)}
+				<span class:now={i === 0} title={itemLabel(c.name)}>{c.emoji}</span>
+			{/each}
+		</div>
+		<div class="detail">
+			<small>Sells for <b>${num(soloSellPrice(picked.group!, 1))}</b> each, up to ${num(soloSellPrice(picked.group!, maxResourceLevel))} at the top of the chain.</small>
+			<button onclick={() => game.act(post(`/api/factory/${id}/resource`, { resource: picked.name }), 'Factory started')}>
+				Make {itemLabel(picked.name)}
+			</button>
 		</div>
 	{:else}
 		<div class="stats">
@@ -91,28 +108,83 @@
 </Sheet>
 
 <style>
-	.grid {
-		display: grid;
-		grid-template-columns: repeat(auto-fill, minmax(72px, 1fr));
-		gap: 8px;
+	.lead {
+		margin: 0;
+		font-size: 13px;
+		color: var(--c-text-2);
+	}
+	.strip {
+		display: flex;
+		gap: 6px;
+		overflow-x: auto;
+		margin: 0 calc(-1 * var(--s-5));
+		padding: 2px var(--s-5) 4px;
+		scrollbar-width: none;
+	}
+	.strip::-webkit-scrollbar {
+		display: none;
 	}
 	.pick {
+		flex: 1 0 62px;
+		min-height: 0;
 		border-radius: var(--r-md);
-		padding: 10px 4px;
+		padding: 8px 4px;
 		display: flex;
 		flex-direction: column;
 		align-items: center;
-		gap: 4px;
+		gap: 2px;
 		background: var(--tile);
 		box-shadow: var(--tile-shadow);
 		color: var(--c-text);
 		font-weight: 400;
 	}
+	.pick.on {
+		box-shadow:
+			inset 0 0 0 1.5px var(--c-amber),
+			var(--tile-shadow);
+	}
 	.pick span {
-		font-size: 26px;
+		font-size: 24px;
 	}
 	.pick small {
 		font-size: 11px;
+		text-transform: capitalize;
+		white-space: nowrap;
+	}
+	.chain {
+		display: flex;
+		justify-content: space-between;
+		align-items: center;
+		padding: 6px 10px;
+		border-radius: var(--r-md);
+		background: var(--tile);
+		box-shadow: var(--tile-shadow);
+		font-size: 18px;
+	}
+	.chain span {
+		opacity: 0.55;
+	}
+	.chain span.now {
+		opacity: 1;
+	}
+	.detail {
+		display: flex;
+		align-items: center;
+		gap: 10px;
+	}
+	.detail small {
+		flex: 1;
+		font-size: 12px;
+		color: var(--c-text-2);
+		line-height: 1.35;
+	}
+	.detail b {
+		color: var(--c-amber);
+		font-weight: 600;
+	}
+	.detail button {
+		flex: none;
+		white-space: nowrap;
 		text-transform: capitalize;
 	}
 </style>
