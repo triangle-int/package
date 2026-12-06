@@ -3,8 +3,9 @@ import { db } from "../db";
 import { body, errorResponse, json, str } from "../http";
 import { refresh } from "../game/sync";
 import { botToken, callBot, mainAppLink, telegramEnabled, webAppUrl, webhookSecret } from "./bot";
-import { telegramAuthEnabled, telegramLoginEnabled, telegramSignInToken } from "./auth";
+import { telegramAuthEnabled, telegramSignInToken } from "./auth";
 import { verifyInitData } from "./initdata";
+import { clientId, exchangeLoginCode, loginRedirectUri, telegramLoginEnabled } from "./login";
 import { checkPreCheckout, completePayment, createInvoice, GEM_PACKS, type SuccessfulPayment } from "./stars";
 
 // Telegram requires a /paysupport answer for bots that sell with Stars.
@@ -44,14 +45,28 @@ async function handleUpdate(update: any) {
 
 export const telegramRoutes = {
   /** Which Telegram features this server has turned on, and the gem packs. */
-  "/api/telegram": async () =>
+  "/api/telegram": () =>
     json({
       auth: telegramAuthEnabled,
       payments: telegramEnabled,
       packs: GEM_PACKS,
-      // Website "Log in with Telegram" (Supabase provider custom:telegram) is set up.
-      login: await telegramLoginEnabled(),
+      login: telegramAuthEnabled && telegramLoginEnabled ? { clientId, redirectUri: loginRedirectUri } : null,
     }),
+
+  /** Website login: { code, codeVerifier } from Telegram's OIDC redirect -> one-time Supabase token. */
+  "/api/telegram/login": {
+    POST: async (req: Request) => {
+      try {
+        if (!telegramAuthEnabled || !telegramLoginEnabled) return json({ error: "telegramDisabled" }, 503);
+        const b = await body(req);
+        const user = await exchangeLoginCode(str(b.code, "code", 2048), str(b.codeVerifier, "codeVerifier", 256));
+        if (!user) return json({ error: "telegramLoginFailed" }, 401);
+        return json(await telegramSignInToken(user));
+      } catch (e) {
+        return errorResponse(e);
+      }
+    },
+  },
 
   /** Mini App sign-in: initData in, one-time Supabase token out (see auth.ts). */
   "/api/telegram/auth": {

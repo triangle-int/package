@@ -1,11 +1,11 @@
 <!-- Sign-in options, shown in the main menu card after a signed-out player taps Play. -->
 <script lang="ts">
 	import { supabase } from '#lib/auth.ts';
-	import { startTelegramLogin, telegramInfo, telegramLoginError } from '#lib/telegram.ts';
+	import { startTelegramLogin, telegramInfo, telegramLoginError, type TelegramInfo } from '#lib/telegram.ts';
 
 	let { onBack }: { onBack: () => void } = $props();
 
-	let tgLogin = $state(false);
+	let tgLogin = $state<TelegramInfo['login']>(null);
 	/** Email is the fallback: tucked behind a link until asked for. */
 	let withEmail = $state(false);
 	telegramInfo().then((i) => (tgLogin = i.login));
@@ -39,7 +39,7 @@
 <div class="signin">
 	{#if !withEmail}
 		{#if tgLogin}
-			<button class="telegram" onclick={startTelegramLogin}>Log in with Telegram</button>
+			<button class="telegram" onclick={() => tgLogin && startTelegramLogin(tgLogin)}>Log in with Telegram</button>
 		{/if}
 		<button class={tgLogin ? 'secondary' : ''} onclick={apple}>Sign in with Apple</button>
 		<div class="links">
