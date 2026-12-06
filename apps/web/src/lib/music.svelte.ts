@@ -1,17 +1,43 @@
 // Menu music: a loop while the main menu is up, and a short ending as the game starts.
 // Browsers only play sound after the player has touched the page, so start() waits
 // for the first tap when autoplay is refused. The on/off choice is remembered.
+//
+// The menu animates to the loop's beat. Measured from the master (Pup.flac):
+// 75 BPM, first downbeat at 0.743 s; the drum pattern in each 4-beat bar hits on
+// sixteenths 0, 3, 6, 8, 12 and 14. Without sound the same grid runs off the clock.
 
 const KEY = 'package:sound';
 const LOOP = '/audio/menu.m4a';
 const END = '/audio/menu-end.m4a';
 const VOLUME = 0.6;
 
+/** Seconds per beat (75 BPM). */
+export const BEAT = 60 / 75;
+/** Where the first downbeat falls in the loop, in seconds. */
+const FIRST = 0.743;
+/** Sixteenths of a bar where the drums hit, with how hard (1 = strongest). */
+export const HITS = new Map([
+	[0, 1],
+	[3, 0.7],
+	[6, 0.6],
+	[8, 0.8],
+	[12, 1],
+	[14, 0.5]
+]);
+
 class Music {
 	on = $state(read() !== 'off');
 	private loop: HTMLAudioElement | null = null;
 	private wanted = false;
 	private fade: ReturnType<typeof setInterval> | null = null;
+	/** Fallback clock while the loop isn't playing. */
+	private t0 = performance.now() - FIRST * 1000;
+
+	/** Position in the beat grid, in beats since the first downbeat. */
+	beats() {
+		const t = this.loop && !this.loop.paused ? this.loop.currentTime : (performance.now() - this.t0) / 1000;
+		return (t - FIRST) / BEAT;
+	}
 
 	/** Starts the menu loop (now, or on the first tap if the browser blocks it). */
 	start() {
@@ -34,23 +60,35 @@ class Music {
 		});
 	}
 
-	/** Leaving the menu: fade the loop out and play the ending once. */
-	finish() {
+	/** Seconds until the next beat (at least `min`), so an action can land on it. */
+	untilBeat(min = 0.12) {
+		const b = this.beats();
+		let next = Math.ceil(b) - b;
+		if (next * BEAT < min) next += 1;
+		return next * BEAT;
+	}
+
+	/** Leaving the menu: on the next beat the loop stops and the ending plays. */
+	finish(delay: number) {
 		this.wanted = false;
 		const loop = this.loop;
 		if (!loop) return;
-		if (this.on && !loop.paused) {
-			const end = new Audio(END);
+		const playing = this.on && !loop.paused;
+		const end = playing ? new Audio(END) : null;
+		if (end) {
+			end.preload = 'auto';
 			end.volume = VOLUME;
-			end.play().catch(() => {});
 		}
-		// iOS ignores volume on audio elements, so there the loop just stops.
-		this.stopFade();
-		this.fade = setInterval(() => {
-			loop.volume = Math.max(0, loop.volume - 0.08);
-			if (loop.volume <= 0.01) this.release();
-		}, 50);
-		setTimeout(() => this.release(), 700);
+		setTimeout(() => {
+			end?.play().catch(() => {});
+			// iOS ignores volume on audio elements, so there the loop just stops.
+			this.stopFade();
+			this.fade = setInterval(() => {
+				loop.volume = Math.max(0, loop.volume - 0.15);
+				if (loop.volume <= 0.01) this.release();
+			}, 30);
+			setTimeout(() => this.release(), 250);
+		}, delay * 1000);
 	}
 
 	toggle() {
