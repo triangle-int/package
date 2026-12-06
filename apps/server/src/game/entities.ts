@@ -76,7 +76,7 @@ type EntityRow = Omit<typeof entity.$inferSelect, "geog" | "path" | "cell" | "ar
 /** A building: its entity row plus its building details. */
 export const buildingCols = { ...entityCols, ...getTableColumns(building), id: entity.id };
 export type Building = EntityRow & typeof building.$inferSelect;
-export type BuildingKind = Exclude<EntityKind, "truck" | "player">;
+export type BuildingKind = Exclude<EntityKind, "truck" | "player" | "taxi">;
 
 export const selectBuildings = (q: Q) => q.select(buildingCols).from(entity).innerJoin(building, eq(building.id, entity.id));
 
