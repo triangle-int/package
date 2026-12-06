@@ -357,7 +357,7 @@
 			placeMe(g);
 			const el = me?.getElement();
 			el?.classList.add(flight ? 'flying' : 'riding');
-			// The plane icon points north; turn it to the plane's heading on the map.
+			// The plane emoji is turned 45deg in CSS to point north; turn it to the plane's heading on the map.
 			if (flight) el?.style.setProperty('--heading', `${travelHeading(t, Date.now()) - map.getBearing()}deg`);
 			if (follow && (!flight || chase) && !map.isMoving()) map.jumpTo({ center: [g.lng, g.lat] });
 			frame = requestAnimationFrame(step);
@@ -426,15 +426,14 @@
 		font-size: 20px;
 		filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.6));
 	}
-	/* A plane drawn nose-up (emoji planes point different ways on different phones). */
+	/* The ✈️ emoji points to the upper right on Apple, Google, Samsung and Windows, so turn it 45deg back. */
 	:global(.me.flying)::after {
-		content: '';
-		right: -16px;
-		bottom: -12px;
-		width: 26px;
-		height: 26px;
-		background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M12 1.5c.9 0 1.6.8 1.6 1.7V9l7.4 4.3v2.2l-7.4-2.3v5.3l2.2 1.7v1.8L12 21l-3.8 1v-1.8l2.2-1.7v-5.3L3 15.5v-2.2L10.4 9V3.2c0-.9.7-1.7 1.6-1.7z' fill='%23fff' stroke='%23000' stroke-opacity='.5' stroke-width='.8'/%3E%3C/svg%3E") center / contain no-repeat;
-		transform: rotate(var(--heading, 0deg));
+		content: '✈️';
+		right: -14px;
+		bottom: -10px;
+		font-size: 24px;
+		line-height: 1;
+		transform: rotate(calc(var(--heading, 0deg) - 45deg));
 	}
 	:global(.me.riding)::after {
 		content: '🚕';
