@@ -11,6 +11,9 @@ import { telegramRoutes } from "./telegram/routes";
 import "./game/factory";
 import "./game/trucks";
 import "./game/travel";
+import "./game/markets";
+import { seedMarkets } from "./game/markets";
+import { inTx } from "./game/tx";
 
 const port = Number(process.env.PORT ?? 3000);
 const webRoot = process.env.WEB_ROOT ?? join(import.meta.dir, "../../web/build");
@@ -95,6 +98,10 @@ const server = Bun.serve<SocketData | PendingSocket>({
 });
 
 attachServer(server as any);
-if (process.env.JOBS !== "off") startWorker();
+if (process.env.JOBS !== "off") {
+  // Markets at their real places (markets.json); old markets' goods move to the nearest one.
+  await inTx((tx) => seedMarkets(tx)).catch((e) => console.error("[markets] seeding failed", e));
+  startWorker();
+}
 setupBot();
 console.log(`Package server on http://${server.hostname}:${server.port}`);

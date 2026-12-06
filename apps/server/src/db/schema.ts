@@ -9,10 +9,12 @@ import {
   integer,
   jsonb,
   pgTable,
+  primaryKey,
   real,
   serial,
   text,
   timestamp,
+  unique,
   uniqueIndex,
   uuid,
 } from "drizzle-orm/pg-core";
@@ -124,11 +126,16 @@ export const entity = pgTable(
   ],
 ).enableRLS();
 
-/** Buildings and markets. Markets have no owner; their `level` is the resource group they trade. */
+/**
+ * Buildings and markets. Markets have no owner and trade every good; they stand
+ * at real places (`markets.json`) and carry that place's `name` and `cityId`.
+ */
 export const building = pgTable("building", {
   id: bigint("id", { mode: "number" })
     .primaryKey()
     .references(() => entity.id, { onDelete: "cascade" }),
+  name: text("name"),
+  cityId: integer("city_id"),
   resource: text("resource"),
   upgrade1: text("upgrade1"),
   upgrade2: text("upgrade2"),
@@ -161,7 +168,10 @@ export const inventoryItem = pgTable(
   ],
 ).enableRLS();
 
-/** Goods a player has delivered to markets, listed for sale once priced. */
+/**
+ * A player's goods in one market. With a `price` they are listed for others to
+ * buy; at 0 they just wait there (bought goods, or goods not priced yet).
+ */
 export const trade = pgTable(
   "trade",
   {
@@ -169,11 +179,66 @@ export const trade = pgTable(
     ownerId: uuid("owner_id")
       .notNull()
       .references(() => player.id, { onDelete: "cascade" }),
+    /** Null only for goods from before markets had places; the server moves them on start. */
+    marketId: bigint("market_id", { mode: "number" }).references(() => entity.id, { onDelete: "cascade" }),
     name: text("name").notNull(),
     count: money("count").notNull(),
     price: integer("price").notNull().default(0),
+    updatedAt: ts("updated_at").notNull().defaultNow(),
   },
-  (t) => [uniqueIndex("trade_owner_name_idx").on(t.ownerId, t.name), index("trade_name_idx").on(t.name, t.price)],
+  (t) => [
+    unique("trade_owner_market_name_key").on(t.ownerId, t.marketId, t.name).nullsNotDistinct(),
+    index("trade_name_idx").on(t.name, t.price),
+    index("trade_market_idx").on(t.marketId),
+  ],
+).enableRLS();
+
+/**
+ * A purchase from another player. Goods bought in another market are carried
+ * to the buyer's market for free but take time (`legs`: truck, plane, truck);
+ * in the same market they arrive at once. Also the sales record behind shop
+ * reputation, with the buyer's `rating` (1-5) once it arrived.
+ */
+export const marketOrder = pgTable(
+  "market_order",
+  {
+    id: serial("id").primaryKey(),
+    buyerId: uuid("buyer_id")
+      .notNull()
+      .references(() => player.id, { onDelete: "cascade" }),
+    sellerId: uuid("seller_id").references(() => player.id, { onDelete: "set null" }),
+    name: text("name").notNull(),
+    count: money("count").notNull(),
+    price: integer("price").notNull(),
+    fromMarketId: bigint("from_market_id", { mode: "number" }).references(() => entity.id, { onDelete: "set null" }),
+    toMarketId: bigint("to_market_id", { mode: "number" }).references(() => entity.id, { onDelete: "set null" }),
+    mode: text("mode").$type<"here" | "truck" | "plane">().notNull(),
+    legs: jsonb("legs").$type<unknown[]>().notNull().default([]),
+    createdAt: ts("created_at").notNull().defaultNow(),
+    arrivesAt: ts("arrives_at").notNull(),
+    arrived: boolean("arrived").notNull().default(false),
+    rating: integer("rating"),
+  },
+  (t) => [
+    index("market_order_buyer_idx").on(t.buyerId, t.createdAt),
+    index("market_order_seller_idx").on(t.sellerId, t.createdAt),
+    index("market_order_name_idx").on(t.name, t.createdAt),
+  ],
+).enableRLS();
+
+/** Who follows which shop (a shop is a player who sells). */
+export const follow = pgTable(
+  "follow",
+  {
+    followerId: uuid("follower_id")
+      .notNull()
+      .references(() => player.id, { onDelete: "cascade" }),
+    shopId: uuid("shop_id")
+      .notNull()
+      .references(() => player.id, { onDelete: "cascade" }),
+    createdAt: ts("created_at").notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.followerId, t.shopId] }), index("follow_shop_idx").on(t.shopId)],
 ).enableRLS();
 
 export const truckSchedule = pgTable(

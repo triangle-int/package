@@ -1,6 +1,6 @@
 import { and, asc, eq, gte, inArray, sql } from "drizzle-orm";
 import type { Q, Tx } from "../db";
-import { entity, inventoryItem } from "../db/schema";
+import { building, entity, inventoryItem, trade } from "../db/schema";
 import { fail } from "../http";
 
 type Count = bigint | number;
@@ -19,19 +19,6 @@ export async function addToBuilding(tx: Tx, buildingId: number, name: string, co
     .onConflictDoUpdate({ target: [inventoryItem.entityId, inventoryItem.name], set: { count: next } });
 }
 
-/** Adds to a player's stock at the markets (bought trades, waiting for a truck). */
-export async function addToPlayer(tx: Tx, playerId: string, name: string, count: Count) {
-  const n = BigInt(count);
-  if (n <= 0n) return;
-  await tx
-    .insert(inventoryItem)
-    .values({ playerId, name, count: n })
-    .onConflictDoUpdate({
-      target: [inventoryItem.playerId, inventoryItem.name],
-      set: { count: sql`${inventoryItem.count} + ${n}` },
-    });
-}
-
 /** Atomically removes stock; fails with `code` if there isn't enough. */
 export async function takeFromBuilding(tx: Tx, buildingId: number, name: string, count: Count, code = "notEnoughResources") {
   const n = BigInt(count);
@@ -39,16 +26,6 @@ export async function takeFromBuilding(tx: Tx, buildingId: number, name: string,
     .update(inventoryItem)
     .set({ count: sql`${inventoryItem.count} - ${n}` })
     .where(and(eq(inventoryItem.entityId, buildingId), eq(inventoryItem.name, name), gte(inventoryItem.count, n)))
-    .returning({ id: inventoryItem.id });
-  if (rows.length === 0) fail(code);
-}
-
-export async function takeFromPlayer(tx: Tx, playerId: string, name: string, count: Count, code = "notEnoughResources") {
-  const n = BigInt(count);
-  const rows = await tx
-    .update(inventoryItem)
-    .set({ count: sql`${inventoryItem.count} - ${n}` })
-    .where(and(eq(inventoryItem.playerId, playerId), eq(inventoryItem.name, name), gte(inventoryItem.count, n)))
     .returning({ id: inventoryItem.id });
   if (rows.length === 0) fail(code);
 }
@@ -86,7 +63,7 @@ export async function storageTotals(q: Q, playerId: string) {
   return new Map(rows.map((r) => [r.name, BigInt(r.count)]));
 }
 
-/** A player's stock: per storage (keyed by storage id) and at the markets. Zero rows are left out. */
+/** A player's stock: per storage (keyed by storage id) and in each market. Zero rows are left out. */
 export async function playerInventory(q: Q, playerId: string) {
   const storages = await q
     .select({ id: entity.id, level: entity.level, name: inventoryItem.name, count: inventoryItem.count })
@@ -100,10 +77,13 @@ export async function playerInventory(q: Q, playerId: string) {
     if (!s) byStorage.set(r.id, (s = { id: r.id, slot: r.level, items: [] }));
     if (r.name && r.count && r.count > 0n) s.items.push({ name: r.name, count: r.count });
   }
+  // Goods in markets: bought, delivered by truck, or listed for sale.
   const market = await q
-    .select({ name: inventoryItem.name, count: inventoryItem.count })
-    .from(inventoryItem)
-    .where(and(eq(inventoryItem.playerId, playerId), sql`${inventoryItem.count} > 0`));
+    .select({ id: trade.id, marketId: trade.marketId, market: building.name, name: trade.name, count: trade.count, price: trade.price })
+    .from(trade)
+    .innerJoin(building, eq(building.id, trade.marketId))
+    .where(and(eq(trade.ownerId, playerId), sql`${trade.count} > 0`))
+    .orderBy(asc(building.name), asc(trade.name));
   return { storages: [...byStorage.values()], market };
 }
 
