@@ -6,7 +6,8 @@
 //  - backButton(): Telegram's native back button.
 import type { EmailOtpType } from '@supabase/supabase-js';
 import { writable } from 'svelte/store';
-import { api, supabase } from '#lib/auth.ts';
+import { post } from '#lib/api.ts';
+import { supabase } from '#lib/auth.ts';
 
 type WebApp = {
 	initData: string;
@@ -123,13 +124,7 @@ export async function telegramInfo(): Promise<{ auth: boolean; payments: boolean
  * Outside Telegram the invoice opens in the Telegram app instead.
  */
 export async function buyGems(packId: string): Promise<InvoiceStatus> {
-	const res = await api('/api/telegram/invoice', {
-		method: 'POST',
-		headers: { 'Content-Type': 'application/json' },
-		body: JSON.stringify({ pack: packId })
-	});
-	const body = await res.json();
-	if (!res.ok) throw new Error(body?.error ?? `HTTP ${res.status}`);
+	const body = await post<{ link: string }>('/api/telegram/invoice', { pack: packId });
 	if (!app) {
 		window.open(body.link, '_blank');
 		return 'pending';
