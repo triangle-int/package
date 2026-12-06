@@ -1,0 +1,9 @@
+{
+  "name": "package",
+  "private": true,
+  "workspaces": ["apps/*", "packages/*"],
+  "scripts": {
+    "test": "bun test --cwd apps/server",
+    "typecheck": "bun run --cwd apps/server typecheck && bun run --cwd apps/web check"
+  }
+}

@@ -1,0 +1,238 @@
+import { MAX_VIEW_M, TRUCK_TYPES } from "@package/game";
+import { and, eq } from "drizzle-orm";
+import { requireUser, type AuthUser } from "../auth";
+import { db, type Tx } from "../db";
+import { building } from "../db/schema";
+import { body, bool, coords, errorResponse, fail, int, json, num, str } from "../http";
+import { createAccount, me, playersInView, setLocation, setTutorial } from "./account";
+import { activateBooster, buyBooster } from "./boosters";
+import {
+  buildBusiness,
+  buildFactory,
+  buildingsInView,
+  buildSatellite,
+  buildStorage,
+  checkBounds,
+  ownBuildings,
+  removeBuilding,
+} from "./buildings";
+import { collectBusiness, collectSatellite, getBusiness, upgradeBusiness } from "./business";
+import { getFactory, setFactoryResource, toggleFactory, upgradeFactory } from "./factory";
+import { buildingStock } from "./inventory";
+import { buyTrade, getMarket, listTrades, myTrades, setTradePrice, soloBuy, soloCatalog, soloSell } from "./markets";
+import { assertNotBanned } from "./player";
+import { refresh } from "./sync";
+import { createSchedule, deliveryTargets, mySchedules, quote, removeSchedule, sendTruck, trucksInView, type Order } from "./trucks";
+import { inTx, type Effects } from "./tx";
+
+type Ctx = {
+  req: Request;
+  user: AuthUser;
+  params: Record<string, string>;
+  query: URLSearchParams;
+  id: () => number;
+  body: () => Promise<Record<string, unknown>>;
+};
+type MutCtx = Ctx & { tx: Tx; fx: Effects };
+
+function context(req: Request & { params?: Record<string, string> }, user: AuthUser): Ctx {
+  const params = req.params ?? {};
+  let parsed: Promise<Record<string, unknown>> | null = null;
+  return {
+    req,
+    user,
+    params,
+    query: new URL(req.url).searchParams,
+    id: () => int(params.id, "id", 1),
+    body: () => (parsed ??= body(req)),
+  };
+}
+
+/** Read-only endpoint. */
+const read =
+  (fn: (c: Ctx) => unknown) =>
+  async (req: Request): Promise<Response> => {
+    try {
+      const user = await requireUser(req);
+      if (!user) return json({ error: "unauthorized" }, 401);
+      return json(await fn(context(req, user)));
+    } catch (e) {
+      return errorResponse(e);
+    }
+  };
+
+/**
+ * Game action: one transaction (players lock their own row first, so actions
+ * can't race), side effects after commit, then a fresh snapshot to the player's sockets.
+ */
+const act =
+  (fn: (c: MutCtx) => unknown, opts: { needsAccount?: boolean } = {}) =>
+  async (req: Request): Promise<Response> => {
+    try {
+      const user = await requireUser(req);
+      if (!user) return json({ error: "unauthorized" }, 401);
+      const ctx = context(req, user);
+      if (req.headers.get("content-type")?.includes("json")) await ctx.body();
+      const result = await inTx(async (tx, fx) => {
+        if (opts.needsAccount !== false) await assertNotBanned(tx, user.id);
+        return fn({ ...ctx, tx, fx });
+      });
+      refresh(user.id);
+      return json(result ?? { ok: true });
+    } catch (e) {
+      return errorResponse(e);
+    }
+  };
+
+const bounds = (q: URLSearchParams) => {
+  const b = {
+    minLat: num(q.get("minLat"), "minLat", -90, 90),
+    minLng: num(q.get("minLng"), "minLng", -180, 180),
+    maxLat: num(q.get("maxLat"), "maxLat", -90, 90),
+    maxLng: num(q.get("maxLng"), "maxLng", -180, 180),
+  };
+  checkBounds(b, MAX_VIEW_M);
+  return b;
+};
+
+const order = (b: Record<string, unknown>): Order => ({
+  fromId: int(b.fromId, "fromId", 1),
+  toId: int(b.toId, "toId", 1),
+  type: int(b.type, "type", 0, TRUCK_TYPES.length - 1),
+  count: int(b.count, "count", 1),
+  resource: b.resource == null ? undefined : str(b.resource, "resource", 64),
+});
+
+const count = (v: unknown) => int(v, "count", 1, 1_000_000_000);
+
+export const gameRoutes = {
+  // ---- Account
+  "/api/me": { GET: read(({ user }) => me(db, user.id)) },
+  "/api/account": {
+    POST: act(
+      async ({ tx, user, body }) => {
+        const b = await body();
+        return createAccount(tx, user.id, str(b.nickname, "nickname", 15), str(b.avatar, "avatar", 16), coords(b));
+      },
+      { needsAccount: false },
+    ),
+  },
+  "/api/me/location": { POST: act(async ({ tx, user, body }) => setLocation(tx, user.id, coords(await body()))) },
+  "/api/me/tutorial": {
+    POST: act(async ({ tx, user, body }) => setTutorial(tx, user.id, str((await body()).tutorial, "tutorial", 64))),
+  },
+
+  // ---- Map
+  "/api/map": {
+    GET: read(async ({ user, query }) => {
+      const b = bounds(query);
+      const [buildings, trucks, players] = await Promise.all([
+        buildingsInView(db, b),
+        trucksInView(db, b),
+        playersInView(db, user.id, b),
+      ]);
+      return { buildings, trucks, players };
+    }),
+  },
+
+  // ---- Buildings
+  "/api/buildings": { GET: read(({ user }) => ownBuildings(db, user.id)) },
+  "/api/buildings/business": { POST: act(async ({ tx, fx, user, body }) => buildBusiness(tx, fx, user.id, coords(await body()))) },
+  "/api/buildings/storage": { POST: act(async ({ tx, fx, user, body }) => buildStorage(tx, fx, user.id, coords(await body()))) },
+  "/api/buildings/factory": { POST: act(async ({ tx, fx, user, body }) => buildFactory(tx, fx, user.id, coords(await body()))) },
+  "/api/buildings/satellite": {
+    POST: act(async ({ tx, fx, user, body }) => {
+      const b = await body();
+      return buildSatellite(tx, fx, user.id, coords(b), int(b.level, "level", 1, 3));
+    }),
+  },
+  "/api/buildings/:id": { DELETE: act(({ tx, fx, user, id }) => removeBuilding(tx, fx, user.id, id())) },
+
+  // ---- Businesses and satellites
+  "/api/business/:id": { GET: read(({ id }) => getBusiness(db, id())) },
+  "/api/business/:id/collect": { POST: act(({ tx, user, id }) => collectBusiness(tx, user.id, id())) },
+  "/api/business/:id/upgrade": { POST: act(({ tx, fx, user, id }) => upgradeBusiness(tx, fx, user.id, id())) },
+  "/api/satellite/:id/collect": { POST: act(({ tx, user, id }) => collectSatellite(tx, user.id, id())) },
+
+  // ---- Factories and storages
+  // Reading a factory ticks its production, so it runs as a transaction too (no refresh needed).
+  "/api/factory/:id": { GET: read(({ id }) => db.transaction((tx) => getFactory(tx, id()))) },
+  "/api/factory/:id/resource": {
+    POST: act(async ({ tx, fx, user, id, body }) =>
+      setFactoryResource(tx, fx, user.id, id(), str((await body()).resource, "resource", 64)),
+    ),
+  },
+  "/api/factory/:id/toggle": {
+    POST: act(async ({ tx, user, id, body }) => toggleFactory(tx, user.id, id(), bool((await body()).on, "on"))),
+  },
+  "/api/factory/:id/upgrade": { POST: act(({ tx, fx, user, id }) => upgradeFactory(tx, fx, user.id, id())) },
+  "/api/storage/:id": {
+    GET: read(async ({ user, id }) => {
+      const [s] = await db
+        .select()
+        .from(building)
+        .where(and(eq(building.id, id()), eq(building.ownerId, user.id), eq(building.kind, "storage")));
+      if (!s) fail("storageNotFound", 404);
+      return { ...s, inventory: await buildingStock(db, [s.id]) };
+    }),
+  },
+
+  // ---- Markets, trades, solo market
+  "/api/market/:id": { GET: read(({ user, id }) => getMarket(db, user.id, id())) },
+  "/api/trades": {
+    GET: read(({ query }) =>
+      listTrades(
+        db,
+        int(query.get("page") ?? 0, "page", 0, 10_000),
+        (query.get("resources") ?? "").split(",").filter(Boolean).slice(0, 50),
+        (query.get("nickname") ?? "").slice(0, 15),
+      ),
+    ),
+  },
+  "/api/trades/mine": { GET: read(({ user }) => myTrades(db, user.id)) },
+  "/api/trades/:id/price": {
+    POST: act(async ({ tx, user, id, body }) => setTradePrice(tx, user.id, id(), int((await body()).price, "price", 1, 1_000_000_000))),
+  },
+  "/api/trades/:id/buy": {
+    POST: act(async ({ tx, fx, user, id, body }) => buyTrade(tx, fx, user.id, id(), count((await body()).count))),
+  },
+  "/api/solo": { GET: read(() => soloCatalog()) },
+  "/api/solo/buy": {
+    POST: act(async ({ tx, user, body }) => {
+      const b = await body();
+      return soloBuy(tx, user.id, str(b.resource, "resource", 64), count(b.count));
+    }),
+  },
+  "/api/solo/sell": {
+    POST: act(async ({ tx, user, body }) => {
+      const b = await body();
+      return soloSell(tx, user.id, str(b.resource, "resource", 64), count(b.count));
+    }),
+  },
+
+  // ---- Boosters
+  "/api/boosters/buy": { POST: act(async ({ tx, user, body }) => buyBooster(tx, user.id, str((await body()).name, "name", 64))) },
+  "/api/boosters/activate": {
+    POST: act(async ({ tx, user, body }) => activateBooster(tx, user.id, str((await body()).name, "name", 64))),
+  },
+
+  // ---- Trucks
+  "/api/trucks/targets": { GET: read(({ user }) => deliveryTargets(db, user.id)) },
+  "/api/trucks/quote": {
+    POST: read(async ({ user, body }) => {
+      const o = order(await body());
+      return db.transaction((tx) => quote(tx, user.id, o));
+    }),
+  },
+  "/api/trucks": {
+    POST: act(async ({ tx, fx, user, body }) => {
+      const b = await body();
+      const o = order(b);
+      return b.interval == null
+        ? sendTruck(tx, fx, user.id, o)
+        : createSchedule(tx, fx, user.id, o, int(b.interval, "interval", 0, 2));
+    }),
+  },
+  "/api/trucks/schedules": { GET: read(({ user }) => mySchedules(db, user.id)) },
+  "/api/trucks/schedules/:id": { DELETE: act(({ tx, user, id }) => removeSchedule(tx, user.id, id())) },
+};

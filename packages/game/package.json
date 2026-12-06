@@ -2,5 +2,11 @@
   "name": "@package/game",
   "private": true,
   "type": "module",
-  "exports": { ".": "./src/index.ts" }
+  "exports": {
+    ".": "./src/index.ts",
+    "./config.json": "./src/config.json"
+  },
+  "dependencies": {
+    "h3-js": "^4.5.0"
+  }
 }
