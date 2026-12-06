@@ -554,6 +554,7 @@
 	});
 
 	// The taxi you ordered: a car emoji that drives to you along its road, then waits beside you.
+	const PULL_OVER_MS = 1000;
 	const pickup = $derived(game.me?.taxi ?? null);
 	const pickupHere = $derived(!!game.taxi?.here);
 	$effect(() => {
@@ -562,8 +563,8 @@
 		const div = document.createElement('div');
 		div.className = 'taxi-car';
 		div.textContent = TAXI_CLASSES.find((c) => c.id === t.class)?.emoji ?? '🚕';
-		// A little to the side, so it pulls up next to your avatar rather than on top of it.
-		const marker = new maplibregl.Marker({ element: div, offset: [24, -4] }).setLngLat([t.from.lng, t.from.lat]).addTo(map);
+		// Centred on its road while it drives; in the last second it pulls over to the side of your avatar.
+		const marker = new maplibregl.Marker({ element: div }).setLngLat([t.from.lng, t.from.lat]).addTo(map);
 		// Show where it's coming from and you, like a taxi app does after you order.
 		if (!untrack(() => game.taxi?.here)) {
 			const sheet = document.querySelector('.sheet')?.getBoundingClientRect().height ?? 200;
@@ -579,8 +580,11 @@
 		const step = () => {
 			const g = untrack(() => game.taxi);
 			if (g) {
-				const at = travelPosition(g, Date.now());
+				const now = Date.now();
+				const at = travelPosition(g, now);
 				marker.setLngLat([at.lng, at.lat]);
+				const k = Math.min(1, Math.max(0, (now - g.arrivesAt + PULL_OVER_MS) / PULL_OVER_MS));
+				marker.setOffset([24 * k, -4 * k]);
 			}
 			frame = requestAnimationFrame(step);
 		};
