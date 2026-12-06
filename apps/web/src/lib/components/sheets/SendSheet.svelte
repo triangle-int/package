@@ -7,6 +7,7 @@
 	import { duration, emoji, itemLabel, metres, num, truckEmoji, truckName } from '#lib/format.ts';
 	import type { Building, Stack } from '#lib/types.ts';
 	import Sheet from '../Sheet.svelte';
+	import Select from '../Select.svelte';
 
 	// One screen for a delivery: from, to, what, how many, which vehicle, how often.
 	// Cost and time are previewed with the same rules the server charges.
@@ -90,21 +91,19 @@
 	{:else}
 		<label>
 			<span>From</span>
-			<select bind:value={fromId}>
-				<option value={undefined}>Choose...</option>
-				{#each startList as b (b.id)}
-					<option value={b.id}>{label(b)}{to ? ` (${metres(distance(b, to))})` : ''}</option>
-				{/each}
-			</select>
+			<Select
+				bind:value={fromId}
+				label="From"
+				options={startList.map((b) => ({ value: b.id as number | undefined, label: label(b), hint: to ? metres(distance(b, to)) : undefined }))}
+			/>
 		</label>
 		<label>
 			<span>To</span>
-			<select bind:value={toId}>
-				<option value={undefined}>Choose...</option>
-				{#each destList as b (b.id)}
-					<option value={b.id}>{label(b)}{from ? ` (${metres(distance(from, b))})` : ''}</option>
-				{/each}
-			</select>
+			<Select
+				bind:value={toId}
+				label="To"
+				options={destList.map((b) => ({ value: b.id as number | undefined, label: label(b), hint: from ? metres(distance(from, b)) : undefined }))}
+			/>
 		</label>
 
 		{#if from && to}

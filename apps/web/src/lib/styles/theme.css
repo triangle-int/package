@@ -8,10 +8,11 @@
  * - UI text uses only characters you can type on a QWERTY keyboard, plus emoji.
  *   No centre dots, typographic quotes, ellipsis, multiplication or minus signs,
  *   arrows or symbol glyphs: write x5, -50%, ..., straight quotes. Gems are the
- *   drawn <Gem> icon; back/close are <Icon>.
+ *   💎 emoji via <Gem>; back/close/check are <Icon>.
  * - Don't join pieces of text with a separator. Use layout (a gap, a new line,
  *   a badge) or secondary colour (--c-text-2).
  * - Amber (--c-amber) marks what is yours: money, your buildings, the selected tile.
+ * - Dropdowns are <Select> (glass popover with a drawn check), never a native <select>.
  * - Pickers are a strip of small tiles plus one action button, so the map stays visible.
  */
 :root {
