@@ -4,12 +4,14 @@
 	import Icon from './Icon.svelte';
 	import { viewport } from '#lib/viewport.svelte.ts';
 
+	// `bare`: no title bar; a round close button floats above the sheet instead (the taxi screen).
 	let {
 		title,
 		children,
 		closable = true,
+		bare = false,
 		height = $bindable(0)
-	}: { title: string; children: Snippet; closable?: boolean; height?: number } = $props();
+	}: { title: string; children: Snippet; closable?: boolean; bare?: boolean; height?: number } = $props();
 
 	// With the keyboard open, sit on top of it: anchor to the visible area, not the layout viewport.
 	viewport.start();
@@ -25,6 +27,13 @@
 	style:top={kb ? `${viewport.top + viewport.height - 6}px` : null}
 	style:max-height={kb ? `${viewport.height - 12}px` : null}
 >
+	{#if bare}
+		{#if closable}
+			<button class="icon float secondary" onclick={() => game.close()} aria-label="Close">
+				<Icon name="close" size={16} />
+			</button>
+		{/if}
+	{:else}
 	<header>
 		{#if closable && game.history.length}
 			<button class="back secondary" onclick={() => game.back()}>Back</button>
@@ -34,7 +43,8 @@
 			<button class="icon secondary" onclick={() => game.close()} aria-label="Close"><Icon name="close" size={16} /></button>
 		{/if}
 	</header>
-	<div class="body">
+	{/if}
+	<div class="body" class:bare>
 		{@render children()}
 	</div>
 </section>
@@ -96,6 +106,18 @@
 		display: flex;
 		flex-direction: column;
 		gap: var(--s-4);
+	}
+	.body.bare {
+		padding-top: var(--s-3);
+		gap: var(--s-3);
+	}
+	.float {
+		position: absolute;
+		left: 4px;
+		top: -54px;
+		width: 44px;
+		height: 44px;
+		border-radius: 50%;
 	}
 	.sheet.kb {
 		bottom: auto;

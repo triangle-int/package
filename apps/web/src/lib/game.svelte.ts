@@ -66,6 +66,10 @@ class Game {
 				? { lat: this.me.lat, lng: this.me.lng }
 				: null
 	);
+	/** A label on the map pin (the taxi screen puts the ride time there). */
+	pinLabel = $state<string | null>(null);
+	/** The road of the taxi you're about to order (encoded, from its quote), drawn before you go. */
+	previewRoute = $state<string | null>(null);
 	/**
 	 * While the Send sheet is open: the buildings it can pick, drawn and tappable on the map,
 	 * and the spots the camera should keep in view.

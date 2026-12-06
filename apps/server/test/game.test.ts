@@ -296,6 +296,24 @@ describe("travel", () => {
     await inTx((tx, fx) => buildStorage(tx, fx, id, to));
   });
 
+  test("taxi classes: faster costs more, and you pay the class you picked", async () => {
+    const id = await newPlayer();
+    await setMoney(id, 1_000_000);
+    const to = near(0.05, 0.31);
+    const q = (await db.transaction((tx) => travelQuote(tx, id, { mode: "taxi", to }))) as Awaited<ReturnType<typeof travelQuote>> & {
+      options: { class: string; cost: number; seconds: number }[];
+    };
+    expect(q.options.map((o) => o.class)).toEqual(["economy", "comfort", "express"]);
+    const [eco, , exp] = q.options;
+    expect(exp.cost).toBeGreaterThan(eco.cost);
+    expect(exp.seconds).toBeLessThan(eco.seconds);
+    const before = await money(id);
+    const t = await inTx((tx, fx) => travel(tx, fx, id, { mode: "taxi", to, class: "express" }));
+    expect(t.cost).toBe(exp.cost);
+    expect(await money(id)).toBe(before - BigInt(exp.cost));
+    expect(Math.round((t.arrivesAt.getTime() - t.departsAt.getTime()) / 1000)).toBe(exp.seconds);
+  });
+
   test("walking is free and short", async () => {
     const id = await newPlayer();
     const before = await money(id);

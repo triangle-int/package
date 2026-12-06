@@ -7,12 +7,14 @@ import {
   planeQuote,
   taxiQuote,
   TAXI,
+  TAXI_CLASSES,
   decodePath,
   travelPosition,
   WALK,
   walkQuote,
   type AirportRow,
   type Coords,
+  type Quote,
   type TravelMode,
 } from "@package/game";
 import airportRows from "@package/game/airports.json";
@@ -38,7 +40,7 @@ import type { Effects } from "./tx";
  */
 const rows = airportRows as AirportRow[];
 
-export type Trip = { mode: "walk" | "taxi"; to: Coords } | { mode: "plane"; airport: string };
+export type Trip = { mode: "walk" | "taxi"; to: Coords; class?: string } | { mode: "plane"; airport: string };
 
 const arriveKey = (entityId: number) => `travel:${entityId}`;
 
@@ -48,12 +50,12 @@ async function plan(tx: Tx, userId: string, trip: Trip) {
   if (here.arrivesAt) fail("travelling");
   if (trip.mode !== "plane") {
     const walk = trip.mode === "walk";
-    const q = walk ? walkQuote(here, trip.to) : taxiQuote(here, trip.to);
+    const q = walk ? walkQuote(here, trip.to) : taxiQuote(here, trip.to, undefined, trip.class);
     if (q.metres > (walk ? WALK.maxM : TAXI.maxM)) fail(walk ? "tooFarToWalk" : "tooFarForTaxi");
     if (walk) return { here, from: null, to: trip.to, quote: q, place: null, road: null };
     // Taxis drive the roads: the ride takes as long as the road, the fare stays on the straight line.
     const road = await roadRoute(here, trip.to);
-    return { here, from: null, to: trip.to, quote: taxiQuote(here, trip.to, road?.metres), place: null, road };
+    return { here, from: null, to: trip.to, quote: taxiQuote(here, trip.to, road?.metres, trip.class), place: null, road };
   }
   const p = (await getPlayer(tx, userId)) ?? fail("noAccount", 404);
   if (p.level + 1 < PLANE.minLevel) fail("levelTooLowToFly");
@@ -71,10 +73,17 @@ async function plan(tx: Tx, userId: string, trip: Trip) {
   };
 }
 
-/** Price and time before you go, with boosters applied. */
+/**
+ * Price and time before you go, with boosters applied. A taxi quote also
+ * lists every class (`options`), so the app can show them side by side.
+ */
 export async function travelQuote(tx: Tx, userId: string, trip: Trip) {
-  const { quote, road } = await plan(tx, userId, trip);
-  return { ...quote, cost: boostedCost(await activeBoosters(tx, userId), quote.cost), route: road?.route ?? null };
+  const { here, quote, road } = await plan(tx, userId, trip);
+  const boosters = await activeBoosters(tx, userId);
+  const boost = (q: Quote) => ({ ...q, cost: boostedCost(boosters, q.cost) });
+  const base = { ...boost(quote), route: road?.route ?? null };
+  if (trip.mode !== "taxi") return base;
+  return { ...base, options: TAXI_CLASSES.map((c) => boost(taxiQuote(here, trip.to, road?.metres, c.id))) };
 }
 
 export async function travel(tx: Tx, fx: Effects, userId: string, trip: Trip) {

@@ -102,6 +102,18 @@ export const TAXI = {
 	kmh: 60
 };
 
+/**
+ * Taxi classes, like a real ride-hailing app: pay more to get there faster.
+ * Economy is the base TAXI price and speed.
+ */
+export const TAXI_CLASSES = [
+	{ id: 'economy', name: 'Economy', emoji: '🚕', price: 1, kmh: TAXI.kmh },
+	{ id: 'comfort', name: 'Comfort', emoji: '🚙', price: 1.6, kmh: 80 },
+	{ id: 'express', name: 'Express', emoji: '🏎️', price: 3, kmh: 120 }
+] as const;
+export type TaxiClass = (typeof TAXI_CLASSES)[number]['id'];
+export const taxiClass = (id: string | undefined) => TAXI_CLASSES.find((c) => c.id === id) ?? TAXI_CLASSES[0];
+
 export const PLANE = {
 	/** Player level that unlocks flying, as shown in the app (stored levels start at 0). Until then, walk or take a taxi. */
 	minLevel: 5,
@@ -172,7 +184,7 @@ export function findCities(rows: CityRow[], search: string, opts: { limit?: numb
 
 export type TravelMode = 'walk' | 'taxi' | 'plane';
 /** `seconds` is the whole trip; for a plane, `boardingSeconds` of it is spent waiting at the gate. */
-export type Quote = { mode: TravelMode; metres: number; cost: number; seconds: number; boardingSeconds: number };
+export type Quote = { mode: TravelMode; metres: number; cost: number; seconds: number; boardingSeconds: number; class?: TaxiClass };
 
 export function walkQuote(from: Coords, to: Coords): Quote {
 	const metres = distance(from, to);
@@ -189,14 +201,16 @@ export function walkQuote(from: Coords, to: Coords): Quote {
  * A taxi fare is priced on the straight distance; the ride takes as long as
  * the road it drives (`roadMetres`, from the router, when known).
  */
-export function taxiQuote(from: Coords, to: Coords, roadMetres?: number): Quote {
+export function taxiQuote(from: Coords, to: Coords, roadMetres?: number, cls?: string): Quote {
+	const c = taxiClass(cls);
 	const straight = distance(from, to);
 	const metres = Math.max(straight, roadMetres ?? straight);
 	return {
 		mode: 'taxi',
+		class: c.id,
 		metres,
-		cost: Math.max(TAXI.min, Math.round((straight / 1000) * TAXI.perKm)),
-		seconds: Math.max(30, Math.round((metres / 1000 / TAXI.kmh) * 3600)),
+		cost: Math.round(Math.max(TAXI.min, (straight / 1000) * TAXI.perKm) * c.price),
+		seconds: Math.max(30, Math.round((metres / 1000 / c.kmh) * 3600)),
 		boardingSeconds: 0
 	};
 }
