@@ -1,9 +1,11 @@
 import { distance, type Coords } from './geo';
 
 /**
- * Getting around without GPS. A taxi goes anywhere nearby; a plane flies from
- * the city you're in to any other city and lands at its centre. Players whose
- * GPS works can also walk (see `setLocation` on the server).
+ * Getting around without GPS. You walk short hops for free, a taxi goes
+ * anywhere nearby, and planes fly between airports: get to an airport on foot
+ * or by taxi, call a plane, and it lands at the airport you picked, not in the
+ * city centre. Players whose GPS works can also walk for real (see
+ * `setLocation` on the server).
  *
  * Cities are GeoNames cities with 100k+ people (`cities.json`, CC BY 4.0):
  * [name, country code, lat, lng, population], largest first.
@@ -16,6 +18,81 @@ export const city = (rows: CityRow[], id: number): City | null => {
 	return r ? { id, name: r[0], country: r[1], lat: r[2], lng: r[3], population: r[4] } : null;
 };
 
+/** `large` is 1 for big international airports (shown first on the map). */
+export type AirportRow = [iata: string, name: string, city: string, country: string, lat: number, lng: number, large: number];
+export type Airport = { id: string; name: string; city: string; country: string; lat: number; lng: number };
+
+/**
+ * Airports with scheduled flights (`airports.json`, from OurAirports, public
+ * domain; large ones first). Regenerate with `scripts/airports.py`.
+ */
+export const airport = (rows: AirportRow[], id: string): Airport | null => {
+	const r = rows.find((r) => r[0] === id);
+	return r ? toAirport(r) : null;
+};
+const toAirport = (r: AirportRow): Airport => ({ id: r[0], name: r[1], city: r[2], country: r[3], lat: r[4], lng: r[5] });
+
+export const AIRPORT = {
+	/** How close to an airport's reference point you must be to call a plane. */
+	radiusM: 2000
+};
+
+/** Airports nearest to a point, closest first. */
+export function nearestAirports(rows: AirportRow[], at: Coords, limit = 3): (Airport & { metres: number })[] {
+	const best: (Airport & { metres: number })[] = [];
+	for (const r of rows) {
+		const metres = distance(at, { lat: r[4], lng: r[5] });
+		if (best.length < limit || metres < best[best.length - 1].metres) {
+			best.push({ ...toAirport(r), metres });
+			best.sort((a, b) => a.metres - b.metres);
+			if (best.length > limit) best.pop();
+		}
+	}
+	return best;
+}
+
+/** The airport you're at, or null if none is within `AIRPORT.radiusM`. */
+export function airportAt(rows: AirportRow[], at: Coords): Airport | null {
+	const [a] = nearestAirports(rows, at, 1);
+	return a && a.metres <= AIRPORT.radiusM ? airport(rows, a.id) : null;
+}
+
+/**
+ * Airports matching a search: the exact code first, then city and airport
+ * names that start with it, then names that contain it. Large airports come
+ * first in each group. With no search, the given country's airports.
+ */
+export function findAirports(rows: AirportRow[], search: string, opts: { limit?: number; country?: string; skip?: string } = {}): Airport[] {
+	const q = search.trim().toLowerCase();
+	const limit = opts.limit ?? 30;
+	const out: Airport[] = [];
+	const seen = new Set<string>();
+	const add = (pick: (r: AirportRow) => boolean) => {
+		for (const r of rows) {
+			if (out.length >= limit) return;
+			if (r[0] !== opts.skip && !seen.has(r[0]) && pick(r)) {
+				seen.add(r[0]);
+				out.push(toAirport(r));
+			}
+		}
+	};
+	if (q) {
+		add((r) => r[0].toLowerCase() === q);
+		add((r) => r[2].toLowerCase().startsWith(q) || r[1].toLowerCase().startsWith(q));
+		add((r) => r[2].toLowerCase().includes(q) || r[1].toLowerCase().includes(q));
+	} else {
+		if (opts.country) add((r) => r[3] === opts.country);
+		add(() => true);
+	}
+	return out;
+}
+
+export const WALK = {
+	/** Longest walk. Further than this, take a taxi. */
+	maxM: 3000,
+	kmh: 6
+};
+
 export const TAXI = {
 	/** Longest taxi ride. Far enough to cross any city or reach the nearest one. */
 	maxM: 60_000,
@@ -25,10 +102,12 @@ export const TAXI = {
 };
 
 export const PLANE = {
+	/** Player level that unlocks flying, as shown in the app (stored levels start at 0). Until then, walk or take a taxi. */
+	minLevel: 5,
 	base: 1000,
 	perKm: 2,
 	kmh: 900,
-	/** Boarding and taxiing, added to every flight. */
+	/** After you call a plane: boarding and taxiing before it takes off. */
 	boardingMin: 20
 };
 
@@ -90,7 +169,20 @@ export function findCities(rows: CityRow[], search: string, opts: { limit?: numb
 	return out;
 }
 
-export type Quote = { mode: 'taxi' | 'plane'; metres: number; cost: number; seconds: number };
+export type TravelMode = 'walk' | 'taxi' | 'plane';
+/** `seconds` is the whole trip; for a plane, `boardingSeconds` of it is spent waiting at the gate. */
+export type Quote = { mode: TravelMode; metres: number; cost: number; seconds: number; boardingSeconds: number };
+
+export function walkQuote(from: Coords, to: Coords): Quote {
+	const metres = distance(from, to);
+	return {
+		mode: 'walk',
+		metres,
+		cost: 0,
+		seconds: Math.max(10, Math.round((metres / 1000 / WALK.kmh) * 3600)),
+		boardingSeconds: 0
+	};
+}
 
 export function taxiQuote(from: Coords, to: Coords): Quote {
 	const metres = distance(from, to);
@@ -99,7 +191,8 @@ export function taxiQuote(from: Coords, to: Coords): Quote {
 		mode: 'taxi',
 		metres,
 		cost: Math.max(TAXI.min, Math.round(km * TAXI.perKm)),
-		seconds: Math.max(30, Math.round((km / TAXI.kmh) * 3600))
+		seconds: Math.max(30, Math.round((km / TAXI.kmh) * 3600)),
+		boardingSeconds: 0
 	};
 }
 
@@ -110,7 +203,8 @@ export function planeQuote(from: Coords, to: Coords): Quote {
 		mode: 'plane',
 		metres,
 		cost: Math.round(PLANE.base + km * PLANE.perKm),
-		seconds: Math.round((km / PLANE.kmh) * 3600 + PLANE.boardingMin * 60)
+		seconds: Math.round((km / PLANE.kmh) * 3600 + PLANE.boardingMin * 60),
+		boardingSeconds: PLANE.boardingMin * 60
 	};
 }
 
