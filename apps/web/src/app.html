@@ -11,6 +11,34 @@
 		<link rel="manifest" href="/manifest.webmanifest" />
 		<link rel="apple-touch-icon" href="/apple-touch-icon.png" />
 		<title>Package</title>
+		<script>
+			// Startup errors on screen: inside Telegram there is no console to read. The app
+			// sets window.__booted once it has mounted; errors after that are left to the app.
+			(function () {
+				var shown = [];
+				function show(msg) {
+					if (window.__booted || shown.length > 4) return;
+					shown.push(String(msg).slice(0, 400));
+					var el = document.getElementById('boot-error');
+					if (!el) {
+						el = document.createElement('pre');
+						el.id = 'boot-error';
+						el.style.cssText = 'position:fixed;left:8px;right:8px;bottom:8px;z-index:99999;margin:0;padding:10px;background:#3a1418;color:#ffd7d7;font:12px/1.4 ui-monospace,monospace;white-space:pre-wrap;border-radius:10px;max-height:50vh;overflow:auto';
+						(document.body || document.documentElement).appendChild(el);
+					}
+					el.textContent = 'Package failed to start. Please send a screenshot of this.\n\n' + shown.join('\n\n') + '\n\n' + navigator.userAgent;
+				}
+				addEventListener('error', function (e) {
+					show(e.error && e.error.stack ? e.error.stack : (e.message || ('Failed to load ' + ((e.target && (e.target.src || e.target.href)) || 'a file'))));
+				}, true);
+				addEventListener('unhandledrejection', function (e) {
+					show('Unhandled: ' + (e.reason && e.reason.stack ? e.reason.stack : e.reason));
+				});
+				setTimeout(function () {
+					if (!window.__booted) show('Still not started after 15 s.');
+				}, 15000);
+			})();
+		</script>
 		%sveltekit.head%
 	</head>
 	<body>
