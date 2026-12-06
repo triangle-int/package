@@ -128,6 +128,8 @@ const randomString = () => b64url(crypto.getRandomValues(new Uint8Array(32)));
 
 /** Sends the player to Telegram to approve the login; they come back to /auth/telegram. */
 export async function startTelegramLogin(login: { clientId: string; redirectUri: string }) {
+	// The code comes back to redirectUri's site, which can't read this site's PKCE verifier.
+	if (new URL(login.redirectUri).origin !== location.origin) return;
 	const verifier = randomString();
 	const state = randomString();
 	const challenge = b64url(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier))));
