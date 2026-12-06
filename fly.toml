@@ -11,8 +11,9 @@ primary_region = "arn"  # Stockholm, next to Supabase eu-north-1
   # Public (same value the web app ships); used to check legacy HS256 access tokens.
   SUPABASE_PUBLISHABLE_KEY = "sb_publishable_2s3NVHX_H18P1ndT1EFAOQ_6GUH3Xat"
   VAPID_SUBJECT = "mailto:admin@packagegame.com"
-  # PostHog project token (public, like the web app's). Set POSTHOG_KEY with `fly secrets set` or here once
-  # the Package project exists; until then the play-area flag reads as off and the whole world is open.
+  # PostHog project "Package" token. Public (it's meant for clients), so it lives here, not in secrets.
+  # The server reads the play-area flag with it.
+  POSTHOG_KEY = "phc_A7w6YdpgusfpSVE4REDrJ9c3yeoansz5yyJ3kTjxPB5i"
   POSTHOG_HOST = "https://us.i.posthog.com"
 
 [http_service]
