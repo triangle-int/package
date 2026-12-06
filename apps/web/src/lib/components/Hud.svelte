@@ -43,7 +43,8 @@
 </div>
 
 {#if game.travel}
-	<button class="trip secondary" onclick={() => game.open({ kind: 'travel' })}>
+	<div class="trip">
+	<button class="secondary" onclick={() => game.open({ kind: 'travel' })}>
 		{#if game.travel.flight && game.now < game.travel.departsAt}
 			<Icon name="airport" size={16} /> Boarding
 			<span class="eta">{duration((game.travel.departsAt - game.now) / 1000)}</span>
@@ -53,6 +54,10 @@
 			<span class="eta">{duration((game.travel.arrivesAt - game.now) / 1000)}</span>
 		{/if}
 	</button>
+	{#if game.travel.mode === 'walk'}
+		<button class="stop secondary" onclick={() => game.stopWalk()}>Stop</button>
+	{/if}
+	</div>
 {/if}
 
 {#if !game.connected}
@@ -180,12 +185,16 @@
 		width: fit-content;
 		margin: 0 auto;
 		display: flex;
+		gap: var(--s-2);
+		z-index: 5;
+	}
+	.trip button {
+		display: flex;
 		align-items: center;
 		gap: var(--s-2);
 		min-height: 36px;
 		font-size: var(--t-sm);
 		white-space: nowrap;
-		z-index: 5;
 	}
 	.offline {
 		position: fixed;

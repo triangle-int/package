@@ -14,7 +14,7 @@ import { addToBuilding } from "../src/game/inventory";
 import { drain } from "../src/game/jobs";
 import { buyTrade, setTradePrice, soloBuy, soloSell } from "../src/game/markets";
 import { createSchedule, deliveryTargets, sendTruck, trucksInView } from "../src/game/trucks";
-import { travel, travelQuote } from "../src/game/travel";
+import { stopWalk, travel, travelQuote } from "../src/game/travel";
 import { inTx } from "../src/game/tx";
 
 const HOME = { lat: 42.8746, lng: 74.5698 }; // Bishkek
@@ -297,6 +297,30 @@ describe("travel", () => {
     await arrive(id);
     expect((await position(id)).lat).toBeCloseTo(to.lat, 6);
     expect(await money(id)).toBe(before);
+  });
+
+  test("a walk can be stopped on the way; a taxi can't", async () => {
+    const id = await newPlayer();
+    expect(await code(inTx((tx, fx) => stopWalk(tx, fx, id)))).toBe("notTravelling");
+    const to = near(0.02);
+    await inTx((tx, fx) => travel(tx, fx, id, { mode: "walk", to }));
+    // Halfway there.
+    const e = await position(id);
+    const total = e.arrivesAt!.getTime() - e.departsAt!.getTime();
+    await db
+      .update(entity)
+      .set({ departsAt: new Date(Date.now() - total / 2), arrivesAt: new Date(Date.now() + total / 2) })
+      .where(eq(entity.id, e.id));
+    const at = await inTx((tx, fx) => stopWalk(tx, fx, id));
+    expect(at.lat).toBeCloseTo(HOME.lat + 0.01, 3);
+    const after = await position(id);
+    expect(after.lat).toBeCloseTo(at.lat, 6);
+    expect(after.arrivesAt).toBeNull();
+    expect((await me(db, id))!.travel).toBeNull();
+    expect((await db.select().from(job).where(eq(job.key, `travel:${e.id}`))).length).toBe(0);
+
+    await inTx((tx, fx) => travel(tx, fx, id, { mode: "taxi", to: near(0.05) }));
+    expect(await code(inTx((tx, fx) => stopWalk(tx, fx, id)))).toBe("notWalking");
   });
 
   test("planes fly from airport to airport", async () => {

@@ -7,6 +7,7 @@ import {
   planeQuote,
   taxiQuote,
   TAXI,
+  travelPosition,
   WALK,
   walkQuote,
   type AirportRow,
@@ -20,7 +21,7 @@ import { fail } from "../http";
 import { noRoute, playerPosition, pointAt, routeTo } from "./entities";
 import { roadRoute } from "./router";
 import { notify } from "./events";
-import { schedule, onJob } from "./jobs";
+import { cancel, schedule, onJob } from "./jobs";
 import { activeBoosters, charge, getPlayer, lockPlayer } from "./player";
 import { refresh } from "./sync";
 import type { Effects } from "./tx";
@@ -90,6 +91,25 @@ export async function travel(tx: Tx, fx: Effects, userId: string, trip: Trip) {
   await schedule(tx, "playerArrive", arriveKey(here.id), arrivesAt, { entityId: here.id, place, mode: quote.mode });
   fx.push(() => refresh(p.id));
   return { mode: quote.mode, cost, departsAt, arrivesAt, route: road?.route ?? null };
+}
+
+/** Stops a walk where the player is now. Taxis and planes can't be stopped on the way. */
+export async function stopWalk(tx: Tx, fx: Effects, userId: string) {
+  const p = await lockPlayer(tx, userId);
+  const here = (await playerPosition(tx, p.id)) ?? fail("noAccount", 404);
+  const { departsAt, arrivesAt, toLat, toLng } = here;
+  if (!departsAt || !arrivesAt || toLat == null || toLng == null) return fail("notTravelling");
+  if ((await travelMode(tx, here.id)) !== "walk") fail("notWalking");
+  const at = travelPosition({
+    from: here,
+    to: { lat: toLat, lng: toLng },
+    departsAt: departsAt.getTime(),
+    arrivesAt: arrivesAt.getTime(),
+  });
+  await tx.update(entity).set({ ...pointAt(at), ...noRoute, updatedAt: new Date() }).where(eq(entity.id, here.id));
+  await cancel(tx, arriveKey(here.id));
+  fx.push(() => refresh(p.id));
+  return at;
 }
 
 /** How the player is travelling right now, from the arrival job. */
