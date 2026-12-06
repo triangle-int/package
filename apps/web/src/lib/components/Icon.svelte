@@ -9,6 +9,9 @@
 		market: 'M4 10h16 M5 10l1-5h12l1 5 M5 10v9h14v-9 M10 19v-5h4v5',
 		bank: 'M3 10l9-6 9 6 M5 10v8 M9.5 10v8 M14.5 10v8 M19 10v8 M3 20h18',
 		bolt: 'M13 2L4 14h7l-1 8 9-12h-7z',
+		trend: 'M3 18l6-6 4 4 8-9 M15 7h6v6',
+		tag: 'M3 12V4h8l10 10-8 8z M8 7.2a1.8 1.8 0 1 0 0.01 0z',
+		factory: 'M3 20V10l5 3v-3l5 3V5h7v15z',
 		close: 'M6 6l12 12 M18 6L6 18',
 		back: 'M15 5l-7 7 7 7'
 	} as const;

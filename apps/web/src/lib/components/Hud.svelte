@@ -3,6 +3,7 @@
 	import { game } from '#lib/game.svelte.ts';
 	import { avatarImage } from '#lib/images.ts';
 	import { duration, num } from '#lib/format.ts';
+	import Gem from './Gem.svelte';
 	import Icon, { type IconName } from './Icon.svelte';
 
 	import { onMount } from 'svelte';
@@ -23,7 +24,7 @@
 		{ kind: 'routes', icon: 'truck', label: 'Trucks' },
 		{ kind: 'trades', icon: 'market', label: 'Market' },
 		{ kind: 'solo', icon: 'bank', label: 'State' },
-		{ kind: 'boosters', icon: 'bolt', label: 'Boost' }
+		{ kind: 'boosters', icon: 'bolt', label: 'Shop' }
 	];
 	const active = $derived(game.panel?.kind);
 </script>
@@ -38,7 +39,7 @@
 	</button>
 	<span class="money" aria-label="Money">${num(me.money)}</span>
 	<span class="sep"></span>
-	<span class="gems" aria-label="Gems">◆ {num(me.gems)}</span>
+	<span class="gems" aria-label="Gems"><Gem size={15} /> {num(me.gems)}</span>
 </div>
 
 {#if game.travel}
@@ -149,7 +150,10 @@
 		color: var(--c-amber-soft);
 	}
 	.gems {
-		color: var(--c-text-2);
+		display: inline-flex;
+		align-items: center;
+		gap: 5px;
+		color: var(--c-text);
 	}
 	.sep {
 		width: 1px;
