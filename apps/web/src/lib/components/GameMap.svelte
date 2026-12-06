@@ -4,7 +4,7 @@
 	import 'maplibre-gl/dist/maplibre-gl.css';
 	// Bundle MapLibre's worker so it loads from our own origin.
 	import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url';
-	import { BUILD_RADIUS_M, distance } from '@package/game';
+	import { BUILD_RADIUS_M, distance, TAXI, travelPosition } from '@package/game';
 	import { game } from '#lib/game.svelte.ts';
 	import { avatarImage, buildingIcon, buildingImage, truckImage } from '#lib/images.ts';
 
@@ -250,7 +250,7 @@
 		const myId = game.me?.id;
 		source('routes')?.setData(
 			fc(
-				game.trucks.map((t) => ({
+				[...game.trucks, ...(game.travel ? [{ ...game.travel, ownerId: myId }] : [])].map((t) => ({
 					type: 'Feature' as const,
 					properties: { mine: t.ownerId === myId },
 					geometry: {
@@ -293,9 +293,16 @@
 	});
 
 	// My character: avatar marker and build radius. The camera follows until the map is dragged.
+	// During a trip a frame loop below moves the marker, so this only handles standing still.
 	$effect(() => {
-		const g = game.position;
+		const g = game.travel ? null : game.position;
 		if (!ready || !g) return;
+		placeMe(g);
+		source('radius')?.setData(fc([circle(g, BUILD_RADIUS_M)]));
+		if (follow) map.easeTo({ center: [g.lng, g.lat], zoom: Math.max(map.getZoom(), 15.5), pitch: Math.max(map.getPitch(), PITCH) });
+	});
+
+	function placeMe(g: { lat: number; lng: number }) {
 		const ll: [number, number] = [g.lng, g.lat];
 		if (!me) {
 			const div = document.createElement('div');
@@ -305,8 +312,37 @@
 			div.append(img);
 			me = new maplibregl.Marker({ element: div }).setLngLat(ll).addTo(map);
 		} else me.setLngLat(ll);
-		source('radius')?.setData(game.travel ? empty : fc([circle(g, BUILD_RADIUS_M)]));
-		if (follow) map.easeTo({ center: ll, zoom: Math.max(map.getZoom(), 15.5), pitch: Math.max(map.getPitch(), PITCH) });
+	}
+
+	// A trip: move smoothly every frame. A taxi keeps the camera on you; a flight
+	// zooms out once to show the whole route.
+	$effect(() => {
+		const t = game.travel;
+		if (!ready || !t) return;
+		source('radius')?.setData(empty);
+		const flight = distance(t.from, t.to) > TAXI.maxM;
+		if (flight && follow) {
+			map.fitBounds(
+				[
+					[Math.min(t.from.lng, t.to.lng), Math.min(t.from.lat, t.to.lat)],
+					[Math.max(t.from.lng, t.to.lng), Math.max(t.from.lat, t.to.lat)]
+				],
+				{ padding: 80, pitch: 0, duration: 1200, maxZoom: 9 }
+			);
+		}
+		let frame = 0;
+		const step = () => {
+			const g = travelPosition(t, Date.now());
+			placeMe(g);
+			me?.getElement().classList.add(flight ? 'flying' : 'riding');
+			if (follow && !flight && !map.isMoving()) map.jumpTo({ center: [g.lng, g.lat] });
+			frame = requestAnimationFrame(step);
+		};
+		frame = requestAnimationFrame(step);
+		return () => {
+			cancelAnimationFrame(frame);
+			me?.getElement().classList.remove('flying', 'riding');
+		};
 	});
 
 	$effect(() => {
@@ -351,6 +387,20 @@
 		position: fixed;
 		inset: 0;
 		background: #000;
+	}
+	:global(.me.flying)::after,
+	:global(.me.riding)::after {
+		position: absolute;
+		right: -10px;
+		bottom: -6px;
+		font-size: 20px;
+		filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.6));
+	}
+	:global(.me.flying)::after {
+		content: '✈️';
+	}
+	:global(.me.riding)::after {
+		content: '🚕';
 	}
 	:global(.me) {
 		width: 40px;
