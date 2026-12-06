@@ -44,8 +44,14 @@
 
 {#if game.travel}
 	<button class="trip secondary" onclick={() => game.open({ kind: 'travel' })}>
-		<Icon name={game.travel.flight ? 'plane' : 'taxi'} size={16} /> {game.travel.flight ? 'Flying' : 'On your way'}
-		<span class="eta">{duration((game.travel.arrivesAt - game.now) / 1000)}</span>
+		{#if game.travel.flight && game.now < game.travel.departsAt}
+			<Icon name="airport" size={16} /> Boarding
+			<span class="eta">{duration((game.travel.departsAt - game.now) / 1000)}</span>
+		{:else}
+			<Icon name={game.travel.mode === 'plane' ? 'plane' : game.travel.mode === 'walk' ? 'walk' : 'taxi'} size={16} />
+			{game.travel.flight ? 'Flying' : game.travel.mode === 'walk' ? 'Walking' : 'On your way'}
+			<span class="eta">{duration((game.travel.arrivesAt - game.now) / 1000)}</span>
+		{/if}
 	</button>
 {/if}
 

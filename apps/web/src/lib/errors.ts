@@ -1,3 +1,5 @@
+import { PLANE } from '@package/game';
+
 // Server error codes (kept from the original game) to readable messages.
 const messages: Record<string, string> = {
 	unauthorized: 'Please sign in again.',
@@ -25,9 +27,12 @@ const messages: Record<string, string> = {
 	storageNotFound: 'Build a storage first.',
 	nicknameTaken: 'That nickname is taken.',
 	travelling: "You're on your way. Wait until you arrive.",
-	tooFarForTaxi: 'Too far for a taxi. Take a plane from a city.',
-	noAirport: "There's no airport here. Take a taxi to a city first.",
-	sameCity: "You're already in that city.",
+	tooFarForTaxi: 'Too far for a taxi. Take a plane from an airport.',
+	tooFarToWalk: 'Too far to walk. Take a taxi.',
+	notAtAirport: 'Planes leave from airports. Get to one first.',
+	sameAirport: "You're already at that airport.",
+	airportNotFound: "That airport isn't on the map.",
+	levelTooLowToFly: `Flying opens at level ${PLANE.minLevel}.`,
 	cityNotFound: "That city isn't on the map.",
 	invalid_nickname: 'Nicknames are 3 to 15 letters, numbers, spaces, dots or underscores.',
 	accountExists: 'You already have a player.',

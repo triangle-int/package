@@ -136,7 +136,22 @@
 	});
 
 	const metresApart = $derived(from && to ? distance(from, to) : 0);
-	const quotes = $derived([0, 1, 2].map((t) => truckRoute(metresApart, t, count, game.boosters)));
+	// Trucks drive the roads, so the trip takes longer than the straight line;
+	// the server knows the road length. Price stays on the straight distance.
+	let roadMetres = $state<number | undefined>(undefined);
+	$effect(() => {
+		const f = from;
+		const t = to;
+		roadMetres = undefined;
+		if (!f || !t || f.id === t.id || validRoute(f.kind as Discriminator, t.kind as Discriminator)) return;
+		post<{ distance: number }>('/api/trucks/quote', { fromId: f.id, toId: t.id, type: 1, count: 1 }).then(
+			(q) => {
+				if (from === f && to === t) roadMetres = q.distance;
+			},
+			() => {}
+		);
+	});
+	const quotes = $derived([0, 1, 2].map((t) => truckRoute(metresApart, t, count, game.boosters, roadMetres)));
 	const quote = $derived(quotes[type]);
 
 	async function send() {

@@ -13,7 +13,8 @@ import {
 import type { Q, Tx } from "../db";
 import { entity, truck, truckSchedule } from "../db/schema";
 import { fail } from "../http";
-import { buildingCols, entityCols, getBuilding, pointAt, routeInBox, selectBuildings, type Bounds, type Building } from "./entities";
+import { buildingCols, entityCols, getBuilding, pointAt, routeInBox, routeTo, selectBuildings, type Bounds, type Building } from "./entities";
+import { roadRoute } from "./router";
 import { building } from "../db/schema";
 import { notify, toAreas } from "./events";
 import { refresh } from "./sync";
@@ -48,8 +49,9 @@ async function endpoints(tx: Tx, p: Player, o: Order) {
 export async function quote(tx: Tx, playerId: string, o: Order) {
   const p = await lockPlayer(tx, playerId);
   const { from, to } = await endpoints(tx, p, o);
-  const r = truckRoute(distance(from, to), o.type, o.count, await activeBoosters(tx, p.id));
-  return { ...r, from: { lat: from.lat, lng: from.lng }, to: { lat: to.lat, lng: to.lng } };
+  const road = await roadRoute(from, to);
+  const r = truckRoute(distance(from, to), o.type, o.count, await activeBoosters(tx, p.id), road?.metres);
+  return { ...r, from: { lat: from.lat, lng: from.lng }, to: { lat: to.lat, lng: to.lng }, route: road?.route ?? null };
 }
 
 /** Sends a delivery. Market legs must carry that market's resource group. */
@@ -62,7 +64,8 @@ export async function sendTruck(tx: Tx, fx: Effects, playerId: string, o: Order,
   for (const m of [from, to])
     if (m.kind === "market" && (item!.type !== "resource" || item!.group !== m.level)) fail("invalidMarketResource");
 
-  const route = truckRoute(distance(from, to), o.type, o.count, await activeBoosters(tx, p.id));
+  const road = await roadRoute(from, to);
+  const route = truckRoute(distance(from, to), o.type, o.count, await activeBoosters(tx, p.id), road?.metres);
   await charge(tx, p, route.cost);
   if (from.kind === "factory") await tickFactory(tx, from);
   if (from.kind === "market") await takeFromPlayer(tx, p.id, resource, o.count, "incorrectInventory");
@@ -76,8 +79,7 @@ export async function sendTruck(tx: Tx, fx: Effects, playerId: string, o: Order,
       kind: "truck",
       ownerId: p.id,
       ...pointAt(from),
-      toLat: to.lat,
-      toLng: to.lng,
+      ...routeTo(from, to, road),
       departsAt: now,
       arrivesAt,
     })
@@ -85,7 +87,7 @@ export async function sendTruck(tx: Tx, fx: Effects, playerId: string, o: Order,
   const details = { id: e.id, type: o.type, resource, count: BigInt(o.count), fromId: from.id, toId: to.id, scheduleId };
   await tx.insert(truck).values(details);
   await schedule(tx, "truckArrive", arriveKey(e.id), arrivesAt, { truckId: e.id });
-  const t = publicTruck({ ...details, ownerId: p.id, lat: from.lat, lng: from.lng, toLat: to.lat, toLng: to.lng, departsAt: now, arrivesAt });
+  const t = publicTruck({ ...details, ownerId: p.id, lat: from.lat, lng: from.lng, toLat: to.lat, toLng: to.lng, route: road?.route ?? null, departsAt: now, arrivesAt });
   fx.push(() => toAreas([from, to], "truckCreated", t));
   return { truck: t, cost: route.cost };
 }
@@ -176,6 +178,7 @@ const truckCols = {
   lng: entity.lng,
   toLat: entity.toLat,
   toLng: entity.toLng,
+  route: entity.route,
   departsAt: entity.departsAt,
   arrivesAt: entity.arrivesAt,
 };
@@ -190,6 +193,8 @@ export const publicTruck = (t: TruckRow) => ({
   count: t.count,
   from: { lat: t.lat, lng: t.lng },
   to: { lat: t.toLat!, lng: t.toLng! },
+  /** Encoded polyline (precision 5) of the road it drives; null means a straight line. */
+  route: t.route,
   startedAt: t.departsAt!,
   arrivesAt: t.arrivesAt!,
 });

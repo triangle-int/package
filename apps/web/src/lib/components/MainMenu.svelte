@@ -72,6 +72,12 @@
 	viewport.start();
 	const kb = $derived(viewport.keyboard);
 
+	/** Signed out and Play was tapped: the card shows the sign-in options. */
+	let signing = $state(false);
+	$effect(() => {
+		if ($session) signing = false;
+	});
+
 	const loading = $derived($session === undefined || ($session && game.me === undefined && !game.banned));
 	const me = $derived($session ? game.me : null);
 	const need = $derived(me ? (config.expreienceForLevel[me.level] ?? 0) : 0);
@@ -99,6 +105,13 @@
 	<div class="shade"></div>
 	<div class="cut" class:on={dark}></div>
 
+	<div class="corner">
+		<button class="icon" onclick={() => openTelegramLink(NEWS_URL)} aria-label="News channel"><Icon name="news" size={18} /></button>
+		<button class="icon" onclick={() => music.toggle()} aria-label={music.on ? 'Turn music off' : 'Turn music on'} aria-pressed={music.on}>
+			<Icon name={music.on ? 'sound' : 'muted'} size={18} />
+		</button>
+	</div>
+
 	<div class="title">
 		<span class="logo"><Logo size={88} /></span>
 		<h1>Package</h1>
@@ -107,33 +120,33 @@
 
 	<div class="bottom">
 		<div class="city" aria-live="polite"><i></i>{city.name}{#if city.local}<span class="local">{city.local}</span>{/if}</div>
-		<div class="card glass">
-			{#if me}
-				<div class="player">
-					<span class="ava"><img src={avatarImage(me.avatar)} alt="" /></span>
-					<span class="who">
-						<b>{me.nickname}</b>
-						<span class="lvl">Lvl {me.level + 1}</span>
-						<span class="bar"><span style:width="{progress * 100}%"></span></span>
-					</span>
-					<span class="wallet">
-						<span class="money">${num(me.money)}</span>
-						<span class="gems"><Gem size={13} /> {num(me.gems)}</span>
-					</span>
-				</div>
-			{/if}
-			{#if $session === null}
-				<SignIn />
-			{:else}
-				<button class="play" disabled={loading} onclick={play}>{loading ? 'Loading...' : me ? 'Continue' : 'Play'}</button>
-			{/if}
-			<div class="row">
-				<button class="news" onclick={() => openTelegramLink(NEWS_URL)}><Icon name="news" size={16} /> News</button>
-				<button class="sound" onclick={() => music.toggle()} aria-label={music.on ? 'Turn music off' : 'Turn music on'} aria-pressed={music.on}>
-					<Icon name={music.on ? 'sound' : 'muted'} size={18} />
-				</button>
+		{#if me || signing}
+			<div class="card glass">
+				{#if me}
+					<div class="player">
+						<span class="ava"><img src={avatarImage(me.avatar)} alt="" /></span>
+						<span class="who">
+							<b>{me.nickname}</b>
+							<span class="lvl">Lvl {me.level + 1}</span>
+							<span class="bar"><span style:width="{progress * 100}%"></span></span>
+						</span>
+						<span class="wallet">
+							<span class="money">${num(me.money)}</span>
+							<span class="gems"><Gem size={13} /> {num(me.gems)}</span>
+						</span>
+					</div>
+				{/if}
+				{#if signing}
+					<SignIn onBack={() => (signing = false)} />
+				{:else}
+					<button class="play" disabled={loading} onclick={play}>{loading ? 'Loading...' : 'Continue'}</button>
+				{/if}
 			</div>
-		</div>
+		{:else}
+			<button class="play solo" disabled={loading} onclick={() => ($session === null ? (signing = true) : play())}>
+				{loading ? 'Loading...' : 'Play'}
+			</button>
+		{/if}
 		{#if $session}
 			<button class="link" onclick={() => supabase.auth.signOut()}>Sign out</button>
 		{/if}
@@ -333,30 +346,34 @@
 		min-height: 50px;
 		font-size: 16px;
 	}
-	.news,
-	.sound {
+	.corner {
+		position: absolute;
+		top: calc(env(safe-area-inset-top) + 12px);
+		right: 12px;
 		display: flex;
-		align-items: center;
-		justify-content: center;
 		gap: var(--s-2);
-		min-height: 40px;
-		border-radius: var(--r-pill);
-		background: var(--raised);
-		border: 1px solid var(--c-line);
-		box-shadow: var(--raised-shadow);
-		color: var(--c-text);
-		font-size: var(--t-sm);
-		font-weight: 500;
-		padding: 0 var(--s-5);
+		z-index: 1;
 	}
-	.sound {
-		flex: none;
+	.icon {
 		width: 40px;
+		min-height: 40px;
 		padding: 0;
-		color: var(--c-text-2);
+		display: grid;
+		place-items: center;
+		background: rgba(0, 0, 0, 0.45);
+		border: 1px solid var(--c-line);
+		box-shadow: none;
+		-webkit-backdrop-filter: blur(10px);
+		backdrop-filter: blur(10px);
 	}
-	.sound[aria-pressed='true'] {
-		color: var(--c-text);
+	.icon[aria-pressed='false'] {
+		opacity: 0.6;
+	}
+	.play.solo {
+		width: 100%;
+	}
+	.menu.kb .corner {
+		display: none;
 	}
 	@keyframes rise {
 		from {

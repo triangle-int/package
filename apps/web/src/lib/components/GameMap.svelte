@@ -4,7 +4,7 @@
 	import 'maplibre-gl/dist/maplibre-gl.css';
 	// Bundle MapLibre's worker so it loads from our own origin.
 	import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url';
-	import { BUILD_RADIUS_M, distance, greatCircleLine, travelHeading, travelPosition } from '@package/game';
+	import { airportAt, BUILD_RADIUS_M, decodePath, distance, greatCircleLine, pathStops, pointAlong, travelHeading, travelPosition, type AirportRow, type Path } from '@package/game';
 	import { game } from '#lib/game.svelte.ts';
 	import { midnightStyle } from '#lib/map/midnight.ts';
 	import { avatarImage, buildingIcon, buildingImage, truckImage } from '#lib/images.ts';
@@ -66,6 +66,29 @@
 		return { type: 'Feature', properties: {}, geometry: { type: 'Polygon', coordinates: [pts] } };
 	}
 
+	/** An emoji drawn to a map image, so symbol layers can use it. */
+	function emojiImage(name: string, char: string, px = 64) {
+		if (map.hasImage(name)) return;
+		const c = document.createElement('canvas');
+		c.width = c.height = px;
+		const g = c.getContext('2d')!;
+		g.font = `${px * 0.78}px 'Apple Color Emoji', 'Segoe UI Emoji', 'Noto Color Emoji', sans-serif`;
+		g.textAlign = 'center';
+		g.textBaseline = 'middle';
+		g.fillText(char, px / 2, px / 2 + px * 0.04);
+		map.addImage(name, g.getImageData(0, 0, px, px), { pixelRatio: 2 });
+	}
+
+	// Airports are where planes leave from and land. Loaded once (230 KB) after the map.
+	let airportRows: AirportRow[] = [];
+	async function loadAirports() {
+		airportRows = (await import('@package/game/airports.json')).default as unknown as AirportRow[];
+		emojiImage('airport', '🛫');
+		source('airports')?.setData(
+			fc(airportRows.map((r) => pt(r[5], r[4], { id: r[0], name: r[1], large: r[6] === 1, sort: r[6] === 1 ? 0 : 1 })))
+		);
+	}
+
 	const source = (id: string) => map?.getSource(id) as maplibregl.GeoJSONSource | undefined;
 
 	function bounds() {
@@ -103,6 +126,7 @@
 			map.addSource('buildings', { type: 'geojson', data: empty });
 			map.addSource('trucks', { type: 'geojson', data: empty });
 			map.addSource('players', { type: 'geojson', data: empty });
+			map.addSource('airports', { type: 'geojson', data: empty });
 			map.addLayer({
 				id: 'radius',
 				type: 'fill',
@@ -137,6 +161,27 @@
 				}
 			});
 			const iconSize: maplibregl.ExpressionSpecification = ['interpolate', ['linear'], ['zoom'], 12, 0.18, 16, 0.42, 19, 0.7];
+			// Big airports from far out, the rest once you're looking at a region; names up close.
+			map.addLayer({
+				id: 'airports',
+				type: 'symbol',
+				source: 'airports',
+				minzoom: 4,
+				filter: ['any', ['get', 'large'], ['>=', ['zoom'], 7]],
+				layout: {
+					'icon-image': 'airport',
+					'icon-size': ['interpolate', ['linear'], ['zoom'], 4, 0.6, 10, 0.9, 16, 1.2],
+					'icon-allow-overlap': ['step', ['zoom'], false, 9, true],
+					'symbol-sort-key': ['get', 'sort'],
+					'text-field': ['step', ['zoom'], '', 9, ['get', 'name']],
+					'text-font': ['Noto Sans Regular'],
+					'text-size': 11,
+					'text-offset': [0, 1.6],
+					'text-anchor': 'top',
+					'text-optional': true
+				},
+				paint: { 'text-color': '#ffd9a0', 'text-halo-color': 'rgba(0, 0, 0, 0.8)', 'text-halo-width': 1.2 }
+			});
 			map.addLayer({
 				id: 'buildings',
 				type: 'symbol',
@@ -223,6 +268,7 @@
 			label('send-labels-chosen', ['all', isPoint, ['!', option]], true);
 			ready = true;
 			onMove();
+			loadAirports().catch(() => {});
 		});
 		map.on('moveend', onMove);
 		map.on('click', (e) => {
@@ -244,6 +290,15 @@
 				game.open({ kind: 'building', id, type: kind });
 				return;
 			}
+			const port = map.queryRenderedFeatures(e.point, { layers: ['airports'] })[0];
+			if (port && game.position) {
+				const p = port.properties as { id: string };
+				const [lng, lat] = (port.geometry as unknown as { coordinates: [number, number] }).coordinates;
+				const here = !game.travel && airportAt(airportRows, game.position)?.id === p.id;
+				game.close();
+				game.open({ kind: 'travel', to: { lat, lng }, airport: p.id, tab: here ? 'plane' : 'go' });
+				return;
+			}
 			const at = { lat: e.lngLat.lat, lng: e.lngLat.lng };
 			if (!game.position) return;
 			game.close();
@@ -251,10 +306,10 @@
 			if (game.travel || distance(game.position, at) > BUILD_RADIUS_M) game.open({ kind: 'travel', to: at });
 			else game.open({ kind: 'build', at });
 		});
-		map.on('mouseenter', 'send-dots', () => (map.getCanvas().style.cursor = 'pointer'));
-		map.on('mouseleave', 'send-dots', () => (map.getCanvas().style.cursor = ''));
-		map.on('mouseenter', 'buildings', () => (map.getCanvas().style.cursor = 'pointer'));
-		map.on('mouseleave', 'buildings', () => (map.getCanvas().style.cursor = ''));
+		for (const layer of ['buildings', 'airports', 'send-dots']) {
+			map.on('mouseenter', layer, () => (map.getCanvas().style.cursor = 'pointer'));
+			map.on('mouseleave', layer, () => (map.getCanvas().style.cursor = ''));
+		}
 
 		// Trucks move along straight lines; redraw their positions a few times a second.
 		const timer = setInterval(drawTrucks, 250);
@@ -392,14 +447,15 @@
 					properties: { mine: t.ownerId === myId },
 					geometry: {
 						type: 'LineString' as const,
-						// Flights follow the curve of the earth; trucks and taxis are short enough to draw straight.
+						// Flights follow the curve of the earth; trucks and taxis follow the roads
+						// (or a straight line when the server had no road for them).
 						coordinates:
 							'flight' in t && t.flight
 								? greatCircleLine(t.from, t.to)
-								: [
+								: (('path' in t ? t.path : 'route' in t && t.route ? road(t.route).path : null) ?? [
 										[t.from.lng, t.from.lat],
 										[t.to.lng, t.to.lat]
-									]
+									])
 					}
 				}))
 			)
@@ -407,6 +463,19 @@
 		for (const type of new Set(game.trucks.map((t) => t.type))) ensureImage(`t:${type}`, truckImage(type));
 		drawTrucks();
 	});
+
+	// Decoded truck roads, kept while trucks are on the map so frames don't decode again.
+	const roads = new Map<string, { path: Path; stops: number[] }>();
+	function road(route: string) {
+		let r = roads.get(route);
+		if (!r) {
+			if (roads.size > 4000) roads.clear();
+			const path = decodePath(route);
+			r = { path, stops: pathStops(path) };
+			roads.set(route, r);
+		}
+		return r;
+	}
 
 	function drawTrucks() {
 		if (!ready) return;
@@ -417,6 +486,11 @@
 					const start = new Date(t.startedAt).getTime();
 					const end = new Date(t.arrivesAt).getTime();
 					const k = Math.min(1, Math.max(0, (now - start) / Math.max(1, end - start)));
+					if (t.route) {
+						const r = road(t.route);
+						const g = pointAlong(r.path, k, r.stops);
+						return pt(g.lng, g.lat, { icon: `t:${t.type}` });
+					}
 					return pt(t.from.lng + (t.to.lng - t.from.lng) * k, t.from.lat + (t.to.lat - t.from.lat) * k, {
 						icon: `t:${t.type}`
 					});
@@ -484,7 +558,7 @@
 			const g = travelPosition(t, Date.now());
 			placeMe(g);
 			const el = me?.getElement();
-			el?.classList.add(flight ? 'flying' : 'riding');
+			el?.classList.add(flight ? 'flying' : t.mode === 'walk' ? 'walking' : 'riding');
 			// The plane emoji is turned 45deg in CSS to point north; turn it to the plane's heading on the map.
 			if (flight) el?.style.setProperty('--heading', `${travelHeading(t, Date.now()) - map.getBearing()}deg`);
 			if (follow && (!flight || chase) && !map.isMoving()) map.jumpTo({ center: [g.lng, g.lat] });
@@ -493,7 +567,7 @@
 		frame = requestAnimationFrame(step);
 		return () => {
 			cancelAnimationFrame(frame);
-			me?.getElement().classList.remove('flying', 'riding');
+			me?.getElement().classList.remove('flying', 'riding', 'walking');
 		};
 	});
 
@@ -541,13 +615,21 @@
 <div class="map" bind:this={el}></div>
 
 <style>
+	/* In the installed iOS PWA a fixed inset: 0 stops above the home indicator, leaving a black
+	   strip. Reach past it by the bottom safe area so the map runs edge to edge. */
 	.map {
 		position: fixed;
 		inset: 0;
+		bottom: calc(-1 * env(safe-area-inset-bottom));
 		background: #000;
 	}
+	.map :global(.maplibregl-ctrl-bottom-left),
+	.map :global(.maplibregl-ctrl-bottom-right) {
+		bottom: env(safe-area-inset-bottom);
+	}
 	:global(.me.flying)::after,
-	:global(.me.riding)::after {
+	:global(.me.riding)::after,
+	:global(.me.walking)::after {
 		position: absolute;
 		right: -10px;
 		bottom: -6px;
@@ -566,22 +648,20 @@
 	:global(.me.riding)::after {
 		content: '🚕';
 	}
+	:global(.me.walking)::after {
+		content: '🚶';
+	}
+	/* Just the avatar emoji, no disc behind it (Timur, 2026-12-06). */
 	:global(.me) {
-		width: 40px;
-		height: 40px;
-		border-radius: 50%;
-		background: linear-gradient(180deg, #ffe2b0, #c98a2e);
-		box-shadow:
-			inset 0 1px 0 rgba(255, 255, 255, 0.7),
-			inset 0 -3px 0 rgba(0, 0, 0, 0.25),
-			0 0 0 5px rgba(255, 196, 107, 0.18),
-			0 0 28px rgba(255, 196, 107, 0.55);
+		width: 44px;
+		height: 44px;
 		display: grid;
 		place-items: center;
 	}
 	:global(.me img) {
-		width: 30px;
-		height: 30px;
+		width: 44px;
+		height: 44px;
+		filter: drop-shadow(0 2px 4px rgba(0, 0, 0, 0.7));
 	}
 	:global(.pin) {
 		width: 36px;

@@ -4,6 +4,8 @@
 		locate: '📍',
 		taxi: '🚕',
 		plane: '✈️',
+		walk: '🚶',
+		airport: '🛫',
 		cargo: '📦',
 		truck: '🚚',
 		market: '🏪',
