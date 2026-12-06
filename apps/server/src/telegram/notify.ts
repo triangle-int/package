@@ -50,6 +50,7 @@ export async function sendTelegramNotice(userId: string, title: string, body: st
         inline_keyboard: [[mainAppLink ? { text: "▶️ Open Package", url: mainAppLink } : { text: "▶️ Open Package", web_app: { url: webAppUrl } }]],
       },
     });
+    console.log("[telegram] notice sent", userId);
   } catch (e) {
     // Forbidden: the player blocked the bot or never let it write to them. Nothing to do.
     if (!/Forbidden|chat not found/i.test(String(e))) console.error("[telegram] notice failed", e);

@@ -260,7 +260,7 @@ export async function travelMode(q: Q, entityId: number): Promise<TravelMode> {
   return mode === "walk" || mode === "plane" ? mode : "taxi";
 }
 
-onJob("playerArrive", async (tx, fx, { entityId, place }) => {
+onJob("playerArrive", async (tx, fx, { entityId, place, mode }) => {
   const [e] = await tx.select().from(entity).where(eq(entity.id, entityId)).for("update");
   if (!e || e.toLat == null || e.toLng == null) return;
   await tx
@@ -270,4 +270,5 @@ onJob("playerArrive", async (tx, fx, { entityId, place }) => {
   const ownerId = e.ownerId!;
   fx.push(() => refresh(ownerId));
   if (place) fx.push(() => notify(ownerId, "✈️ You've landed", `Welcome to ${place}`));
+  else if (mode === "taxi") fx.push(() => notify(ownerId, "🚕 You've arrived", "Your taxi dropped you off."));
 });

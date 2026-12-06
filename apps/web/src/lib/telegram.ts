@@ -95,6 +95,10 @@ export async function initTelegram() {
 	applyInsets(wa);
 	for (const e of ['safeAreaChanged', 'contentSafeAreaChanged', 'fullscreenChanged', 'viewportChanged'])
 		wa.onEvent?.(e, () => applyInsets(wa));
+	// Minimized or swiped away (Bot API 8.0): game notifications go to the bot chat meanwhile.
+	const away = (v: boolean) => () => window.dispatchEvent(new CustomEvent('package:away', { detail: v }));
+	wa.onEvent?.('deactivated', away(true));
+	wa.onEvent?.('activated', away(false));
 	telegram.set({ active: true, signingIn: false, error: null });
 	// If the session gets dropped (e.g. the account was deleted), sign in as this Telegram user again.
 	window.addEventListener('package:session-expired', () => signIn(wa));

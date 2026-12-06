@@ -248,7 +248,20 @@ class Game {
 
 	// ---- Live updates ------------------------------------------------------------
 
+	/** In the background (tab hidden, Telegram Mini App minimized): the server sends Telegram messages then. */
+	private away = false;
+	private watchingAway = false;
+	setAway(away: boolean) {
+		this.away = away;
+		if (this.socket?.readyState === WebSocket.OPEN && this.connected) this.socket.send(JSON.stringify({ away }));
+	}
+
 	connect() {
+		if (!this.watchingAway && typeof document !== 'undefined') {
+			this.watchingAway = true;
+			document.addEventListener('visibilitychange', () => this.setAway(document.hidden));
+			window.addEventListener('package:away', (e) => this.setAway((e as CustomEvent<boolean>).detail));
+		}
 		if (this.socket) return;
 		const ws = new WebSocket(socketUrl());
 		this.socket = ws;
@@ -279,6 +292,7 @@ class Game {
 				this.connected = true;
 				this.retry = 0;
 				this.sendView();
+				if (this.away || document.hidden) this.setAway(true);
 				// Catch up on anything missed while disconnected.
 				this.loadMe().catch(() => {});
 				this.reloadSoon();

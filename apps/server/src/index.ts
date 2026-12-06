@@ -1,6 +1,6 @@
 import { join, normalize } from "node:path";
 import { requireUser, verifyToken } from "./auth";
-import { attachServer, setView, socketClosed, socketOpened, type SocketData } from "./game/events";
+import { attachServer, setAway, setView, socketClosed, socketOpened, type SocketData } from "./game/events";
 import { startWorker } from "./game/jobs";
 import { playAreas } from "./game/area";
 import { gameRoutes } from "./game/routes";
@@ -103,8 +103,8 @@ const server = Bun.serve<SocketData | PendingSocket>({
       } catch {
         return;
       }
-      // After sign-in the only message is the map view: {"view": [area cells]}.
-      if (d.userId) return setView(ws as any, msg?.view);
+      // After sign-in: the map view {"view": [area cells]}, or {"away": bool} when the app goes to the background.
+      if (d.userId) return typeof msg?.away === "boolean" ? setAway(ws as any, msg.away) : setView(ws as any, msg?.view);
       const token = msg?.token;
       const user = typeof token === "string" ? await verifyToken(token) : null;
       if (!user) return ws.close(4001, "unauthorized");
