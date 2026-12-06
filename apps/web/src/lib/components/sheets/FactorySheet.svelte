@@ -47,7 +47,7 @@
 
 <Sheet title="Factory">
 	{#if !f}
-		<p class="muted">Loading…</p>
+		<p class="muted">Loading...</p>
 	{:else if !mine}
 		<p class="muted">Owned by {f.owner.avatar} {f.owner.nickname}. Level {f.level}, makes {emoji(f.resource)}.</p>
 	{:else if !f.resource}

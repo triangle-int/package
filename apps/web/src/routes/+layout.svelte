@@ -14,7 +14,7 @@
 {@render children()}
 
 {#if $telegram.signingIn}
-	<div class="tg-signin">Signing in with Telegram…</div>
+	<div class="tg-signin">Signing in with Telegram...</div>
 {/if}
 
 <style>

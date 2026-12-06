@@ -67,7 +67,7 @@
 				<p class="muted">Tap a spot on the map to take a taxi there, up to {metres(TAXI.maxM)} away.</p>
 			{/if}
 		{:else if !rows}
-			<p class="muted">Loading cities…</p>
+			<p class="muted">Loading cities...</p>
 		{:else if !current}
 			<p class="muted">There's no airport here. Take a taxi to a city first.</p>
 		{:else}

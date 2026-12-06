@@ -42,7 +42,7 @@
 			<option value="">All resources</option>
 			{#each resources as r (r.name)}<option value={r.name}>{r.emoji} {itemLabel(r.name)}</option>{/each}
 		</select>
-		{#if !trades}<p class="muted">Loading…</p>{:else if trades.length === 0}<p class="muted">No listings.</p>{/if}
+		{#if !trades}<p class="muted">Loading...</p>{:else if trades.length === 0}<p class="muted">No listings.</p>{/if}
 		{#each trades ?? [] as t (t.id)}
 			<ItemRow name={t.name} count={t.count}>
 				<span class="price">${num(t.price)}</span>
@@ -56,15 +56,16 @@
 			{/if}
 		{/each}
 		<div class="row">
-			<button class="secondary" disabled={page === 0} onclick={() => page--}>‹ Prev</button>
-			<button class="secondary" disabled={(trades?.length ?? 0) < 20} onclick={() => page++}>Next ›</button>
+			<button class="secondary" disabled={page === 0} onclick={() => page--}>Prev</button>
+			<button class="secondary" disabled={(trades?.length ?? 0) < 20} onclick={() => page++}>Next</button>
 		</div>
 	{:else}
 		<p class="muted">Ship goods to a market by truck to list them here. Set a price to start selling.</p>
 		{#each mine ?? [] as t (t.id)}
 			<ItemRow name={t.name} count={t.count} />
 			<div class="row buyrow">
-				<small class="muted">min {num(t.min)} · avg {num(t.average)}</small>
+				<small class="muted">min {num(t.min)}</small>
+				<small class="muted">avg {num(t.average)}</small>
 				<input type="number" min="1" bind:value={prices[t.id]} />
 				<button onclick={() => game.act(post(`/api/trades/${t.id}/price`, { price: Math.max(1, Math.round(prices[t.id] ?? 1)) }), 'Price set')}>
 					Set

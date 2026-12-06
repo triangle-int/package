@@ -80,7 +80,7 @@
 	</div>
 
 	<div class="bottom">
-		<div class="city" aria-live="polite"><i></i>{city.name}{#if city.local}{' · ' + city.local}{/if}</div>
+		<div class="city" aria-live="polite"><i></i>{city.name}{#if city.local}<span class="local">{city.local}</span>{/if}</div>
 		<div class="card glass">
 			{#if me}
 				<div class="player">
@@ -96,7 +96,7 @@
 					</span>
 				</div>
 			{/if}
-			<button class="play" disabled={loading} onclick={play}>{loading ? 'Loading…' : me ? 'Continue' : 'Play'}</button>
+			<button class="play" disabled={loading} onclick={play}>{loading ? 'Loading...' : me ? 'Continue' : 'Play'}</button>
 			<div class="row">
 				<button class="news" onclick={() => openTelegramLink(NEWS_URL)}><Icon name="news" size={16} /> News</button>
 				<button class="sound" onclick={() => music.toggle()} aria-label={music.on ? 'Turn music off' : 'Turn music on'} aria-pressed={music.on}>
@@ -196,6 +196,9 @@
 		border: 1px solid var(--c-line);
 		-webkit-backdrop-filter: blur(10px);
 		backdrop-filter: blur(10px);
+	}
+	.city .local {
+		color: var(--c-text-3);
 	}
 	.city i {
 		width: 6px;

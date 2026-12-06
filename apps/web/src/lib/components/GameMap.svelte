@@ -192,7 +192,7 @@
 		};
 	});
 
-	// ---- Data → map ----------------------------------------------------------------
+	// ---- Data to map ----------------------------------------------------------------
 
 	// Keep the centre (where a new player starts) in the part of the map that isn't covered.
 	$effect(() => {

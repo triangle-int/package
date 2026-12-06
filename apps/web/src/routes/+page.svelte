@@ -28,7 +28,7 @@
 {#if game.menu}
 	<MainMenu />
 {:else if $session === undefined || ($session && game.me === undefined && !game.banned)}
-	<div class="loading glass">Loading…</div>
+	<div class="loading glass">Loading...</div>
 {:else if !$session}
 	<SignIn />
 {:else if game.banned}

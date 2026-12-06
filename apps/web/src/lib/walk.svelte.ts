@@ -31,7 +31,7 @@ class Walk {
 		this.watch = navigator.geolocation.watchPosition(
 			(p) => this.moved({ lat: p.coords.latitude, lng: p.coords.longitude }),
 			(e) => {
-				game.toast(e.code === e.PERMISSION_DENIED ? 'Location is blocked for this app.' : 'Can’t get your location.', 'error');
+				game.toast(e.code === e.PERMISSION_DENIED ? 'Location is blocked for this app.' : "Can't get your location.", 'error');
 				if (e.code === e.PERMISSION_DENIED) this.stop();
 			},
 			{ enableHighAccuracy: true, maximumAge: 5000 }
