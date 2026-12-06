@@ -6,42 +6,13 @@
 	import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url';
 	import { BUILD_RADIUS_M, distance, travelPosition } from '@package/game';
 	import { game } from '#lib/game.svelte.ts';
+	import { midnightStyle } from '#lib/map/midnight.ts';
 	import { avatarImage, buildingIcon, buildingImage, truckImage } from '#lib/images.ts';
 
-	const STYLE = 'https://tiles.openfreemap.org/styles/dark';
 	/** Below this zoom the view is too large to load buildings. */
 	const MIN_ZOOM = 12.5;
 	/** The camera tilt that shows the city as 3D blocks. */
 	const PITCH = 52;
-
-	/** Dark glass city: lit extruded buildings, fog on the horizon. */
-	function style3d() {
-		map.setSky({
-			'sky-color': '#000000',
-			'horizon-color': '#15171c',
-			'fog-color': '#000000',
-			'sky-horizon-blend': 0.6,
-			'horizon-fog-blend': 0.5,
-			'fog-ground-blend': 0.4
-		});
-		map.setLight({ anchor: 'viewport', color: '#ffffff', intensity: 0.25, position: [1.4, 200, 40] });
-		if (map.getLayer('building')) map.setLayoutProperty('building', 'visibility', 'none');
-		map.addLayer({
-			id: 'building-3d',
-			type: 'fill-extrusion',
-			source: 'openmaptiles',
-			'source-layer': 'building',
-			minzoom: 13.5,
-			paint: {
-				'fill-extrusion-color': ['interpolate', ['linear'], ['coalesce', ['get', 'render_height'], 8], 0, '#0b0c0f', 40, '#15171c', 120, '#22252d'],
-				'fill-extrusion-height': ['interpolate', ['linear'], ['zoom'], 13.5, 0, 15, ['coalesce', ['get', 'render_height'], 8]],
-				'fill-extrusion-base': ['coalesce', ['get', 'render_min_height'], 0],
-				'fill-extrusion-opacity': 0.92,
-				'fill-extrusion-vertical-gradient': true
-			}
-		});
-	}
-
 
 	let el: HTMLDivElement;
 	let map: maplibregl.Map;
@@ -107,7 +78,7 @@
 	onMount(() => {
 		map = new maplibregl.Map({
 			container: el,
-			style: STYLE,
+			style: midnightStyle,
 			center: game.position ? [game.position.lng, game.position.lat] : [37.6176, 55.7558],
 			zoom: game.position ? 15 : 11,
 			pitch: game.position ? PITCH : 0,
@@ -119,7 +90,6 @@
 		game.center = { lat: c.lat, lng: c.lng };
 		map.on('dragstart', () => (follow = false));
 		map.on('load', () => {
-			style3d();
 			map.addSource('radius', { type: 'geojson', data: empty });
 			map.addSource('routes', { type: 'geojson', data: empty });
 			map.addSource('buildings', { type: 'geojson', data: empty });
