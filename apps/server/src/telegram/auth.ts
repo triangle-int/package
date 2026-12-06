@@ -49,12 +49,9 @@ export async function telegramSignInToken(user: TelegramUser): Promise<{ tokenHa
 
 // ---- "Log in with Telegram" on the website: Supabase custom OIDC provider
 //
-// Supabase handles the Telegram login (provider `custom:telegram`) and, since
-// Telegram gives no email, creates a fresh auth user for it. To keep one account
-// per Telegram user, the client calls claimTelegramLogin right after: the
-// tg<id>@ address is the account's key. If no account has it yet, this login's
-// user takes it; if the Mini App (or an earlier login) already made that account,
-// we hand back a sign-in token for it and delete the throwaway user.
+// Supabase handles the Telegram login (provider `custom:telegram`) entirely.
+// Supabase keeps only Telegram's `sub`, not the numeric user id the Mini App sees,
+// so website and Mini App logins are separate accounts (Timur's call, 2026-12-06).
 export const TELEGRAM_PROVIDER = "custom:telegram";
 
 let providerCheck: { at: number; enabled: boolean } | null = null;
@@ -73,43 +70,4 @@ export async function telegramLoginEnabled(): Promise<boolean> {
   }
   providerCheck = { at: Date.now(), enabled };
   return enabled;
-}
-
-/** The numeric Telegram id on a Supabase Telegram identity (not `sub`, which differs). */
-export function identityTelegramId(identityData: any): number | null {
-  const raw = identityData?.id ?? identityData?.custom_claims?.id ?? identityData?.telegram_id;
-  const id = Number(raw);
-  return Number.isSafeInteger(id) && id > 0 ? id : null;
-}
-
-/** See above. Returns a sign-in token when the client must switch accounts, else null. */
-export async function claimTelegramLogin(userId: string): Promise<{ tokenHash: string; type: string } | null> {
-  const res = await fetch(`${supabaseUrl}/auth/v1/admin/users/${userId}`, { headers: adminHeaders() });
-  const user = (await res.json().catch(() => null)) as any;
-  if (!res.ok || !user) throw new Error(`get user ${res.status}`);
-  const identity = (user.identities ?? []).find((i: any) => i?.provider === TELEGRAM_PROVIDER);
-  if (!identity) return null; // not a Telegram login
-  const telegramId = identityTelegramId(identity.identity_data);
-  if (!telegramId) {
-    console.warn("[telegram] Telegram identity has no numeric id; claims:", Object.keys(identity.identity_data ?? {}));
-    throw new Error("telegram identity without id");
-  }
-  const email = telegramEmail(telegramId);
-  if (user.email === email) return null;
-
-  const update = await fetch(`${supabaseUrl}/auth/v1/admin/users/${userId}`, {
-    method: "PUT",
-    headers: adminHeaders(),
-    body: JSON.stringify({ email, email_confirm: true, user_metadata: { telegram_id: telegramId } }),
-  });
-  if (update.ok) return null; // first account for this Telegram user: this one keeps it
-  const err = (await update.json().catch(() => null)) as any;
-  const exists = err?.error_code === "email_exists" || /already/i.test(String(err?.msg ?? err?.message ?? ""));
-  if (!exists) throw new Error(`claim ${update.status}: ${err?.msg ?? ""}`);
-
-  // The account exists already: sign in to it and drop this login's empty user.
-  const token = await telegramSignInToken({ id: telegramId });
-  const del = await fetch(`${supabaseUrl}/auth/v1/admin/users/${userId}`, { method: "DELETE", headers: adminHeaders() });
-  if (!del.ok) console.warn("[telegram] could not delete duplicate login user", userId, del.status);
-  return token;
 }

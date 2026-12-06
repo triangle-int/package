@@ -3,7 +3,7 @@ import { db } from "../db";
 import { body, errorResponse, json, str } from "../http";
 import { refresh } from "../game/sync";
 import { botToken, callBot, mainAppLink, telegramEnabled, webAppUrl, webhookSecret } from "./bot";
-import { claimTelegramLogin, telegramAuthEnabled, telegramLoginEnabled, telegramSignInToken } from "./auth";
+import { telegramAuthEnabled, telegramLoginEnabled, telegramSignInToken } from "./auth";
 import { verifyInitData } from "./initdata";
 import { checkPreCheckout, completePayment, createInvoice, GEM_PACKS, type SuccessfulPayment } from "./stars";
 
@@ -52,23 +52,6 @@ export const telegramRoutes = {
       // Website "Log in with Telegram" (Supabase provider custom:telegram) is set up.
       login: await telegramLoginEnabled(),
     }),
-
-  /**
-   * Website login, right after Supabase's Telegram login: ties it to the player's one
-   * Telegram account. { tokenHash, type } means "switch to this account"; {} means stay.
-   */
-  "/api/telegram/claim": {
-    POST: async (req: Request) => {
-      try {
-        if (!telegramAuthEnabled) return json({ error: "telegramDisabled" }, 503);
-        const user = await requireUser(req);
-        if (!user) return json({ error: "unauthorized" }, 401);
-        return json((await claimTelegramLogin(user.id)) ?? {});
-      } catch (e) {
-        return errorResponse(e);
-      }
-    },
-  },
 
   /** Mini App sign-in: initData in, one-time Supabase token out (see auth.ts). */
   "/api/telegram/auth": {
