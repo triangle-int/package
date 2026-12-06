@@ -1,6 +1,6 @@
 import { areasForView, BOOSTER, decodePath, pathStops, travelPosition } from '@package/game';
 import { supabase } from './auth';
-import { ApiError, get } from './api';
+import { ApiError, get, post } from './api';
 import { errorText } from './errors';
 import type { Building, Kind, Me, OnlinePlayer, Truck } from './types';
 
@@ -126,6 +126,11 @@ class Game {
 			this.fail(e);
 			return null;
 		}
+	}
+
+	/** Stop walking where you are now. */
+	stopWalk() {
+		return this.act(post('/api/travel/stop', {}), 'Stopped');
 	}
 
 	async loadMe() {

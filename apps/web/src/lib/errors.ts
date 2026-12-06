@@ -29,6 +29,8 @@ const messages: Record<string, string> = {
 	travelling: "You're on your way. Wait until you arrive.",
 	tooFarForTaxi: 'Too far for a taxi. Take a plane from an airport.',
 	tooFarToWalk: 'Too far to walk. Take a taxi.',
+	notTravelling: "You're not on the way anywhere.",
+	notWalking: 'Only a walk can be stopped on the way.',
 	notAtAirport: 'Planes leave from airports. Get to one first.',
 	sameAirport: "You're already at that airport.",
 	airportNotFound: "That airport isn't on the map.",

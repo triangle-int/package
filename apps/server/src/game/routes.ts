@@ -22,7 +22,7 @@ import { buyTrade, getMarket, listTrades, myTrades, setTradePrice, soloBuy, solo
 import { assertNotBanned } from "./player";
 import { refresh } from "./sync";
 import { createSchedule, deliveryTargets, mySchedules, quote, removeSchedule, sendTruck, trucksInView, type Order } from "./trucks";
-import { travel, travelQuote, type Trip } from "./travel";
+import { stopWalk, travel, travelQuote, type Trip } from "./travel";
 import { inTx, type Effects } from "./tx";
 
 type Ctx = {
@@ -230,6 +230,7 @@ export const gameRoutes = {
     }),
   },
   "/api/travel": { POST: act(async ({ tx, fx, user, body }) => travel(tx, fx, user.id, trip(await body()))) },
+  "/api/travel/stop": { POST: act(({ tx, fx, user }) => stopWalk(tx, fx, user.id)) },
 
   // ---- Trucks
   "/api/trucks/targets": { GET: read(({ user }) => deliveryTargets(db, user.id)) },
