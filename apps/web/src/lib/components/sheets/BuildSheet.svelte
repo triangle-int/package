@@ -60,6 +60,11 @@
 		}))
 	]);
 
+	const money = $derived(game.me?.money ?? 0);
+	const can = (o: Option) => o.ok && money >= o.price;
+	let picked = $state<string | null>(null);
+	const sel = $derived(options.find((o) => o.title === picked) ?? options.find(can) ?? options[0]);
+
 	async function build(o: Option) {
 		busy = true;
 		const b = await game.act(post<Building>(`/api/buildings/${o.path}`, { ...at, ...o.body }), `${o.title} built`);
@@ -76,47 +81,96 @@
 	{#if !mine}
 		<p class="muted">Loading…</p>
 	{:else}
-		{#each options as o (o.title)}
-			<button class="option" disabled={busy || !o.ok || (game.me?.money ?? 0) < o.price} onclick={() => build(o)}>
-				<img src={buildingImage(o.icon)} alt="" />
-				<span class="text">
+		<div class="strip">
+			{#each options as o (o.title)}
+				<button
+					class="card"
+					class:on={o === sel}
+					class:off={!can(o)}
+					onclick={() => (picked = o.title)}
+					aria-pressed={o === sel}
+				>
+					<img src={buildingImage(o.icon)} alt="" />
 					<b>{o.title}</b>
-					<small>{o.note}</small>
-				</span>
-				<span class="price">${num(o.price)}</span>
-			</button>
-		{/each}
+					<span class="price">${num(o.price)}</span>
+				</button>
+			{/each}
+		</div>
+		{#if sel}
+			<div class="detail">
+				<small>{sel.note}</small>
+				<button disabled={busy || !can(sel)} onclick={() => build(sel)}>
+					{#if !sel.ok}Not available{:else if money < sel.price}Need ${num(sel.price)}{:else}Build ${num(sel.price)}{/if}
+				</button>
+			</div>
+		{/if}
 	{/if}
 </Sheet>
 
 <style>
-	.option {
-		border-radius: var(--r-md);
-		padding: 8px 12px;
+	.strip {
 		display: flex;
+		gap: 8px;
+		overflow-x: auto;
+		margin: 0 calc(-1 * var(--s-5));
+		padding: 2px var(--s-5) 4px;
+		scroll-snap-type: x proximity;
+		scrollbar-width: none;
+	}
+	.strip::-webkit-scrollbar {
+		display: none;
+	}
+	.card {
+		flex: none;
+		width: 92px;
+		min-height: 0;
+		padding: 8px 6px;
+		border-radius: var(--r-md);
+		display: flex;
+		flex-direction: column;
 		align-items: center;
-		gap: 10px;
+		gap: 2px;
 		background: var(--tile);
 		box-shadow: var(--tile-shadow);
 		color: var(--c-text);
-		text-align: left;
 		font-weight: 400;
+		scroll-snap-align: start;
 	}
-	.option img {
-		width: 48px;
-		height: 48px;
+	.card.on {
+		box-shadow:
+			inset 0 0 0 1.5px var(--c-amber),
+			var(--tile-shadow);
 	}
-	.text {
-		flex: 1;
-		display: flex;
-		flex-direction: column;
-		gap: 2px;
+	.card.off {
+		opacity: 0.5;
 	}
-	small {
-		opacity: 0.7;
+	.card img {
+		width: 40px;
+		height: 40px;
+	}
+	.card b {
 		font-size: 12px;
+		font-weight: 600;
+		white-space: nowrap;
 	}
 	.price {
+		font-size: 12px;
+		color: var(--c-amber);
+		font-variant-numeric: tabular-nums;
+	}
+	.detail {
+		display: flex;
+		align-items: center;
+		gap: 10px;
+	}
+	.detail small {
+		flex: 1;
+		font-size: 12px;
+		color: var(--c-text-2);
+		line-height: 1.35;
+	}
+	.detail button {
+		flex: none;
 		white-space: nowrap;
 		font-variant-numeric: tabular-nums;
 	}
