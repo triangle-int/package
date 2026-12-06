@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { sfx } from '#lib/sfx.ts';
 	import {
 		boostedCost,
 		businessIncome,
@@ -63,7 +64,7 @@
 				<p class="muted">
 					{capIn > 0 ? `Stops filling in ${duration(capIn)}` : 'Full: collect to keep earning'}
 				</p>
-				<button disabled={ready <= 0} onclick={() => game.act(post(`/api/business/${id}/collect`), `+$${num(ready)}`)}>
+				<button disabled={ready <= 0} onclick={() => game.act(post(`/api/business/${id}/collect`), `+$${num(ready)}`, 'cash')}>
 					Collect
 				</button>
 			</div>
@@ -71,7 +72,7 @@
 				<div class="card">
 					<span>Upgrade to level {b.level + 1}</span>
 					<ItemRow name={b.upgrade1}><span class:err={have < need}>{num(have)} / {num(need)}</span></ItemRow>
-					<button disabled={have < need} onclick={() => game.act(post(`/api/business/${id}/upgrade`), 'Upgraded')}>
+					<button disabled={have < need} onclick={() => game.act(post(`/api/business/${id}/upgrade`), 'Upgraded', 'upgradeBusiness')}>
 						Upgrade
 					</button>
 					{#if have < need}<p class="muted">Bring the resource to any of your storages.</p>{/if}

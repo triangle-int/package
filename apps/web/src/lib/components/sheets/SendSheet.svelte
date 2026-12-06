@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { untrack } from 'svelte';
+	import { sfx } from '#lib/sfx.ts';
 	import { cityAt, config, distance, itemByName, truckRoute, validRoute, type CityRow, type Discriminator } from '@package/game';
 	import { get, post } from '#lib/api.ts';
 	import { game } from '#lib/game.svelte.ts';
@@ -158,7 +159,7 @@
 		if (!from || !to || !resource) return;
 		busy = true;
 		const body = { fromId: from.id, toId: to.id, type, resource, count, ...(repeat >= 0 ? { interval: repeat } : {}) };
-		const r = await game.act(post('/api/trucks', body), `${truckEmoji(type)} On its way, arrives in ${duration(quote.duration)}`);
+		const r = await game.act(post('/api/trucks', body), `${truckEmoji(type)} On its way, arrives in ${duration(quote.duration)}`, 'connection');
 		busy = false;
 		if (r) game.close();
 	}

@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { config } from '@package/game';
+	import { sfx } from '#lib/sfx.ts';
 	import { del, post } from '#lib/api.ts';
 	import { game } from '#lib/game.svelte.ts';
 	import { num } from '#lib/format.ts';
@@ -13,7 +14,7 @@
 
 	async function collect() {
 		busy = true;
-		const r = await game.act(post<{ money: number; businesses: number }>(`/api/satellite/${id}/collect`));
+		const r = await game.act(post<{ money: number; businesses: number }>(`/api/satellite/${id}/collect`), undefined, 'radar');
 		busy = false;
 		if (r) game.toast(`+$${num(r.money)} from ${r.businesses} businesses`, 'good');
 	}

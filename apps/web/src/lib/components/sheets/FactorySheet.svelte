@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { sfx } from '#lib/sfx.ts';
 	import {
 		boostedCost,
 		factoryDailyFee,
@@ -98,7 +99,7 @@
 						<span class:err={(totals.get(u) ?? 0) < need}>{num(totals.get(u) ?? 0)} / {num(need)}</span>
 					</ItemRow>
 				{/each}
-				<button disabled={!canUpgrade} onclick={() => game.act(post(`/api/factory/${id}/upgrade`), 'Upgraded')}>
+				<button disabled={!canUpgrade} onclick={() => game.act(post(`/api/factory/${id}/upgrade`), 'Upgraded', 'upgradeFactory')}>
 					Upgrade
 				</button>
 			</div>

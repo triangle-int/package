@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { onMount, untrack } from 'svelte';
+	import { sfx } from '#lib/sfx.ts';
 	import * as maplibregl from 'maplibre-gl';
 	import 'maplibre-gl/dist/maplibre-gl.css';
 	// Bundle MapLibre's worker so it loads from our own origin.
@@ -289,6 +290,7 @@
 			const hit = map.queryRenderedFeatures(e.point, { layers: ['buildings'] })[0];
 			if (hit) {
 				const { id, kind } = hit.properties as { id: number; kind: never };
+				sfx.play(kind === 'business' || kind === 'factory' || kind === 'market' ? kind : 'click');
 				game.open({ kind: 'building', id, type: kind });
 				return;
 			}
@@ -304,6 +306,7 @@
 			const at = { lat: e.lngLat.lat, lng: e.lngLat.lng };
 			if (!game.position) return;
 			game.close();
+			sfx.play('pin');
 			// Inside the circle you build; anywhere else, a taxi takes you there.
 			// On foot or in a taxi the circle moves with you, so you can build on the way; not from a plane.
 			if (game.travel?.flight || distance(game.position, at) > BUILD_RADIUS_M) game.open({ kind: 'travel', to: at });

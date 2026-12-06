@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { resources } from '@package/game';
+	import { sfx } from '#lib/sfx.ts';
 	import { get, post } from '#lib/api.ts';
 	import { game } from '#lib/game.svelte.ts';
 	import { emoji, itemLabel, num } from '#lib/format.ts';
@@ -29,14 +30,14 @@
 
 	const buy = (t: Trade) => {
 		const n = Math.min(t.count, Math.max(1, amounts[t.id] ?? 1));
-		return game.act(post(`/api/trades/${t.id}/buy`, { count: n }), `Bought ${n} ${emoji(t.name)}. It waits at the markets.`);
+		return game.act(post(`/api/trades/${t.id}/buy`, { count: n }), `Bought ${n} ${emoji(t.name)}. It waits at the markets.`, 'cash');
 	};
 </script>
 
 <Sheet title="Player market">
 	<div class="tabs">
-		<button class:on={tab === 'buy'} onclick={() => (tab = 'buy')}>Buy</button>
-		<button class:on={tab === 'sell'} onclick={() => (tab = 'sell')}>My listings</button>
+		<button class:on={tab === 'buy'} onclick={() => tab !== 'buy' && ((tab = 'buy'), sfx.play('tab'))}>Buy</button>
+		<button class:on={tab === 'sell'} onclick={() => tab !== 'sell' && ((tab = 'sell'), sfx.play('tab'))}>My listings</button>
 	</div>
 	{#if tab === 'buy'}
 		<Select

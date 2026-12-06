@@ -6,6 +6,7 @@ const CACHE = `package-${version}`;
 const abs = (p: string) => '/' + p.replace(/^\//, '');
 // Game art (static/img) is cached on first use instead of at install, to keep installs small.
 // Music (static/audio) is streamed and never cached: it is large and the browser asks for ranges.
+// Sound effects (static/sfx, about 300 KB) are precached with the shell so they work offline.
 const ASSETS = [...immutable, ...assets]
 	.map((f) => abs(f.path))
 	.filter((p) => !p.startsWith('/img/') && !p.startsWith('/audio/'));

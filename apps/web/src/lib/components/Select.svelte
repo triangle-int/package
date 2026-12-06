@@ -5,6 +5,7 @@
 
 <script lang="ts" generics="T">
 	import { tick } from 'svelte';
+	import { sfx } from '#lib/sfx.ts';
 	import Icon from './Icon.svelte';
 
 	/**
@@ -79,7 +80,10 @@
 		const changed = o.value !== value;
 		value = o.value;
 		hide();
-		if (changed) onchange?.(o.value);
+		if (changed) {
+			sfx.play('click');
+			onchange?.(o.value);
+		}
 	}
 	function scrollActive() {
 		list?.querySelector<HTMLElement>(`[data-i="${active}"]`)?.scrollIntoView({ block: 'nearest' });

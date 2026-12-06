@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { config } from '@package/game';
+	import { sfx } from '#lib/sfx.ts';
 	import { game } from '#lib/game.svelte.ts';
 	import { avatarImage } from '#lib/images.ts';
 	import { duration, num } from '#lib/format.ts';
@@ -27,6 +28,11 @@
 		{ kind: 'boosters', icon: 'bolt', label: 'Shop' }
 	];
 	const active = $derived(game.panel?.kind);
+
+	function openTab(kind: Tab['kind']) {
+		if (kind === 'inventory' && active !== 'inventory') sfx.play('inventory');
+		game.open({ kind });
+	}
 </script>
 
 <div class="top glass">
@@ -68,7 +74,7 @@
 
 <nav class="dock glass" aria-label="Game menu">
 	{#each tabs as t (t.kind)}
-		<button class="tab" class:on={active === t.kind} onclick={() => game.open({ kind: t.kind })} aria-label={t.label}>
+		<button class="tab" class:on={active === t.kind} onclick={() => openTab(t.kind)} aria-label={t.label}>
 			<Icon name={t.icon} />
 			<span>{t.label}</span>
 			{#if t.kind === 'boosters' && game.boosters.size}<i>{game.boosters.size}</i>{/if}

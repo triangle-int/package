@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { soloCatalog } from '@package/game';
+	import { sfx } from '#lib/sfx.ts';
 	import { post } from '#lib/api.ts';
 	import { game } from '#lib/game.svelte.ts';
 	import { emoji, itemLabel, num } from '#lib/format.ts';
@@ -20,7 +21,7 @@
 	<p class="muted">Fixed prices, any time. Bought goods go to your first storage.</p>
 	<div class="tabs">
 		{#each [1, 2, 3, 4, 5] as g (g)}
-			<button class:on={group === g} onclick={() => (group = g)}>{emoji(catalog.find((c) => c.group === g)?.name)}</button>
+			<button class:on={group === g} onclick={() => group !== g && ((group = g), sfx.play('tab'))}>{emoji(catalog.find((c) => c.group === g)?.name)}</button>
 		{/each}
 	</div>
 	{#each catalog.filter((c) => c.group === group) as c (c.name)}
@@ -28,13 +29,13 @@
 			<span class="e">{emoji(c.name)}</span>
 			<span class="grow"><b>{itemLabel(c.name)}</b><small>have {num(totals.get(c.name) ?? 0)}</small></span>
 			<input type="number" min="1" placeholder="1" bind:value={amounts[c.name]} />
-			<button onclick={() => game.act(post('/api/solo/buy', { resource: c.name, count: n(c.name) }), 'Bought')}>
+			<button onclick={() => game.act(post('/api/solo/buy', { resource: c.name, count: n(c.name) }), 'Bought', 'cash')}>
 				Buy {num(c.buyPrice * n(c.name))}
 			</button>
 			<button
 				class="secondary"
 				disabled={(totals.get(c.name) ?? 0) < n(c.name)}
-				onclick={() => game.act(post('/api/solo/sell', { resource: c.name, count: n(c.name) }), 'Sold')}
+				onclick={() => game.act(post('/api/solo/sell', { resource: c.name, count: n(c.name) }), 'Sold', 'cash')}
 			>
 				Sell {num(c.sellPrice * n(c.name))}
 			</button>
