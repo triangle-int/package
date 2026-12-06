@@ -1,4 +1,5 @@
 import { and, count, eq, inArray, sql } from "drizzle-orm";
+import { assertInPlayArea } from "./area";
 import {
   BUILD_RADIUS_M,
   BUILD_SLACK_M,
@@ -77,6 +78,7 @@ async function place(
   // You can build on the way on foot or by taxi, around where you are now; not from a plane.
   const now = await playerNow(tx, p.id);
   if (now?.mode === "plane") fail("flying");
+  await assertInPlayArea(at);
   if (!now || distance(now.at, at) > BUILD_RADIUS_M + BUILD_SLACK_M) fail("tooFarAway");
   await charge(tx, p, boostedCost(await activeBoosters(tx, p.id), cost));
   const b = (await insertBuilding(tx, at, { ...e, ownerId: p.id }, details)) ?? fail("cellTaken");

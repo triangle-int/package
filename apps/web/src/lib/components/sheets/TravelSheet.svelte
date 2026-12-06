@@ -50,11 +50,14 @@
 	const canFly = $derived(level >= PLANE.minLevel);
 	const target = $derived(airport && rows ? (rows.find((r) => r[0] === airport) ?? null) : null);
 	const current = $derived(rows && here ? airportAt(rows, here) : null);
-	const nearest = $derived(rows && here && !current ? nearestAirports(rows, here, 3) : []);
-	const matches = $derived(rows ? findAirports(rows, search, { skip: current?.id, country: current?.country }) : []);
+	// Planes only fly to airports inside the play area.
+	const open = $derived(rows && game.areas.length ? rows.filter((r) => game.playable({ lat: r[4], lng: r[5] })) : rows);
+	const nearest = $derived(open && here && !current ? nearestAirports(open, here, 3) : []);
+	const matches = $derived(open ? findAirports(open, search, { skip: current?.id, country: current?.country }) : []);
 	const walk = $derived(to && here ? walkQuote(here, to) : null);
 	const canWalk = $derived(!!walk && walk.metres <= WALK.maxM);
-	const tooFar = $derived(!!walk && walk.metres > TAXI.maxM);
+	const outside = $derived(!!to && !game.playable(to));
+	const tooFar = $derived(outside || (!!walk && walk.metres > TAXI.maxM));
 
 	// Street names come from the loaded map tiles; try again once they've had a moment to load.
 	let tiles = $state(0);
@@ -228,6 +231,8 @@
 		{#if tab === 'go'}
 			{#if atTarget}
 				<p class="muted">You're at this airport. Call a plane in the Plane tab.</p>
+			{:else if outside}
+				<p class="muted">This spot is outside the game area. For now the game is open in {game.areas.map((a) => a.name).join(', ')}.</p>
 			{:else if tooFar}
 				<p class="muted">Too far for a taxi, over {metres(TAXI.maxM)}. Fly from an airport instead.</p>
 			{:else}

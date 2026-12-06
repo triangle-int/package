@@ -19,6 +19,7 @@ import { mixFeed, type MarketRow } from "@package/game";
 import { createSchedule, deliveryTargets, sendTruck, trucksInView } from "../src/game/trucks";
 import { boardTaxi, cancelTaxi, stopWalk, travel, travelQuote, type Trip } from "../src/game/travel";
 import { inTx } from "../src/game/tx";
+import { setPlayAreasForTest } from "../src/game/area";
 
 const HOME = { lat: 42.8746, lng: 74.5698 }; // Bishkek
 const near = (dLat: number, dLng = 0) => ({ lat: HOME.lat + dLat, lng: HOME.lng + dLng });
@@ -630,3 +631,29 @@ describe("road routes", () => {
   });
 });
 
+
+describe("play area", () => {
+  // A small circle around Moscow; the rest of the tests run with the whole world open.
+  const MSK = { name: "Moscow", lat: 55.752, lng: 37.6178, radiusM: 45_000 };
+
+  test("outside the area you can't sign up, build or travel; inside you can", async () => {
+    const id = await newPlayer(); // in Bishkek, before the area is set
+    await setMoney(id, 1_000_000);
+    setPlayAreasForTest([MSK]);
+    try {
+      const other = await makeUser();
+      expect(await code(inTx((tx) => createAccount(tx, other, "outsider", config.avatars[0], HOME)))).toBe("outsidePlayArea");
+      expect(await code(inTx((tx, fx) => buildBusiness(tx, fx, id, HOME)))).toBe("outsidePlayArea");
+      expect(await code(inTx((tx, fx) => travel(tx, fx, id, { mode: "taxi", to: near(0.01) })))).toBe("outsidePlayArea");
+      expect(await code(go(id, near(0.001)))).toBe("outsidePlayArea");
+
+      const inside = await makeUser();
+      await inTx((tx) => createAccount(tx, inside, "insider", config.avatars[0], { lat: 55.75, lng: 37.62 }));
+      await setMoney(inside, 1_000_000);
+      const b = await inTx((tx, fx) => buildBusiness(tx, fx, inside, { lat: 55.7501, lng: 37.6201 }));
+      expect(b.id).toBeGreaterThan(0);
+    } finally {
+      setPlayAreasForTest([]);
+    }
+  });
+});

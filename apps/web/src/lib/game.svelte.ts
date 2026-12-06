@@ -1,4 +1,4 @@
-import { areasForView, BOOSTER, decodePath, pathStops, travelPosition } from '@package/game';
+import { areasForView, BOOSTER, inPlayArea, type PlayArea, decodePath, pathStops, travelPosition } from '@package/game';
 import { supabase } from './auth';
 import { ApiError, get, post } from './api';
 import { errorText } from './errors';
@@ -101,6 +101,8 @@ class Game {
 	/** Bumped whenever something on the map changed, so open sheets can reload. */
 	version = $state(0);
 	connected = $state(false);
+	/** Where the game can be played right now (a PostHog flag on the server); empty means everywhere. */
+	areas = $state<PlayArea[]>([]);
 
 	private bounds: Bounds | null = null;
 	private socket: WebSocket | null = null;
@@ -177,6 +179,14 @@ class Game {
 	}
 	cancelTaxi() {
 		return this.act(post('/api/travel/cancel', {}), 'Taxi cancelled, money back');
+	}
+
+	async loadAreas() {
+		this.areas = (await get<{ areas: PlayArea[] }>('/api/play-area')).areas;
+	}
+	/** Inside the play area (always true when the whole world is open). */
+	playable(at: { lat: number; lng: number }) {
+		return inPlayArea(this.areas, at);
 	}
 
 	async loadMe() {
