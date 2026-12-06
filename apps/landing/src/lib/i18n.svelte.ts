@@ -51,7 +51,16 @@ const en = {
 	ctaTitle: 'Your city is on the map. Is your name?',
 	news: 'News channel',
 	source: 'Open source',
-	tour: 'Showing'
+	tour: 'Showing',
+	soon: 'Coming Saturday, 12 December',
+	units: ['days', 'hours', 'min', 'sec'],
+	announceLead:
+		'We rebuilt the game from scratch: a new 3D map, a new interface, easy deliveries and a market between players. No GPS needed: get around the city by taxi, right in the game.',
+	follow: 'Follow the news',
+	watch: 'Watch the trailer',
+	announceNote: 'Release on 12 December in Moscow. Free, in your browser and in Telegram.',
+	trailerTitle: 'Package is back',
+	ctaSoon: 'See you on Saturday'
 };
 
 const ru: typeof en = {
@@ -100,7 +109,16 @@ const ru: typeof en = {
 	ctaTitle: 'Твой город уже на карте. А ты?',
 	news: 'Канал новостей',
 	source: 'Открытый код',
-	tour: 'Сейчас'
+	tour: 'Сейчас',
+	soon: 'Выходит в субботу, 12 декабря',
+	units: ['дней', 'часов', 'мин', 'сек'],
+	announceLead:
+		'Мы переписали игру с нуля: новая 3D карта, новый интерфейс, удобные доставки и рынок между игроками. И больше никакого GPS: по городу ездишь на такси прямо в игре.',
+	follow: 'Следить за новостями',
+	watch: 'Смотреть трейлер',
+	announceNote: 'Релиз 12 декабря в Москве. Бесплатно, в браузере и в Telegram.',
+	trailerTitle: 'Package возвращается',
+	ctaSoon: 'До встречи в субботу'
 };
 
 export const strings = { en, ru };
