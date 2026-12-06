@@ -27,6 +27,7 @@ const messages: Record<string, string> = {
 	storageNotFound: 'Build a storage first.',
 	nicknameTaken: 'That nickname is taken.',
 	travelling: "You're on your way. Wait until you arrive.",
+	flying: "You can't build from a plane. Wait until you land.",
 	tooFarForTaxi: 'Too far for a taxi. Take a plane from an airport.',
 	tooFarToWalk: 'Too far to walk. Take a taxi.',
 	notTravelling: "You're not on the way anywhere.",

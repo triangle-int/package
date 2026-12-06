@@ -96,7 +96,10 @@
 		{#if boarding}
 			<p>Your plane takes off in <b>{duration((game.travel.departsAt - game.now) / 1000)}</b>.</p>
 		{/if}
-		<p>Arriving in <b>{duration((game.travel.arrivesAt - game.now) / 1000)}</b>. You can build again once you're there.</p>
+		<p>
+			Arriving in <b>{duration((game.travel.arrivesAt - game.now) / 1000)}</b>.
+			{game.travel.flight ? "You can build again once you've landed." : 'You can build around you on the way.'}
+		</p>
 		{#if game.travel.mode === 'walk'}
 			<button class="secondary" disabled={busy} onclick={async () => { busy = true; await game.stopWalk(); busy = false; }}>Stop</button>
 		{/if}

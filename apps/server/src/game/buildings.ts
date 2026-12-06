@@ -27,7 +27,6 @@ import {
   lockBuilding,
   near,
   placeAt,
-  playerPosition,
   publicOwner,
   selectBuildings,
   type Bounds,
@@ -38,6 +37,7 @@ import { toAreas } from "./events";
 import { activeBoosters, charge, giveExperience, lockPlayer, type Player } from "./player";
 import type { Effects } from "./tx";
 
+import { playerNow } from "./travel";
 export { lockBuilding, type Building };
 
 const countOwned = async (q: Q, ownerId: string, kind: BuildingKind) =>
@@ -74,9 +74,10 @@ async function place(
   e: { kind: BuildingKind; level?: number },
   details: Omit<typeof building.$inferInsert, "id"> = {},
 ) {
-  const here = await playerPosition(tx, p.id);
-  if (here?.arrivesAt) fail("travelling");
-  if (!here || distance(here, at) > BUILD_RADIUS_M + BUILD_SLACK_M) fail("tooFarAway");
+  // You can build on the way on foot or by taxi, around where you are now; not from a plane.
+  const now = await playerNow(tx, p.id);
+  if (now?.mode === "plane") fail("flying");
+  if (!now || distance(now.at, at) > BUILD_RADIUS_M + BUILD_SLACK_M) fail("tooFarAway");
   await charge(tx, p, boostedCost(await activeBoosters(tx, p.id), cost));
   const b = (await insertBuilding(tx, at, { ...e, ownerId: p.id }, details)) ?? fail("cellTaken");
   fx.push(() => toAreas([b], "buildingsChanged", { ids: [b.id] }));
