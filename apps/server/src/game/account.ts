@@ -49,6 +49,7 @@ export async function me(q: Q, userId: string) {
       ? {
           from: { lat: at.lat, lng: at.lng },
           to: { lat: at.toLat!, lng: at.toLng! },
+          route: at.route,
           departsAt: at.departsAt,
           arrivesAt: at.arrivesAt,
         }

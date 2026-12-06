@@ -1,4 +1,4 @@
-import { areasForView, BOOSTER, distance, TAXI, travelPosition } from '@package/game';
+import { areasForView, BOOSTER, decodePath, distance, pathStops, TAXI, travelPosition } from '@package/game';
 import { supabase } from './auth';
 import { ApiError, get } from './api';
 import { errorText } from './errors';
@@ -39,18 +39,22 @@ class Game {
 	showcase = $state<{ lat: number; lng: number; bearing: number } | null>(null);
 	/** Ticks every second while travelling, so the character moves along. */
 	now = $state(Date.now());
-	travel = $derived(
-		this.me?.travel
-			? {
-					from: this.me.travel.from,
-					to: this.me.travel.to,
-					/** Taxi rides are short; anything longer is a flight. */
-					flight: distance(this.me.travel.from, this.me.travel.to) > TAXI.maxM,
-					departsAt: new Date(this.me.travel.departsAt).getTime(),
-					arrivesAt: new Date(this.me.travel.arrivesAt).getTime()
-				}
-			: null
-	);
+	travel = $derived.by(() => {
+		const t = this.me?.travel;
+		if (!t) return null;
+		/** The road a taxi drives, if the server routed it. */
+		const path = t.route ? decodePath(t.route) : null;
+		return {
+			from: t.from,
+			to: t.to,
+			/** Taxi rides are short; anything longer is a flight. */
+			flight: distance(t.from, t.to) > TAXI.maxM,
+			path,
+			stops: path ? pathStops(path) : undefined,
+			departsAt: new Date(t.departsAt).getTime(),
+			arrivesAt: new Date(t.arrivesAt).getTime()
+		};
+	});
 	/** Where the player's character is: game state on the server, moved by taxi, plane or (opted in) GPS. */
 	position = $derived(
 		this.travel

@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { and, eq, sql } from "drizzle-orm";
-import { cellCenter, cellOf, cellsInRadius, config, factoryUpgradeResources, resourcesOfLevel } from "@package/game";
+import { cellCenter, cellOf, cellsInRadius, config, decodePath, encodePath, factoryUpgradeResources, pathLength, resourcesOfLevel, type Path } from "@package/game";
 import { makeUser } from "./db";
 import { db } from "../src/db";
 import { building, entity, inventoryItem, job, player, trade, truck } from "../src/db/schema";
@@ -305,3 +305,79 @@ describe("travel", () => {
     expect(await code(inTx((tx, fx) => travel(tx, fx, id, { mode: "plane", cityId: bishkek })))).toBe("noAirport");
   });
 });
+
+describe("road routes", () => {
+  // A stand-in Valhalla: drives north first, then east (an L), so the road is
+  // longer than the straight line. Returns 400 for a point at lat 0 (no road).
+  const asked: unknown[] = [];
+  const valhalla = Bun.serve({
+    port: 0,
+    async fetch(req) {
+      const b = (await req.json()) as { locations: { lat: number; lon: number }[] };
+      asked.push(b);
+      const [a, z] = b.locations;
+      if (a.lat === 0 || z.lat === 0) return Response.json({ error: "No path could be found" }, { status: 400 });
+      const shape = encodePath([[a.lon, a.lat], [a.lon, z.lat], [z.lon, z.lat]], 6);
+      return Response.json({ trip: { legs: [{ shape }] } });
+    },
+  });
+  const withRouter = async <T>(f: () => Promise<T>) => {
+    process.env.ROUTER_URL = `http://localhost:${valhalla.port}/`;
+    try {
+      return await f();
+    } finally {
+      delete process.env.ROUTER_URL;
+    }
+  };
+
+  test("a taxi follows the road: longer ride, same fare, path stored", async () => {
+    const id = await newPlayer();
+    const to = near(0.03, 0.04);
+    const straight = await db.transaction((tx) => travelQuote(tx, id, { mode: "taxi", to }));
+    expect(straight.route).toBeNull();
+    const t = await withRouter(() => inTx((tx, fx) => travel(tx, fx, id, { mode: "taxi", to })));
+    expect(t.cost).toBe(straight.cost);
+    const path = decodePath(t.route!);
+    expect(path.length).toBe(3);
+    const secs = (t.arrivesAt.getTime() - t.departsAt.getTime()) / 1000;
+    expect(secs).toBeGreaterThan(straight.seconds * 1.2);
+    expect(secs).toBeCloseTo(((pathLength(path) / 1000) / 60) * 3600, -1);
+    expect((await me(db, id))!.travel!.route).toBe(t.route);
+    const [row] = await db.execute<{ n: number }>(
+      sql`select extensions.st_npoints(path::extensions.geometry) as n from entity where owner_id = ${id} and kind = 'player'`,
+    );
+    expect(Number(row.n)).toBe(3);
+  });
+
+  test("no road (or no router) falls back to a straight line", async () => {
+    const id = await newPlayer();
+    await go(id, { lat: 0, lng: 10 });
+    const t = await withRouter(() => inTx((tx, fx) => travel(tx, fx, id, { mode: "taxi", to: { lat: 0.01, lng: 10 } })));
+    expect(t.route).toBeNull();
+    const [row] = await db.execute<{ n: number }>(
+      sql`select extensions.st_npoints(path::extensions.geometry) as n from entity where owner_id = ${id} and kind = 'player'`,
+    );
+    expect(Number(row.n)).toBe(2);
+  });
+
+  test("trucks follow the road and are found by their road in view", async () => {
+    const id = await newPlayer();
+    await setMoney(id, 1_000_000);
+    const a = near(-1, 0.5);
+    const b = near(-1.004, 0.506);
+    // Storage first: a new factory drops markets at random spots nearby.
+    const s = await go(id, b).then(() => inTx((tx, fx) => buildStorage(tx, fx, id, b)));
+    const f = await go(id, a).then(() => inTx((tx, fx) => buildFactory(tx, fx, id, a)));
+    const res = resourcesOfLevel(1)[0].name;
+    await inTx((tx, fx) => setFactoryResource(tx, fx, id, f.id, res));
+    const sent = await withRouter(() => inTx((tx, fx) => sendTruck(tx, fx, id, { fromId: f.id, toId: s.id, type: 1, resource: res, count: 5 })));
+    const path: Path = decodePath(sent.truck.route!);
+    expect(path.length).toBe(3);
+    // The corner of the L is outside the box around the two ends, and the truck is still seen there.
+    const corner = path[1];
+    const view = await trucksInView(db, { minLat: corner[1] - 0.0001, maxLat: corner[1] + 0.0001, minLng: corner[0] - 0.0001, maxLng: corner[0] + 0.0001 });
+    expect(view.map((t) => t.id)).toContain(sent.truck.id);
+    expect(view.find((t) => t.id === sent.truck.id)!.route).toBe(sent.truck.route);
+  });
+});
+

@@ -1,0 +1,48 @@
+# Road routing for taxis and trucks: a self-hosted Valhalla on OpenStreetMap
+# data (the same data as the map tiles). Private: only the API server reaches
+# it, over Fly's private network at http://packagegame-router.flycast:8002.
+# Setup and data updates: see README.md next to this file.
+app = "packagegame-router"
+primary_region = "arn"
+
+[build]
+  image = "ghcr.io/valhalla/valhalla-scripted:latest"
+
+[env]
+  # Where most players are. A trip outside these areas drives a straight line.
+  tile_urls = "https://download.geofabrik.de/russia-latest.osm.pbf https://download.geofabrik.de/asia/kazakhstan-latest.osm.pbf https://download.geofabrik.de/asia/kyrgyzstan-latest.osm.pbf https://download.geofabrik.de/asia/uzbekistan-latest.osm.pbf https://download.geofabrik.de/asia/tajikistan-latest.osm.pbf https://download.geofabrik.de/europe/belarus-latest.osm.pbf"
+  # Build once, then keep serving the built tiles across restarts.
+  use_tiles_ignore_pbf = "True"
+  build_admins = "True"
+  build_time_zones = "False"
+  build_elevation = "False"
+  build_tar = "True"
+  server_threads = "2"
+
+[mounts]
+  source = "valhalla_data"
+  destination = "/custom_files"
+
+# Flycast only (a private IP, no public one): the API reaches it inside the org.
+[[services]]
+  internal_port = 8002
+  protocol = "tcp"
+  auto_stop_machines = "off"
+  auto_start_machines = true
+  min_machines_running = 1
+
+  [[services.ports]]
+    port = 8002
+    handlers = ["http"]
+
+  [[services.http_checks]]
+    # The first start downloads OSM data and builds tiles (an hour or more).
+    grace_period = "4h"
+    interval = "60s"
+    method = "GET"
+    path = "/status"
+    timeout = "5s"
+
+[[vm]]
+  size = "shared-cpu-2x"
+  memory = "2gb"

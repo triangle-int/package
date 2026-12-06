@@ -18,7 +18,7 @@ export type Me = {
 	inventory: { storages: { id: number; slot: number; items: Stack[] }[]; market: Stack[] };
 	boosters: { type: string; endsAt: string }[];
 	/** A taxi ride or flight in progress; lat/lng is where it started. */
-	travel: { from: Coords; to: Coords; departsAt: string; arrivesAt: string } | null;
+	travel: { from: Coords; to: Coords; route?: string | null; departsAt: string; arrivesAt: string } | null;
 };
 
 export type Building = {
@@ -47,6 +47,8 @@ export type Truck = {
 	count: number;
 	from: Coords;
 	to: Coords;
+	/** Encoded polyline of the road it drives; null means a straight line. */
+	route: string | null;
 	startedAt: string;
 	arrivesAt: string;
 };
