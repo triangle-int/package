@@ -8,7 +8,9 @@
 	let tgLogin = $state<TelegramInfo['login']>(null);
 	/** Email is the fallback: tucked behind a link until asked for. */
 	let withEmail = $state(false);
-	telegramInfo().then((i) => (tgLogin = i.login));
+	// Telegram only sends players back to the production site, so preview builds
+	// (Vercel preview URLs, localhost) hide the button instead of a broken login.
+	telegramInfo().then((i) => (tgLogin = i.login && new URL(i.login.redirectUri).origin === location.origin ? i.login : null));
 
 	let email = $state('');
 	let code = $state('');
