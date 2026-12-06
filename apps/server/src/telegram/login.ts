@@ -15,7 +15,8 @@ const clientSecret = process.env.TELEGRAM_CLIENT_SECRET ?? "";
 export const telegramLoginEnabled = clientId !== "" && clientSecret !== "";
 
 /** Where Telegram sends the player back. Must be listed under Allowed URLs in @BotFather. */
-export const loginRedirectUri = `${webAppUrl}/auth/telegram`;
+// Trailing slash: BotFather saves Allowed URLs with one, and Telegram matches exactly.
+export const loginRedirectUri = `${webAppUrl}/auth/telegram/`;
 
 export async function exchangeLoginCode(code: string, codeVerifier: string): Promise<TelegramUser | null> {
   const res = await fetch(`${OIDC}/token`, {
