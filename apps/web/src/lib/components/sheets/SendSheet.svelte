@@ -8,6 +8,7 @@
 	import { duration, emoji, itemLabel, metres, num, truckEmoji, truckName } from '#lib/format.ts';
 	import type { Building, Stack } from '#lib/types.ts';
 	import Sheet from '../Sheet.svelte';
+	import { tutorial } from '#lib/tutorial.svelte.ts';
 
 	// One screen for a delivery: from, to, what, how many, which vehicle, how often.
 	// Start and end are picked on the map (every option is marked there) or from a strip of
@@ -161,7 +162,10 @@
 		const body = { fromId: from.id, toId: to.id, type, resource, count, ...(repeat >= 0 ? { interval: repeat } : {}) };
 		const r = await game.act(post('/api/trucks', body), `${truckEmoji(type)} On its way, arrives in ${duration(quote.duration)}`, 'connection');
 		busy = false;
-		if (r) game.close();
+		if (r) {
+			tutorial.mark('sent');
+			game.close();
+		}
 	}
 </script>
 

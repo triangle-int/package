@@ -8,6 +8,7 @@
 	import Toasts from '#lib/components/Toasts.svelte';
 	import Sheet from '#lib/components/Sheet.svelte';
 	import MainMenu from '#lib/components/MainMenu.svelte';
+	import Coach from '#lib/components/Coach.svelte';
 	import { supabase } from '#lib/auth.ts';
 	import { sfx } from '#lib/sfx.ts';
 
@@ -49,6 +50,7 @@
 	<CreateAccount />
 {:else}
 	<Hud onRecenter={() => map?.recenter()} />
+	<Coach />
 	<Panels />
 {/if}
 <Toasts />

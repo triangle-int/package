@@ -9,6 +9,7 @@
 
 	import { onMount } from 'svelte';
 	import { walk } from '#lib/walk.svelte.ts';
+	import { tutorial } from '#lib/tutorial.svelte.ts';
 
 	onMount(() => walk.resume());
 
@@ -88,7 +89,7 @@
 
 <nav class="dock glass" aria-label="Game menu">
 	{#each tabs as t (t.kind)}
-		<button class="tab" class:on={active === t.kind} onclick={() => openTab(t.kind)} aria-label={t.label}>
+		<button class="tab" class:on={active === t.kind} class:hint={tutorial.hint === t.kind && active !== t.kind} onclick={() => openTab(t.kind)} aria-label={t.label}>
 			<Icon name={t.icon} />
 			<span>{t.label}</span>
 			{#if t.kind === 'boosters' && game.boosters.size}<i>{game.boosters.size}</i>{/if}
@@ -278,6 +279,22 @@
 		color: var(--c-text-2);
 		font-size: 10px;
 		font-weight: 500;
+	}
+	/* The tutorial points here. */
+	.tab.hint {
+		color: var(--c-amber);
+		animation: hint 1.4s ease-in-out infinite;
+	}
+	@keyframes hint {
+		0%,
+		100% {
+			box-shadow: inset 0 0 0 1px rgba(255, 196, 107, 0.35);
+		}
+		50% {
+			box-shadow:
+				inset 0 0 0 1px var(--c-amber),
+				0 0 14px rgba(255, 196, 107, 0.45);
+		}
 	}
 	.tab.on {
 		background: var(--raised);

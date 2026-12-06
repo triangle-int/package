@@ -19,6 +19,7 @@
 	import Sheet from '../Sheet.svelte';
 	import ItemRow from '../ItemRow.svelte';
 	import Demolish from './Demolish.svelte';
+	import { tutorial } from '#lib/tutorial.svelte.ts';
 
 	let { id }: { id: number } = $props();
 	let f = $state<(Building & { owner: Owner; inventory: Stack[] }) | null>(null);
@@ -38,7 +39,8 @@
 	const need = $derived(f && f.level < factoryMaxLevel ? factoryUpgradeResources(f.level) : 0);
 	const upgrades = $derived(f ? [f.upgrade1, f.upgrade2, f.upgrade3].filter(Boolean) as string[] : []);
 	const starters = resourcesOfLevel(1);
-	let pick = $state(starters[0]?.name);
+	// In the tutorial, start on what your first business needs.
+	let pick = $state(starters.find((r) => r.name === tutorial.suggest)?.name ?? starters[0]?.name);
 	const picked = $derived(starters.find((r) => r.name === pick) ?? starters[0]);
 	const chain = $derived(
 		Array.from({ length: maxResourceLevel }, (_, i) => resourceOf(picked.group!, i + 1)).filter((r) => !!r)
