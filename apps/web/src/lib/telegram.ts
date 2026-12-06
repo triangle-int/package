@@ -37,7 +37,7 @@ export type TelegramState = { active: boolean; signingIn: boolean; error: string
 export const telegram = writable<TelegramState>({ active: false, signingIn: false, error: null });
 
 let app: WebApp | null = null;
-const BG = '#181a22';
+const BG = '#000000';
 const FLAG = 'package.telegram';
 
 /** Telegram puts launch params in the URL hash; remember them across in-app navigation. */

@@ -27,6 +27,8 @@ class Game {
 	buildings = $state<Building[]>([]);
 	trucks = $state<Truck[]>([]);
 	players = $state<OnlinePlayer[]>([]);
+	/** Pixels at the bottom of the screen covered by UI, so the map centres above them. */
+	mapInset = $state(0);
 	/** Centre of the map view (new players start here). */
 	center = $state<{ lat: number; lng: number } | null>(null);
 	/** Ticks every second while travelling, so the character moves along. */
