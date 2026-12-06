@@ -1,6 +1,8 @@
 import { and, count, eq, gte, lte, sql, type AnyColumn } from "drizzle-orm";
 import {
   bboxAround,
+  BUILD_RADIUS_M,
+  BUILD_SLACK_M,
   boostedCost,
   businessBuildCost,
   businessTotalExp,
@@ -54,6 +56,7 @@ async function place(
   cost: number,
   values: Partial<typeof building.$inferInsert> & { kind: Discriminator },
 ) {
+  if (distance(p, at) > BUILD_RADIUS_M + BUILD_SLACK_M) fail("tooFarAway");
   const boosters = await activeBoosters(tx, p.id);
   await charge(tx, p, boostedCost(boosters, cost));
   const cell = cellOf(at);
@@ -184,6 +187,7 @@ export async function buildingsInView(q: Q, b: Bounds) {
       enabled: building.enabled,
       resource: building.resource,
       upgrade1: building.upgrade1,
+      tickedAt: building.tickedAt,
       owner: { id: player.id, nickname: player.nickname, avatar: player.avatar },
     })
     .from(building)

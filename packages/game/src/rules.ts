@@ -175,3 +175,10 @@ export const MARKET_REACH_M = 30_000;
 export const MAX_VIEW_M = 25_000;
 /** Valid nicknames: 3-15 characters, as before. */
 export const NICKNAME_RE = /^[\p{L}\p{N}_. -]{3,15}$/u;
+/**
+ * Players build within this distance of where they are. The original key says
+ * km but the app always used it as metres (300 m), and only the app checked it.
+ */
+export const BUILD_RADIUS_M = config.interactionRadiusKm;
+/** Server-side allowance for GPS drift between the last location update and a build. */
+export const BUILD_SLACK_M = 150;
