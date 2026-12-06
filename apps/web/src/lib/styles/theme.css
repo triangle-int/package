@@ -1,0 +1,274 @@
+/*
+ * Package design system: "Midnight 3D".
+ * Black ground, lit glass surfaces, chrome primary buttons, amber for what is yours.
+ * Inter only, tabular numbers, compact spacing.
+ */
+:root {
+	color-scheme: dark;
+
+	/* Ground and surfaces */
+	--c-bg: #000;
+	--c-surface-hi: rgba(32, 33, 38, 0.88);
+	--c-surface-lo: rgba(6, 6, 8, 0.94);
+	--c-raised-hi: #2c2d32;
+	--c-raised-lo: #111215;
+	--c-well: rgba(255, 255, 255, 0.05);
+	--c-line: rgba(255, 255, 255, 0.1);
+	--c-line-strong: rgba(255, 255, 255, 0.16);
+	--c-edge: rgba(255, 255, 255, 0.14); /* the lit top edge of a surface */
+
+	/* Text */
+	--c-text: #f0f0f0;
+	--c-text-2: #a1a4a5;
+	--c-text-3: #6b6e70;
+
+	/* Actions and meaning */
+	--c-chrome-hi: #ffffff;
+	--c-chrome-lo: #c9ccd1;
+	--c-on-chrome: #000;
+	--c-amber: #ffc46b; /* yours: money, your buildings, your routes */
+	--c-amber-soft: #ffd9a0;
+	--c-amber-deep: #8a5c1e;
+	--c-good: #4ade80;
+	--c-bad: #ff7a6e;
+
+	/* Shape */
+	--r-xs: 8px;
+	--r-sm: 12px;
+	--r-md: 16px;
+	--r-lg: 22px;
+	--r-pill: 999px;
+
+	/* Spacing: compact on purpose */
+	--s-1: 4px;
+	--s-2: 6px;
+	--s-3: 8px;
+	--s-4: 12px;
+	--s-5: 16px;
+
+	/* Type */
+	--font: 'Inter Variable', Inter, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+	--t-xs: 11px;
+	--t-sm: 13px;
+	--t-md: 15px;
+	--t-lg: 18px;
+	--t-xl: 22px;
+
+	/* Depth */
+	--surface: linear-gradient(180deg, var(--c-surface-hi), var(--c-surface-lo));
+	--surface-shadow: inset 0 1px 0 var(--c-edge), 0 12px 40px rgba(0, 0, 0, 0.6);
+	--raised: linear-gradient(180deg, var(--c-raised-hi), var(--c-raised-lo));
+	--raised-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16), 0 6px 18px rgba(0, 0, 0, 0.55);
+	--chrome: linear-gradient(180deg, var(--c-chrome-hi), var(--c-chrome-lo));
+	--chrome-shadow: inset 0 1px 0 #fff, inset 0 -3px 0 rgba(0, 0, 0, 0.18), 0 8px 24px rgba(255, 255, 255, 0.12);
+	--tile: linear-gradient(180deg, rgba(255, 255, 255, 0.06), rgba(255, 255, 255, 0.01));
+	--tile-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
+	--blur: blur(18px);
+
+	/* Old names, kept while the sheets move over */
+	--bg: var(--c-bg);
+	--panel: #15161a;
+	--panel-2: #23242a;
+	--text: var(--c-text);
+	--muted: var(--c-text-2);
+	--accent: var(--c-amber);
+}
+
+html,
+body {
+	margin: 0;
+	height: 100%;
+	background: var(--c-bg);
+	color: var(--c-text);
+	font-family: var(--font);
+	font-size: var(--t-md);
+	font-feature-settings: 'tnum' 1, 'cv11' 1;
+	-webkit-font-smoothing: antialiased;
+	overscroll-behavior: none;
+	-webkit-tap-highlight-color: transparent;
+}
+
+h1,
+h2,
+h3 {
+	letter-spacing: -0.02em;
+	line-height: 1.15;
+}
+
+p {
+	margin: 0;
+	font-size: 14px;
+	line-height: 1.4;
+}
+
+/* ---- Buttons ---------------------------------------------------------------- */
+
+button {
+	font: inherit;
+	font-size: var(--t-md);
+	font-weight: 600;
+	min-height: 44px;
+	padding: 0 var(--s-5);
+	border: 0;
+	border-radius: var(--r-pill);
+	background: var(--chrome);
+	color: var(--c-on-chrome);
+	box-shadow: var(--chrome-shadow);
+	cursor: pointer;
+	transition:
+		transform 0.08s ease,
+		filter 0.15s ease;
+}
+button:active:not(:disabled) {
+	transform: translateY(1px) scale(0.99);
+	filter: brightness(0.95);
+}
+button:disabled {
+	opacity: 0.4;
+	cursor: default;
+}
+button.secondary {
+	background: var(--raised);
+	color: var(--c-text);
+	border: 1px solid var(--c-line);
+	box-shadow: var(--raised-shadow);
+}
+button.danger {
+	background: linear-gradient(180deg, #3a1714, #1a0a09);
+	color: var(--c-bad);
+	border: 1px solid rgba(255, 122, 110, 0.3);
+	box-shadow: inset 0 1px 0 rgba(255, 160, 150, 0.15);
+}
+button.link {
+	min-height: 0;
+	background: none;
+	box-shadow: none;
+	color: var(--c-text-2);
+	padding: var(--s-1) 0;
+	font-weight: 500;
+}
+
+/* ---- Fields ----------------------------------------------------------------- */
+
+input,
+select {
+	font: inherit;
+	font-size: 16px; /* below 16px iOS zooms in */
+	min-height: 44px;
+	padding: 0 var(--s-4);
+	border-radius: var(--r-sm);
+	border: 1px solid var(--c-line);
+	background: rgba(0, 0, 0, 0.5);
+	box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.7);
+	color: inherit;
+	min-width: 0;
+	box-sizing: border-box;
+}
+input:focus,
+select:focus {
+	outline: none;
+	border-color: var(--c-line-strong);
+	box-shadow:
+		inset 0 1px 3px rgba(0, 0, 0, 0.7),
+		0 0 0 3px rgba(255, 255, 255, 0.08);
+}
+input[type='range'] {
+	min-height: 0;
+	padding: 0;
+	border: 0;
+	box-shadow: none;
+	background: none;
+	accent-color: var(--c-amber);
+}
+
+/* ---- Helpers the sheets use -------------------------------------------------- */
+
+.muted {
+	color: var(--c-text-2);
+	font-size: var(--t-sm);
+}
+.err {
+	color: var(--c-bad);
+}
+.row {
+	display: flex;
+	gap: var(--s-3);
+	align-items: center;
+}
+.row > button,
+.row > input {
+	flex: 1;
+}
+.card {
+	display: flex;
+	flex-direction: column;
+	gap: var(--s-3);
+	background: var(--tile);
+	box-shadow: var(--tile-shadow);
+	border: 1px solid rgba(255, 255, 255, 0.05);
+	padding: var(--s-4);
+	border-radius: var(--r-md);
+}
+.card .row > span {
+	flex: 1;
+}
+.stats {
+	display: flex;
+	flex-wrap: wrap;
+	gap: var(--s-1) var(--s-4);
+	font-size: 14px;
+}
+.chips {
+	display: flex;
+	flex-wrap: wrap;
+	gap: var(--s-2);
+}
+.chip,
+.tabs button {
+	min-height: 36px;
+	padding: 0 var(--s-4);
+	font-size: var(--t-sm);
+	font-weight: 500;
+	background: var(--c-well);
+	color: var(--c-text-2);
+	box-shadow: none;
+	border: 1px solid transparent;
+}
+.chip.on,
+.tabs button.on {
+	background: var(--raised);
+	color: var(--c-text);
+	border-color: var(--c-line);
+	box-shadow: var(--raised-shadow);
+}
+.tabs {
+	display: flex;
+	gap: 2px;
+	padding: 3px;
+	border-radius: var(--r-pill);
+	background: rgba(0, 0, 0, 0.45);
+	box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.6);
+}
+.tabs button {
+	flex: 1;
+	min-height: 34px;
+	background: none;
+}
+
+/* A lit glass panel: header bars, sheets, the dock */
+.glass {
+	background: var(--surface);
+	border: 1px solid var(--c-line);
+	box-shadow: var(--surface-shadow);
+	-webkit-backdrop-filter: var(--blur);
+	backdrop-filter: var(--blur);
+}
+
+/* MapLibre's attribution, toned down for the dark map */
+.maplibregl-ctrl-attrib.maplibregl-compact {
+	background: rgba(0, 0, 0, 0.5) !important;
+	color: var(--c-text-3);
+}
+.maplibregl-ctrl-attrib a {
+	color: var(--c-text-2) !important;
+}

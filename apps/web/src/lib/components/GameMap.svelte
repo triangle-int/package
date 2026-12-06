@@ -11,6 +11,36 @@
 	const STYLE = 'https://tiles.openfreemap.org/styles/dark';
 	/** Below this zoom the view is too large to load buildings. */
 	const MIN_ZOOM = 12.5;
+	/** The camera tilt that shows the city as 3D blocks. */
+	const PITCH = 52;
+
+	/** Dark glass city: lit extruded buildings, fog on the horizon. */
+	function style3d() {
+		map.setSky({
+			'sky-color': '#000000',
+			'horizon-color': '#15171c',
+			'fog-color': '#000000',
+			'sky-horizon-blend': 0.6,
+			'horizon-fog-blend': 0.5,
+			'fog-ground-blend': 0.4
+		});
+		map.setLight({ anchor: 'viewport', color: '#ffffff', intensity: 0.25, position: [1.4, 200, 40] });
+		if (map.getLayer('building')) map.setLayoutProperty('building', 'visibility', 'none');
+		map.addLayer({
+			id: 'building-3d',
+			type: 'fill-extrusion',
+			source: 'openmaptiles',
+			'source-layer': 'building',
+			minzoom: 13.5,
+			paint: {
+				'fill-extrusion-color': ['interpolate', ['linear'], ['coalesce', ['get', 'render_height'], 8], 0, '#0b0c0f', 40, '#15171c', 120, '#22252d'],
+				'fill-extrusion-height': ['interpolate', ['linear'], ['zoom'], 13.5, 0, 15, ['coalesce', ['get', 'render_height'], 8]],
+				'fill-extrusion-base': ['coalesce', ['get', 'render_min_height'], 0],
+				'fill-extrusion-opacity': 0.92,
+				'fill-extrusion-vertical-gradient': true
+			}
+		});
+	}
 
 
 	let el: HTMLDivElement;
@@ -80,6 +110,8 @@
 			style: STYLE,
 			center: game.position ? [game.position.lng, game.position.lat] : [37.6176, 55.7558],
 			zoom: game.position ? 15 : 11,
+			pitch: game.position ? PITCH : 0,
+			maxPitch: 65,
 			attributionControl: { compact: true }
 		});
 		// The map's 'load' waits for every tile, so don't make the centre wait for it.
@@ -87,6 +119,7 @@
 		game.center = { lat: c.lat, lng: c.lng };
 		map.on('dragstart', () => (follow = false));
 		map.on('load', () => {
+			style3d();
 			map.addSource('radius', { type: 'geojson', data: empty });
 			map.addSource('routes', { type: 'geojson', data: empty });
 			map.addSource('buildings', { type: 'geojson', data: empty });
@@ -96,17 +129,33 @@
 				id: 'radius',
 				type: 'fill',
 				source: 'radius',
-				paint: { 'fill-color': '#ffb800', 'fill-opacity': 0.12 }
+				paint: { 'fill-color': '#ffc46b', 'fill-opacity': 0.08 }
+			});
+			map.addLayer({
+				id: 'radius-edge',
+				type: 'line',
+				source: 'radius',
+				paint: { 'line-color': '#ffc46b', 'line-width': 1.2, 'line-opacity': 0.5 }
 			});
 			map.addLayer({
 				id: 'routes',
 				type: 'line',
 				source: 'routes',
 				paint: {
-					'line-color': ['case', ['get', 'mine'], '#e6aa3c', '#8fa3c8'],
-					'line-width': 2,
-					'line-opacity': ['case', ['get', 'mine'], 0.8, 0.35],
-					'line-dasharray': [2, 2]
+					'line-color': ['case', ['get', 'mine'], '#ffc46b', '#ffffff'],
+					'line-width': 7,
+					'line-blur': 4,
+					'line-opacity': ['case', ['get', 'mine'], 0.35, 0.1]
+				}
+			});
+			map.addLayer({
+				id: 'routes-core',
+				type: 'line',
+				source: 'routes',
+				paint: {
+					'line-color': ['case', ['get', 'mine'], '#ffd9a0', '#ffffff'],
+					'line-width': 1.6,
+					'line-opacity': ['case', ['get', 'mine'], 0.95, 0.4]
 				}
 			});
 			const iconSize: maplibregl.ExpressionSpecification = ['interpolate', ['linear'], ['zoom'], 12, 0.18, 16, 0.42, 19, 0.7];
@@ -250,7 +299,7 @@
 			me = new maplibregl.Marker({ element: div }).setLngLat(ll).addTo(map);
 		} else me.setLngLat(ll);
 		source('radius')?.setData(game.travel ? empty : fc([circle(g, BUILD_RADIUS_M)]));
-		if (follow) map.easeTo({ center: ll, zoom: Math.max(map.getZoom(), 15.5) });
+		if (follow) map.easeTo({ center: ll, zoom: Math.max(map.getZoom(), 15.5), pitch: Math.max(map.getPitch(), PITCH) });
 	});
 
 	$effect(() => {
@@ -277,7 +326,7 @@
 
 	export function recenter() {
 		follow = true;
-		if (game.position) map.easeTo({ center: [game.position.lng, game.position.lat], zoom: 16 });
+		if (game.position) map.easeTo({ center: [game.position.lng, game.position.lat], zoom: 16, pitch: PITCH });
 	}
 	export function flyTo(c: { lat: number; lng: number }) {
 		follow = false;
@@ -294,34 +343,43 @@
 	.map {
 		position: fixed;
 		inset: 0;
+		background: #000;
 	}
 	:global(.me) {
 		width: 40px;
 		height: 40px;
 		border-radius: 50%;
-		background: var(--accent);
-		box-shadow: 0 0 0 6px rgba(230, 170, 60, 0.3);
+		background: linear-gradient(180deg, #ffe2b0, #c98a2e);
+		box-shadow:
+			inset 0 1px 0 rgba(255, 255, 255, 0.7),
+			inset 0 -3px 0 rgba(0, 0, 0, 0.25),
+			0 0 0 5px rgba(255, 196, 107, 0.18),
+			0 0 28px rgba(255, 196, 107, 0.55);
 		display: grid;
 		place-items: center;
 	}
 	:global(.me img) {
-		width: 34px;
-		height: 34px;
+		width: 30px;
+		height: 30px;
 	}
 	:global(.pin) {
 		width: 36px;
 		height: 36px;
 		background: url('/img/buildings/pin.webp') center / contain no-repeat;
+		filter: drop-shadow(0 0 10px rgba(255, 255, 255, 0.5));
 	}
 	.zoom-hint {
 		position: fixed;
 		top: 50%;
 		left: 50%;
 		transform: translate(-50%, -50%);
-		background: rgba(24, 26, 34, 0.85);
+		background: var(--surface);
+		border: 1px solid var(--c-line);
+		box-shadow: var(--surface-shadow);
+		color: var(--c-text-2);
 		padding: 8px 14px;
-		border-radius: 12px;
-		font-size: 14px;
+		border-radius: var(--r-pill);
+		font-size: 13px;
 		pointer-events: none;
 	}
 </style>

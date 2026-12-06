@@ -16,10 +16,11 @@
 	.item {
 		display: flex;
 		align-items: center;
-		gap: 10px;
-		background: var(--panel-2);
-		padding: 8px 10px;
-		border-radius: 12px;
+		gap: var(--s-3);
+		background: var(--tile);
+		box-shadow: var(--tile-shadow);
+		padding: 6px var(--s-4) 6px var(--s-3);
+		border-radius: var(--r-sm);
 		font-size: 14px;
 	}
 	.emoji {
@@ -30,7 +31,7 @@
 		text-transform: capitalize;
 	}
 	.count {
-		font-variant-numeric: tabular-nums;
-		opacity: 0.85;
+		color: var(--c-text-2);
+		font-weight: 600;
 	}
 </style>

@@ -3,6 +3,7 @@
 	import { game } from '#lib/game.svelte.ts';
 	import { avatarImage } from '#lib/images.ts';
 	import { duration, num } from '#lib/format.ts';
+	import Icon, { type IconName } from './Icon.svelte';
 
 	import { onMount } from 'svelte';
 	import { walk } from '#lib/walk.svelte.ts';
@@ -14,54 +15,69 @@
 	const me = $derived(game.me!);
 	const need = $derived(config.expreienceForLevel[me.level] ?? 0);
 	const progress = $derived(need ? Math.min(1, Math.max(0, me.experience / need)) : 1);
+
+	type Tab = { kind: 'travel' | 'inventory' | 'routes' | 'trades' | 'solo' | 'boosters'; icon: IconName; label: string };
+	const tabs: Tab[] = [
+		{ kind: 'travel', icon: 'taxi', label: 'Travel' },
+		{ kind: 'inventory', icon: 'cargo', label: 'Cargo' },
+		{ kind: 'routes', icon: 'truck', label: 'Trucks' },
+		{ kind: 'trades', icon: 'market', label: 'Market' },
+		{ kind: 'solo', icon: 'bank', label: 'State' },
+		{ kind: 'boosters', icon: 'bolt', label: 'Boost' }
+	];
+	const active = $derived(game.panel?.kind);
 </script>
 
-<div class="top">
-	<button class="profile" onclick={() => game.open({ kind: 'profile' })}>
-		<img src={avatarImage(me.avatar)} alt="" />
+<div class="top glass">
+	<button class="profile" onclick={() => game.open({ kind: 'profile' })} aria-label="Profile">
+		<span class="ava"><img src={avatarImage(me.avatar)} alt="" /></span>
 		<span class="who">
-			<b>{me.nickname}</b>
-			<span class="lvl">Level {me.level + 1}</span>
+			<span class="name"><b>{me.nickname}</b> <span class="lvl">· Lvl {me.level + 1}</span></span>
 			<span class="bar"><span style:width="{progress * 100}%"></span></span>
 		</span>
 	</button>
-	<div class="wallet">
-		<span>💵 {num(me.money)}</span>
-		<span>💎 {num(me.gems)}</span>
-	</div>
+	<span class="money" aria-label="Money">${num(me.money)}</span>
+	<span class="sep"></span>
+	<span class="gems" aria-label="Gems">◆ {num(me.gems)}</span>
 </div>
 
-<nav class="side">
-	<button onclick={onRecenter} aria-label="Go to my character">◎</button>
-	<button onclick={() => game.open({ kind: 'travel' })} aria-label="Travel">🚕</button>
-	<button onclick={() => game.open({ kind: 'inventory' })} aria-label="Inventory">📦</button>
-	<button onclick={() => game.open({ kind: 'routes' })} aria-label="Deliveries">🚚</button>
-	<button onclick={() => game.open({ kind: 'trades' })} aria-label="Player market">🏪</button>
-	<button onclick={() => game.open({ kind: 'solo' })} aria-label="State market">🏛</button>
-	<button onclick={() => game.open({ kind: 'boosters' })} aria-label="Boosters">
-		⚡{#if game.boosters.size}<i>{game.boosters.size}</i>{/if}
-	</button>
-</nav>
-
 {#if game.travel}
-	<button class="trip" onclick={() => game.open({ kind: 'travel' })}>
-		On your way · {duration((game.travel.arrivesAt - game.now) / 1000)}
+	<button class="trip secondary" onclick={() => game.open({ kind: 'travel' })}>
+		<Icon name="taxi" size={16} /> On your way · {duration((game.travel.arrivesAt - game.now) / 1000)}
 	</button>
 {/if}
 
 {#if !game.connected}
-	<div class="offline">Reconnecting…</div>
+	<div class="offline glass"><i></i>Reconnecting…</div>
 {/if}
+
+<button class="recenter secondary" onclick={onRecenter} aria-label="Go to my character"><Icon name="locate" /></button>
+
+<nav class="dock glass" aria-label="Game menu">
+	{#each tabs as t (t.kind)}
+		<button class="tab" class:on={active === t.kind} onclick={() => game.open({ kind: t.kind })} aria-label={t.label}>
+			<Icon name={t.icon} />
+			<span>{t.label}</span>
+			{#if t.kind === 'boosters' && game.boosters.size}<i>{game.boosters.size}</i>{/if}
+		</button>
+	{/each}
+</nav>
 
 <style>
 	.top {
 		position: fixed;
-		top: calc(env(safe-area-inset-top) + 10px);
-		left: 10px;
-		right: 10px;
+		top: calc(env(safe-area-inset-top) + 8px);
+		left: 8px;
+		right: 8px;
+		max-width: 520px;
+		margin: 0 auto;
+		height: 52px;
+		box-sizing: border-box;
 		display: flex;
-		gap: 8px;
-		align-items: stretch;
+		align-items: center;
+		gap: var(--s-3);
+		padding: 0 var(--s-4) 0 6px;
+		border-radius: var(--r-md);
 		z-index: 5;
 	}
 	.profile {
@@ -69,107 +85,171 @@
 		min-width: 0;
 		display: flex;
 		align-items: center;
-		gap: 8px;
-		background: rgba(24, 26, 34, 0.88);
-		color: var(--text);
-		padding: 6px 10px 6px 6px;
-		border-radius: 14px;
+		gap: var(--s-3);
+		min-height: 0;
+		padding: 0;
+		background: none;
+		box-shadow: none;
+		color: var(--c-text);
 		text-align: left;
-		font-weight: 400;
 	}
-	.profile img {
-		width: 36px;
-		height: 36px;
+	.ava {
+		width: 40px;
+		height: 40px;
+		flex: none;
+		border-radius: var(--r-sm);
+		background: linear-gradient(160deg, #3a3d44, #0d0e10);
+		box-shadow:
+			inset 0 1px 0 rgba(255, 255, 255, 0.25),
+			inset 0 -2px 0 rgba(0, 0, 0, 0.5);
+		display: grid;
+		place-items: center;
+	}
+	.ava img {
+		width: 30px;
+		height: 30px;
 	}
 	.who {
 		display: flex;
 		flex-direction: column;
+		gap: 5px;
 		min-width: 0;
 		flex: 1;
-		font-size: 13px;
 	}
-	.who b {
+	.name {
+		font-size: 14px;
+		white-space: nowrap;
 		overflow: hidden;
 		text-overflow: ellipsis;
-		white-space: nowrap;
 	}
 	.lvl {
-		opacity: 0.7;
-		font-size: 11px;
+		color: var(--c-text-2);
 	}
 	.bar {
 		height: 4px;
-		background: #3a3f52;
 		border-radius: 2px;
+		background: rgba(255, 255, 255, 0.08);
+		box-shadow: inset 0 1px 1px rgba(0, 0, 0, 0.6);
 		overflow: hidden;
-		margin-top: 2px;
 	}
 	.bar span {
 		display: block;
 		height: 100%;
-		background: var(--accent);
+		border-radius: 2px;
+		background: linear-gradient(90deg, var(--c-chrome-lo), #fff);
+		box-shadow: 0 0 8px rgba(255, 255, 255, 0.5);
 	}
-	.wallet {
-		display: flex;
-		flex-direction: column;
-		justify-content: center;
-		gap: 2px;
-		background: rgba(24, 26, 34, 0.88);
-		padding: 6px 12px;
-		border-radius: 14px;
+	.money,
+	.gems {
 		font-size: 14px;
-		font-variant-numeric: tabular-nums;
+		font-weight: 600;
+		white-space: nowrap;
 	}
-	.side {
-		position: fixed;
-		right: 10px;
-		top: calc(env(safe-area-inset-top) + 76px);
-		display: flex;
-		flex-direction: column;
-		gap: 8px;
-		z-index: 5;
+	.money {
+		color: var(--c-amber-soft);
 	}
-	.side button {
-		position: relative;
-		width: 46px;
-		height: 46px;
-		padding: 0;
-		border-radius: 50%;
-		background: rgba(24, 26, 34, 0.88);
-		color: var(--text);
-		font-size: 20px;
+	.gems {
+		color: var(--c-text-2);
 	}
-	.side i {
-		position: absolute;
-		top: -2px;
-		right: -2px;
-		background: var(--accent);
-		color: #181a22;
-		font-style: normal;
-		font-size: 11px;
-		border-radius: 8px;
-		padding: 1px 5px;
+	.sep {
+		width: 1px;
+		height: 20px;
+		background: var(--c-line);
 	}
 	.trip {
 		position: fixed;
-		top: calc(env(safe-area-inset-top) + 74px);
+		top: calc(env(safe-area-inset-top) + 68px);
 		left: 50%;
 		transform: translateX(-50%);
-		width: auto;
-		padding: 6px 14px;
-		border-radius: 14px;
-		font-size: 14px;
+		display: flex;
+		align-items: center;
+		gap: var(--s-2);
+		min-height: 36px;
+		font-size: var(--t-sm);
+		white-space: nowrap;
 		z-index: 5;
 	}
 	.offline {
 		position: fixed;
-		bottom: calc(env(safe-area-inset-bottom) + 12px);
-		left: 50%;
-		transform: translateX(-50%);
-		background: rgba(24, 26, 34, 0.88);
-		padding: 6px 12px;
-		border-radius: 12px;
-		font-size: 13px;
-		z-index: 4;
+		top: calc(env(safe-area-inset-top) + 68px);
+		right: 8px;
+		display: flex;
+		align-items: center;
+		gap: var(--s-2);
+		padding: 6px 10px;
+		border-radius: var(--r-pill);
+		font-size: 12px;
+		color: var(--c-text-2);
+		z-index: 5;
+	}
+	.offline i {
+		width: 6px;
+		height: 6px;
+		border-radius: 50%;
+		background: var(--c-amber);
+		box-shadow: 0 0 8px var(--c-amber);
+	}
+	.recenter {
+		position: fixed;
+		right: 10px;
+		bottom: calc(env(safe-area-inset-bottom) + 86px);
+		width: 44px;
+		height: 44px;
+		padding: 0;
+		display: grid;
+		place-items: center;
+		z-index: 5;
+	}
+	.dock {
+		position: fixed;
+		left: 8px;
+		right: 8px;
+		bottom: calc(env(safe-area-inset-bottom) + 8px);
+		max-width: 440px;
+		margin: 0 auto;
+		display: flex;
+		justify-content: space-between;
+		gap: 2px;
+		padding: 5px;
+		border-radius: var(--r-lg);
+		z-index: 5;
+	}
+	.tab {
+		position: relative;
+		flex: 1;
+		min-width: 0;
+		min-height: 52px;
+		padding: 0;
+		display: flex;
+		flex-direction: column;
+		align-items: center;
+		justify-content: center;
+		gap: 3px;
+		border-radius: var(--r-md);
+		background: none;
+		box-shadow: none;
+		color: var(--c-text-2);
+		font-size: 10px;
+		font-weight: 500;
+	}
+	.tab.on {
+		background: var(--raised);
+		box-shadow: var(--raised-shadow);
+		color: var(--c-text);
+	}
+	.tab i {
+		position: absolute;
+		top: 4px;
+		right: calc(50% - 18px);
+		min-width: 16px;
+		height: 16px;
+		border-radius: 8px;
+		background: var(--c-amber);
+		color: #000;
+		font-style: normal;
+		font-size: 10px;
+		font-weight: 700;
+		display: grid;
+		place-items: center;
 	}
 </style>

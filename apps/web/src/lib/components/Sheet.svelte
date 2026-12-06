@@ -1,6 +1,7 @@
 <script lang="ts">
 	import type { Snippet } from 'svelte';
 	import { game } from '#lib/game.svelte.ts';
+	import Icon from './Icon.svelte';
 
 	let { title, children, closable = true }: { title: string; children: Snippet; closable?: boolean } = $props();
 
@@ -26,14 +27,14 @@
 
 <svelte:window onkeydown={(e) => closable && e.key === 'Escape' && game.close()} />
 
-<section class="sheet" class:kb={keyboard > 0} style:bottom="{keyboard}px">
+<section class="sheet glass" class:kb={keyboard > 0} style:bottom="calc({keyboard}px + var(--sheet-gap))">
 	<header>
 		{#if closable && game.history.length}
-			<button class="icon" onclick={() => game.back()} aria-label="Back">‹</button>
+			<button class="icon secondary" onclick={() => game.back()} aria-label="Back"><Icon name="back" size={18} /></button>
 		{/if}
 		<h2>{title}</h2>
 		{#if closable}
-			<button class="icon" onclick={() => game.close()} aria-label="Close">✕</button>
+			<button class="icon secondary" onclick={() => game.close()} aria-label="Close"><Icon name="close" size={16} /></button>
 		{/if}
 	</header>
 	<div class="body">
@@ -43,51 +44,58 @@
 
 <style>
 	.sheet {
+		--sheet-gap: 6px;
 		position: fixed;
-		left: 0;
-		right: 0;
-		bottom: 0;
-		max-height: 72dvh;
+		left: 6px;
+		right: 6px;
+		max-width: 520px;
+		margin: 0 auto;
+		max-height: 74dvh;
 		display: flex;
 		flex-direction: column;
-		background: var(--panel);
-		border-radius: 18px 18px 0 0;
-		box-shadow: 0 -4px 24px rgba(0, 0, 0, 0.45);
+		border-radius: var(--r-lg);
 		transition: bottom 0.15s ease-out;
 		z-index: 10;
+		animation: rise 0.18s ease-out;
 	}
-	.sheet.kb {
-		border-radius: 18px;
+	@keyframes rise {
+		from {
+			transform: translateY(16px);
+			opacity: 0;
+		}
 	}
 	header {
 		display: flex;
 		align-items: center;
-		gap: 8px;
-		padding: 12px 12px 4px 16px;
+		gap: var(--s-3);
+		padding: var(--s-4) var(--s-4) var(--s-1) var(--s-5);
 	}
 	h2 {
 		flex: 1;
 		margin: 0;
-		font-size: 18px;
+		font-size: var(--t-lg);
+		font-weight: 700;
+		background: linear-gradient(180deg, #fff, #a9acb0);
+		-webkit-background-clip: text;
+		background-clip: text;
+		color: transparent;
 	}
 	.icon {
-		background: var(--panel-2);
-		color: var(--text);
 		width: 34px;
+		min-height: 34px;
 		height: 34px;
 		padding: 0;
-		border-radius: 50%;
-		font-size: 18px;
-		font-weight: 400;
+		display: grid;
+		place-items: center;
 	}
 	.body {
 		overflow-y: auto;
-		padding: 8px 16px calc(env(safe-area-inset-bottom) + 16px);
+		padding: var(--s-3) var(--s-5) calc(env(safe-area-inset-bottom) + var(--s-5));
 		display: flex;
 		flex-direction: column;
-		gap: 12px;
+		gap: var(--s-4);
 	}
 	.kb .body {
-		padding-bottom: 12px;
+		padding-bottom: var(--s-4);
 	}
 </style>
