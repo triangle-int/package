@@ -10,10 +10,18 @@
 	import { music } from '#lib/music.svelte.ts';
 	import Sheet from '../Sheet.svelte';
 	import { track } from '#lib/analytics.ts';
+	import { post } from '#lib/api.ts';
+	import { allowBotMessages } from '#lib/telegram.ts';
 
 	let push = $state<PushState>('unsupported');
 	onMount(() => (push = pushState()));
 	const me = $derived(game.me!);
+
+	async function setTelegram(on: boolean) {
+		if (on) await allowBotMessages();
+		const r = await game.act(post('/api/me/notifications', { telegram: on }), on ? 'Telegram notifications on' : 'Telegram notifications off');
+		if (r) track('telegram_notifications', { on });
+	}
 
 	async function turnOn() {
 		try {
@@ -35,6 +43,15 @@
 			<small class="muted xp">{num(me.experience)} / {num(config.expreienceForLevel[me.level] ?? 0)} XP</small>
 		</span>
 	</div>
+	{#if me.telegram}
+		<div class="card">
+			<b>Telegram notifications</b>
+			<small class="muted">The bot messages you about deliveries, sales, taxis, flights, level ups and factory fees while you're away.</small>
+			<button class={me.telegramNotify ? 'secondary' : ''} onclick={() => setTelegram(!me.telegramNotify)}>
+				{me.telegramNotify ? 'Turn off' : 'Turn on'}
+			</button>
+		</div>
+	{/if}
 	<div class="card">
 		<b>Notifications</b>
 		<small class="muted">Trucks arriving, sales, factory fees.</small>
