@@ -6,6 +6,7 @@
 	import { duration, num } from '#lib/format.ts';
 	import Gem from './Gem.svelte';
 	import Icon, { type IconName } from './Icon.svelte';
+	import SayBar from './SayBar.svelte';
 
 	import { onMount } from 'svelte';
 	import { walk } from '#lib/walk.svelte.ts';
@@ -86,6 +87,14 @@
 {/if}
 
 <button class="recenter secondary" onclick={onRecenter} aria-label="Go to my character"><Icon name="locate" /></button>
+
+{#if !game.panel}
+	{#if game.chatOpen}
+		<SayBar />
+	{:else}
+		<button class="talk secondary" onclick={() => (game.chatOpen = true)} aria-label="Talk"><Icon name="chat" /></button>
+	{/if}
+{/if}
 
 <nav class="dock glass" aria-label="Game menu">
 	{#each tabs as t (t.kind)}
@@ -241,6 +250,17 @@
 		position: fixed;
 		right: 10px;
 		bottom: calc(var(--safe-bottom) + 86px);
+		width: 44px;
+		height: 44px;
+		padding: 0;
+		display: grid;
+		place-items: center;
+		z-index: 5;
+	}
+	.talk {
+		position: fixed;
+		right: 10px;
+		bottom: calc(var(--safe-bottom) + 138px);
 		width: 44px;
 		height: 44px;
 		padding: 0;

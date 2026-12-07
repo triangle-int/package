@@ -6,7 +6,7 @@
 	import 'maplibre-gl/dist/maplibre-gl.css';
 	// Bundle MapLibre's worker so it loads from our own origin.
 	import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url';
-	import { airportAt, BUILD_RADIUS_M, cellCenter, cellOf, TAXI_CLASSES, decodePath, distance, greatCircleLine, pathStops, pointAlong, travelHeading, travelPosition, type AirportRow, type Path } from '@package/game';
+	import { airportAt, BUILD_RADIUS_M, BUBBLE_MS, HEAR_RADIUS_M, cellCenter, cellOf, TAXI_CLASSES, decodePath, distance, greatCircleLine, pathStops, pointAlong, travelHeading, travelPosition, type AirportRow, type Path } from '@package/game';
 	import { game } from '#lib/game.svelte.ts';
 	import type { OnlinePlayer } from '#lib/types.ts';
 	import { midnightStyle } from '#lib/map/midnight.ts';
@@ -276,7 +276,19 @@
 				id: 'players',
 				type: 'symbol',
 				source: 'players',
-				layout: { 'icon-image': ['get', 'icon'], 'icon-size': iconSize, 'icon-allow-overlap': true }
+				layout: {
+					'icon-image': ['get', 'icon'],
+					'icon-size': iconSize,
+					'icon-allow-overlap': true,
+					// Names up close, under the avatar.
+					'text-field': ['step', ['zoom'], '', 15, ['get', 'name']],
+					'text-font': ['Noto Sans Bold'],
+					'text-size': 11,
+					'text-offset': [0, 1.9],
+					'text-anchor': 'top',
+					'text-optional': true
+				},
+				paint: { 'text-color': '#f0f0f0', 'text-halo-color': 'rgba(0, 0, 0, 0.85)', 'text-halo-width': 1.4 }
 			});
 			map.addLayer({
 				id: 'trucks',
@@ -363,6 +375,20 @@
 				if (id != null && send.points.some((p) => p.id === id)) send.pick(id);
 				return;
 			}
+			// Another player: their card. A finger is wide, so look around the tap a little.
+			const who = map.queryRenderedFeatures(
+				[
+					[e.point.x - 16, e.point.y - 16],
+					[e.point.x + 16, e.point.y + 16]
+				],
+				{ layers: ['players'] }
+			)[0];
+			if (who) {
+				sfx.play('click');
+				game.close();
+				game.open({ kind: 'player', id: who.properties.id as string });
+				return;
+			}
 			const hit = map.queryRenderedFeatures(e.point, { layers: ['buildings'] })[0];
 			if (hit) {
 				const { id, kind } = hit.properties as { id: number; kind: never };
@@ -395,7 +421,7 @@
 			if (game.travel?.flight || distance(game.position, at) > BUILD_RADIUS_M) game.open({ kind: 'travel', to: at });
 			else game.open({ kind: 'build', at });
 		});
-		for (const layer of ['buildings', 'airports', 'send-dots']) {
+		for (const layer of ['buildings', 'airports', 'send-dots', 'players']) {
 			map.on('mouseenter', layer, () => (map.getCanvas().style.cursor = 'pointer'));
 			map.on('mouseleave', layer, () => (map.getCanvas().style.cursor = ''));
 		}
@@ -410,6 +436,7 @@
 		frame = requestAnimationFrame(tick);
 		movers.add(drawTrucks);
 		movers.add(drawPlayers);
+		movers.add(drawBubbles);
 		setPlacesMap(map);
 		return () => {
 			cancelAnimationFrame(frame);
@@ -707,10 +734,61 @@
 			fc(
 				[...shown.values()].map((s) => {
 					const g = drawnAt(s, now);
-					return pt(g.lng, g.lat, { icon: s.icon });
+					return pt(g.lng, g.lat, { icon: s.icon, id: s.p.id, name: s.p.nickname ?? '' });
 				})
 			)
 		);
+	}
+
+	// Speech bubbles over whoever said something (me included). Players within
+	// HEAR_RADIUS_M of my character read the words; from farther away it's just "...".
+	type Bubble = { key: number; marker: maplibregl.Marker; el: HTMLDivElement };
+	const bubbles = new Map<string, Bubble>();
+	$effect(() => {
+		const lines = game.said;
+		if (!ready) return;
+		const live = new Set(lines.map((l) => l.id));
+		for (const [id, b] of bubbles)
+			if (!live.has(id)) {
+				b.marker.remove();
+				bubbles.delete(id);
+			}
+		for (const l of lines) {
+			const old = bubbles.get(l.id);
+			if (old?.key === l.at) continue;
+			old?.marker.remove();
+			const el = document.createElement('div');
+			el.className = 'bubble';
+			el.classList.toggle('mine', l.id === game.me?.id);
+			el.style.setProperty('--life', `${BUBBLE_MS}ms`);
+			const text = document.createElement('span');
+			el.append(text);
+			el.dataset.text = l.text;
+			const marker = new maplibregl.Marker({ element: el, anchor: 'bottom', offset: [0, -30] }).setLngLat([l.lng, l.lat]).addTo(map);
+			bubbles.set(l.id, { key: l.at, marker, el });
+			bubbleCheck = 0; // fill in the words (or dots) on the next frame
+		}
+	});
+	let bubbleCheck = 0;
+	function drawBubbles(now: number) {
+		if (!bubbles.size) return;
+		const mine = game.me?.id;
+		const here = me?.getLngLat();
+		const check = now - bubbleCheck > 250;
+		if (check) bubbleCheck = now;
+		for (const [id, b] of bubbles) {
+			const s = shown.get(id);
+			const at = id === mine ? (here ? { lat: here.lat, lng: here.lng } : null) : s ? drawnAt(s, now) : null;
+			if (at) b.marker.setLngLat([at.lng, at.lat]);
+			// Walk in or out of earshot: words appear or turn into dots.
+			if (!check) continue;
+			const pos = at ?? b.marker.getLngLat();
+			const heard = id === mine || (game.position != null && distance(game.position, pos) <= HEAR_RADIUS_M);
+			const span = b.el.firstChild as HTMLSpanElement;
+			const want = heard ? b.el.dataset.text! : '...';
+			if (span.textContent !== want) span.textContent = want;
+			b.el.classList.toggle('far', !heard);
+		}
 	}
 
 	// The play area: the whole world with a hole for each open area.
@@ -778,6 +856,11 @@
 			const img = document.createElement('img');
 			img.src = game.me ? avatarImage(game.me.avatar) : '';
 			div.append(img);
+			div.addEventListener('click', (e) => {
+				e.stopPropagation();
+				game.close();
+				game.open({ kind: 'profile' });
+			});
 			me = new maplibregl.Marker({ element: div }).setLngLat(ll).addTo(map);
 		} else me.setLngLat(ll);
 	}
@@ -910,6 +993,48 @@
 		width: 44px;
 		height: 44px;
 		filter: drop-shadow(0 2px 4px rgba(0, 0, 0, 0.7));
+	}
+	/* Speech bubbles over players. Pop in, fade out at the end of their life. */
+	/* The marker element itself is moved by MapLibre with transform, so the look and
+	   animation live on the span inside. */
+	:global(.bubble) {
+		pointer-events: none;
+	}
+	:global(.bubble > span) {
+		display: block;
+		max-width: 200px;
+		padding: 7px 11px;
+		border-radius: 16px 16px 16px 4px;
+		background: linear-gradient(180deg, rgba(40, 41, 46, 0.96), rgba(10, 10, 12, 0.96));
+		box-shadow:
+			inset 0 1px 0 rgba(255, 255, 255, 0.16),
+			0 6px 18px rgba(0, 0, 0, 0.6);
+		color: var(--c-text);
+		font: 500 14px/1.3 var(--font);
+		overflow-wrap: anywhere;
+		animation:
+			bubble-in 0.18s ease-out,
+			bubble-out 0.6s ease-in calc(var(--life) - 0.6s) forwards;
+	}
+	:global(.bubble.mine > span) {
+		border-radius: 16px 16px 4px 16px;
+		color: var(--c-amber-soft);
+	}
+	:global(.bubble.far > span) {
+		font-weight: 700;
+		letter-spacing: 1px;
+		opacity: 0.6;
+	}
+	@keyframes -global-bubble-in {
+		from {
+			transform: scale(0.6);
+			opacity: 0;
+		}
+	}
+	@keyframes -global-bubble-out {
+		to {
+			opacity: 0;
+		}
 	}
 	:global(.taxi-car) {
 		font-size: 30px;

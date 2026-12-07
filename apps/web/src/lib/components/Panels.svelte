@@ -17,6 +17,7 @@
 	import BoostersSheet from './sheets/BoostersSheet.svelte';
 	import ProfileSheet from './sheets/ProfileSheet.svelte';
 	import TravelSheet from './sheets/TravelSheet.svelte';
+	import PlayerSheet from './sheets/PlayerSheet.svelte';
 
 	const p = $derived(game.panel);
 </script>
@@ -53,6 +54,8 @@
 			<TravelSheet to={p.to} airport={p.airport} tab={p.tab} />
 		{:else if p.kind === 'profile'}
 			<ProfileSheet />
+		{:else if p.kind === 'player'}
+			<PlayerSheet id={p.id} />
 		{/if}
 	{/key}
 {/if}

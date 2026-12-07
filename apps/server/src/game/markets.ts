@@ -270,7 +270,7 @@ export async function listShops(q: Q, playerId: string, filter: ShopFilter, page
 }
 
 /** Shop cards: owner, stats, up to 4 goods (cheapest first), follow state. */
-async function shopCards(q: Q, viewerId: string, ids: string[]) {
+export async function shopCards(q: Q, viewerId: string, ids: string[]) {
   if (ids.length === 0) return [];
   const [owners, goods, stats, followers, mine] = await Promise.all([
     q.select({ id: player.id, nickname: player.nickname, avatar: player.avatar, level: player.level, createdAt: player.createdAt }).from(player).where(inArray(player.id, ids)),

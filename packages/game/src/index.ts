@@ -5,3 +5,4 @@ export * from './travel';
 export * from './route';
 export * from './markets';
 export * from './area';
+export * from './chat';
