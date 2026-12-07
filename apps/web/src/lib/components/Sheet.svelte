@@ -299,6 +299,11 @@
 		flex-direction: column;
 		gap: var(--s-4);
 	}
+	/* Rows keep their content height: when a sheet's content outgrows it, the body scrolls
+	   instead of squashing every row until its lines overlap. */
+	.body > :global(*) {
+		flex-shrink: 0;
+	}
 	.body.bare {
 		padding-top: var(--s-3);
 		gap: var(--s-3);
