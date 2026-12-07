@@ -121,7 +121,14 @@ export function recipeInput(output: string) {
 // ---- Trucks -----------------------------------------------------------------
 
 export const TRUCK_TYPES = [0, 1, 2] as const;
-export const scheduleIntervalMs = (interval: number) => config.scheduleInterval[interval] * 3600_000;
+/**
+ * How often a repeating delivery goes, in minutes. Schedules store the index into
+ * `config.scheduleEvery`, so new choices are appended and never reordered.
+ */
+export const scheduleMinutes = (interval: number) => config.scheduleEvery[interval];
+export const scheduleIntervalMs = (interval: number) => scheduleMinutes(interval) * 60_000;
+/** Schedule indices from most to least often, the order the picker shows them in. */
+export const scheduleChoices = config.scheduleEvery.map((_, i) => i).sort((a, b) => config.scheduleEvery[a] - config.scheduleEvery[b]);
 
 /**
  * Cost and duration of a delivery. Cost is priced on the straight distance

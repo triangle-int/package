@@ -134,7 +134,7 @@ onJob("truckArrive", async (tx, fx, { truckId }) => {
 // ---- Schedules ---------------------------------------------------------------------
 
 export async function createSchedule(tx: Tx, fx: Effects, playerId: string, o: Order, interval: number) {
-  if (!Number.isInteger(interval) || interval < 0 || interval >= config.scheduleInterval.length)
+  if (!Number.isInteger(interval) || interval < 0 || interval >= config.scheduleEvery.length)
     fail("invalidScheduleInterval", 400);
   const nextAt = new Date(Date.now() + scheduleIntervalMs(interval));
   const [s] = await tx

@@ -15,6 +15,10 @@ export function duration(seconds: number) {
 	const h = Math.floor(m / 60);
 	return h < 48 ? `${h}h ${m % 60}m` : `${Math.floor(h / 24)}d ${h % 24}h`;
 }
+/** A repeat interval in minutes, short: "15m", "1h", "24h". */
+export const every = (min: number) => (min < 60 ? `${min}m` : `${min / 60}h`);
+/** The same, for a sentence: "15 minutes", "hour", "6 hours". */
+export const everyLong = (min: number) => (min < 60 ? `${min} minutes` : min === 60 ? 'hour' : `${min / 60} hours`);
 export const until = (iso: string, now = Date.now()) => duration((new Date(iso).getTime() - now) / 1000);
 export const metres = (m: number) => (m < 1000 ? `${Math.round(m)} m` : `${(m / 1000).toFixed(m < 10_000 ? 1 : 0)} km`);
 
