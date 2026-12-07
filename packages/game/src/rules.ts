@@ -36,17 +36,6 @@ export const roundPrice = (n: number) => {
 	return Math.round(n / step) * step;
 };
 
-/**
- * Delivery streak: each hub sale within `windowMs` of the last one adds to the streak,
- * and every step past the first pays `step` more, up to `maxSteps` steps (+25%).
- */
-export const STREAK = { windowMs: 15 * 60_000, step: 0.05, maxSteps: 5 } as const;
-/** The streak after a sale at `now`, given the last sale. */
-export const nextStreak = (streak: number, lastAt: number | null, now: number) =>
-	lastAt != null && now - lastAt <= STREAK.windowMs ? streak + 1 : 1;
-/** Extra share a sale pays at this streak: 0 for the first, 0.05 for the second, up to 0.25. */
-export const streakBonus = (streak: number) => Math.min(Math.max(0, streak - 1), STREAK.maxSteps) * STREAK.step;
-
 /** What a city hub pays for one good of `level`. */
 export const hubPrice = (level: number) => Math.max(1, Math.round(ECONOMY.hubBase * Math.pow(Math.max(1, level), ECONOMY.hubExponent)));
 

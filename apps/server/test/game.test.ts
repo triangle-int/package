@@ -240,14 +240,6 @@ describe("factories, trucks and jobs", () => {
     await drain();
     expect(await money(seller)).toBe(beforeRun + BigInt(10 * hubPrice(res.level!)));
     expect((await db.select().from(trade).where(eq(trade.ownerId, seller))).length).toBe(0);
-    // Another sale soon after builds a streak: the second pays 5% more.
-    const run2 = await inTx((tx, fx) => sendTruck(tx, fx, seller, { fromId: f.id, toId: market.id, type: 1, resource: res.name, count: 10 }));
-    const beforeAgain = await money(seller);
-    await db.update(job).set({ runAt: new Date(0) }).where(eq(job.key, `truck:${run2.truck.id}`));
-    await drain();
-    const base = 10 * hubPrice(res.level!);
-    expect(await money(seller)).toBe(beforeAgain + BigInt(base + Math.floor(base * 0.05)));
-    expect((await db.select({ streak: player.streak }).from(player).where(eq(player.id, seller)))[0].streak).toBe(2);
     // Or keeps them there for the Bazaar.
     const toMarket = await inTx((tx, fx) => sendTruck(tx, fx, seller, { fromId: s.id, toId: market.id, type: 1, resource: res.name, count: 20, sell: false }));
     await db.update(job).set({ runAt: new Date(0) }).where(eq(job.key, `truck:${toMarket.truck.id}`));

@@ -52,9 +52,6 @@ export const player = pgTable(
     telegramNotify: boolean("telegram_notify").notNull().default(true),
     /** First time this player sent a squad: it ends their new-player shield (fights.ts). */
     attackedAt: ts("attacked_at"),
-    /** Delivery streak: hub sales in a row, each within STREAK.windowMs of the last (rules.ts). */
-    streak: integer("streak").notNull().default(0),
-    streakAt: ts("streak_at"),
     createdAt: ts("created_at").notNull().defaultNow(),
   },
   (t) => [uniqueIndex("player_nickname_idx").on(sql`lower(${t.nickname})`)],
