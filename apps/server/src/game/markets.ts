@@ -627,6 +627,13 @@ export { cityCountry };
 
 export { soloCatalog };
 
+/** State prices plus what each resource goes for on the Bazaar (average listed price, 0 if nobody sells it). */
+export async function soloCatalogWithRates(q: Q) {
+  const items = soloCatalog();
+  const rates = await priceStats(q, items.map((i) => i.name));
+  return items.map((i) => ({ ...i, bazaar: rates.get(i.name)?.average ?? 0 }));
+}
+
 const soloItem = (name: string) => {
   const item = itemByName.get(name);
   if (!item || item.type !== "resource") fail("resourceNotFound", 400);
