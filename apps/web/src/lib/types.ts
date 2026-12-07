@@ -231,6 +231,18 @@ export type Letter = {
 	sentAt: number;
 	arrivesAt: number;
 	read: boolean;
+	/** A deal: goods from the sender's stock in a market at an agreed price. */
+	offer: LetterOffer | null;
+};
+export type LetterOffer = {
+	tradeId: number;
+	name: string;
+	count: number;
+	price: number;
+	marketId: number;
+	market: string | null;
+	status: 'open' | 'accepted' | 'declined' | 'withdrawn';
+	orderId?: number;
 };
 export type LetterThread = {
 	player: { id: string; nickname: string; avatar: string };

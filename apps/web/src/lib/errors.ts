@@ -58,6 +58,10 @@ const messages: Record<string, string> = {
 	accountExists: 'You already have a player.',
 	ownTrade: "That's your own listing.",
 	tradeNotFound: 'That listing is gone.',
+	offerNotFound: "That offer isn't yours to answer.",
+	offerClosed: 'That offer was already answered.',
+	offerGone: "They don't have those goods any more.",
+	invalid_answer: 'Something went wrong. Try again.',
 	notBooster: "That isn't a booster.",
 	viewTooLarge: 'Zoom in to see buildings.',
 	network: 'No connection to the server.'

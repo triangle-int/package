@@ -99,6 +99,13 @@
       "when": 1796603962401,
       "tag": "20261207003922_founders_ruins",
       "breakpoints": true
+    },
+    {
+      "idx": 14,
+      "version": "7",
+      "when": 1796604282637,
+      "tag": "20261207004442_letter_offer",
+      "breakpoints": true
     }
   ]
 }

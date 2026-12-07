@@ -47,7 +47,7 @@ import { farView } from "./far";
 import { announce, playersInView } from "./presence";
 import { capture } from "../analytics";
 import { blockedIds, isReason, playerCard, report, say, setBlock } from "./chat";
-import { letterbox, letters, sendLetter } from "./letters";
+import { answerOffer, letterbox, letters, sendLetter } from "./letters";
 
 type Ctx = {
   req: Request;
@@ -215,13 +215,25 @@ export const gameRoutes = {
       try {
         const user = await requireUser(req);
         if (!user) return json({ error: "unauthorized" }, 401);
-        const out = await sendLetter(user.id, uuid(req.params?.pid, "player"), (await body(req)).text);
-        capture(user.id, "letter_sent", {});
+        const b = await body(req);
+        const o = b.offer as Record<string, unknown> | undefined;
+        const offer = o ? { tradeId: int(o.tradeId, "tradeId", 1), count: int(o.count, "count", 1, 1_000_000_000), price: int(o.price, "price", 1, 1_000_000_000) } : undefined;
+        const out = await sendLetter(user.id, uuid(req.params?.pid, "player"), b.text, offer);
+        if (offer) capture(user.id, "offer_sent", { item: out.offer?.name, count: offer.count, price: offer.price });
+        else capture(user.id, "letter_sent", {});
         return json(out);
       } catch (e) {
         return errorResponse(e);
       }
     },
+  },
+  /** { answer: "accept" | "decline" | "withdraw" } on a deal offered in a letter. */
+  "/api/letters/offer/:id": {
+    POST: act(async ({ tx, fx, user, id, body }) => {
+      const a = (await body()).answer;
+      if (a !== "accept" && a !== "decline" && a !== "withdraw") fail("invalid_answer", 400);
+      return answerOffer(tx, fx, user.id, id(), a as "accept");
+    }, t("offer_answered", (b) => ({ answer: b.answer }))),
   },
   "/api/blocks": { GET: read(async ({ user }) => ({ ids: await blockedIds(db, user.id) })) },
   /** { quick: "hi" } or { text }: a bubble over your character. */
