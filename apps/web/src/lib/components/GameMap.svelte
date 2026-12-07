@@ -11,7 +11,7 @@
 	import type { OnlinePlayer, SatelliteNode } from '#lib/types.ts';
 	import { midnightStyle } from '#lib/map/midnight.ts';
 	import { setPlacesMap } from '#lib/map/places.ts';
-	import { clock } from '#lib/format.ts';
+	import { clock, num } from '#lib/format.ts';
 	import { avatarImage, buildingIcon, buildingImage, truckImage } from '#lib/images.ts';
 
 	/** Below this zoom the view is too large to load buildings. */
@@ -191,6 +191,7 @@
 			map.addSource('radius', { type: 'geojson', data: empty });
 			map.addSource('routes', { type: 'geojson', data: empty });
 			map.addSource('buildings', { type: 'geojson', data: empty });
+			map.addSource('ruins', { type: 'geojson', data: empty });
 			map.addSource('trucks', { type: 'geojson', data: empty });
 			map.addSource('players', { type: 'geojson', data: empty });
 			map.addSource('airports', { type: 'geojson', data: empty });
@@ -324,6 +325,20 @@
 					'circle-opacity': farFade(0.95)
 				}
 			}, 'airports');
+			// Ruins of 2021, under the buildings and a little faded: places to rebuild.
+			map.addLayer({
+				id: 'ruins',
+				type: 'symbol',
+				source: 'ruins',
+				minzoom: MIN_ZOOM - 0.4,
+				paint: { 'icon-opacity': ['interpolate', ['linear'], ['zoom'], MIN_ZOOM - 0.4, 0, MIN_ZOOM + 0.2, 0.85] },
+				layout: {
+					'icon-image': 'ruin',
+					'icon-size': iconSize,
+					'icon-allow-overlap': true,
+					'icon-ignore-placement': true
+				}
+			});
 			map.addLayer({
 				id: 'buildings',
 				type: 'symbol',
@@ -473,6 +488,9 @@
 			}
 			const at = { lat: e.lngLat.lat, lng: e.lngLat.lng };
 			if (!game.position) return;
+			// A ruin isn't a building: say what it is, then build or travel as usual.
+			const ruin = map.queryRenderedFeatures(e.point, { layers: ['ruins'] })[0];
+			if (ruin) game.toast(`🏚️ Ruins of 2021. The first business built here salvages $${num(ruin.properties.salvage as number)}`);
 			// Rapid taps: ignore a tap on the cell that's already open, and taps closer than 250 ms apart,
 			// so a burst doesn't open (and load) a sheet per click.
 			const now = performance.now();
@@ -575,6 +593,14 @@
 	$effect(() => {
 		if (!ready) return;
 		source('far')?.setData(fc(game.far.map(([lng, lat, n, mine, markets]) => pt(lng, lat, { n, mine, markets }))));
+	});
+
+	$effect(() => {
+		if (!ready) return;
+		const list = game.ruins;
+		ensureImage('ruin', buildingImage('ruin')).then(() =>
+			source('ruins')?.setData(fc(list.map((r) => pt(r.lng, r.lat, { id: r.id, salvage: r.salvage }))))
+		);
 	});
 
 	// The Send sheet: draw its choices, and keep the chosen ones (or all options) in view above the sheet.

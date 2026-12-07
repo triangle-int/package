@@ -5,6 +5,8 @@ import { startWorker } from "./game/jobs";
 import { announce, announceGone } from "./game/presence";
 import { playAreas } from "./game/area";
 import { gameRoutes } from "./game/routes";
+import { db } from "./db";
+import { founders } from "./game/ruins";
 import { warmRouter } from "./game/router";
 import { PUBLIC_TOPIC, startPulse, worldSnapshot } from "./game/live";
 import { errorResponse, json } from "./http";
@@ -72,6 +74,14 @@ const server = Bun.serve<SocketData | PendingSocket>({
     "/api/public/world": async () => {
       try {
         return new Response(await worldSnapshot(), { headers: { ...publicHeaders, "Cache-Control": "public, max-age=5" } });
+      } catch (e) {
+        return errorResponse(e);
+      }
+    },
+    // The landing site's founders wall: the original game's top players.
+    "/api/public/founders": async () => {
+      try {
+        return new Response(JSON.stringify(await founders(db)), { headers: { ...publicHeaders, "Cache-Control": "public, max-age=300" } });
       } catch (e) {
         return errorResponse(e);
       }

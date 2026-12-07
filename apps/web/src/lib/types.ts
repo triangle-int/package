@@ -85,6 +85,9 @@ export type Truck = {
 /** Another player's trip, played back on the map from its route and times (like trucks). */
 export type PlayerTrip = { mode: 'walk' | 'taxi' | 'plane'; from: Coords; to: Coords; route: string | null; departsAt: number; arrivesAt: number };
 /** Another online player: where they stand, or the trip they're on. */
+/** A ruin of 2021 nobody has rebuilt yet: the first business inside its cell gets `salvage`. */
+export type Ruin = { id: number; cell: string; lat: number; lng: number; businesses: number; bestLevel: number; salvage: number };
+
 export type OnlinePlayer = { id: string; nickname: string; avatar: string; lat: number; lng: number; trip: PlayerTrip | null };
 
 export type Schedule = {

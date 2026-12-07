@@ -434,3 +434,42 @@ export const letter = pgTable(
   },
   (t) => [index("letter_to_idx").on(t.toId, t.createdAt), index("letter_from_idx").on(t.fromId, t.createdAt)],
 ).enableRLS();
+
+/**
+ * The founders wall on the landing site: the top players of the original
+ * Package (2021). Loaded by hand from the old data (never kept in this repo);
+ * `hidden` takes someone off the wall without losing their row.
+ */
+export const founder = pgTable("founder", {
+  id: serial("id").primaryKey(),
+  rank: integer("rank").notNull(),
+  nickname: text("nickname").notNull(),
+  /** An avatar from `config.avatars`, mapped from their old one. */
+  avatar: text("avatar"),
+  businesses: integer("businesses").notNull(),
+  bestLevel: integer("best_level").notNull(),
+  trades: integer("trades").notNull().default(0),
+  hidden: boolean("hidden").notNull().default(false),
+}).enableRLS();
+
+/**
+ * Ruins of 2021 (see packages/game/src/ruins.ts): one per H3 resolution-9 cell
+ * where two or more original players built. Loaded by hand from the old data.
+ * The first business built in the cell rebuilds it (`rebuilt_by`) and gets the salvage.
+ */
+export const ruin = pgTable(
+  "ruin",
+  {
+    id: serial("id").primaryKey(),
+    /** H3 resolution-9 cell, as a bigint. `lat`/`lng` is its centre. */
+    cell: bigint("cell", { mode: "bigint" }).notNull(),
+    lat: doublePrecision("lat").notNull(),
+    lng: doublePrecision("lng").notNull(),
+    /** How many 2021 businesses stood in the cell, and the highest level among them. */
+    businesses: integer("businesses").notNull(),
+    bestLevel: integer("best_level").notNull(),
+    rebuiltBy: uuid("rebuilt_by").references(() => player.id, { onDelete: "set null" }),
+    rebuiltAt: ts("rebuilt_at"),
+  },
+  (t) => [uniqueIndex("ruin_cell_idx").on(t.cell), index("ruin_lat_lng_idx").on(t.lat, t.lng)],
+).enableRLS();
