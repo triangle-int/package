@@ -32,7 +32,7 @@ import {
   setTradePrice,
   shopProfile,
   soloBuy,
-  soloCatalog,
+  soloCatalogWithRates,
   soloSell,
 } from "./markets";
 import { assertNotBanned } from "./player";
@@ -380,7 +380,7 @@ export const gameRoutes = {
       return buyTrade(tx, fx, user.id, id(), count(b.count), b.toMarketId == null ? undefined : int(b.toMarketId, "toMarketId", 1));
     }, t("trade_bought", (b) => ({ count: b.count, delivered: b.toMarketId != null }))),
   },
-  "/api/solo": { GET: read(() => soloCatalog()) },
+  "/api/solo": { GET: read(() => soloCatalogWithRates(db)) },
   "/api/solo/buy": {
     POST: act(async ({ tx, user, body }) => {
       const b = await body();
