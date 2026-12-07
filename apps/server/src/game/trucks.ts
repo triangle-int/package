@@ -9,8 +9,7 @@ import {
   truckRoute,
   validRoute,
   soloSellPrice,
-  saleExp,
-  unlocked,
+  tradeExp,
   nextStreak,
   streakBonus,
   type Discriminator,
@@ -83,12 +82,9 @@ export async function sendTruck(tx: Tx, fx: Effects, playerId: string, o: Order,
   const route = truckRoute(distance(from, to), o.type, o.count, await activeBoosters(tx, p.id), road?.metres);
   const now = new Date();
   const arrivesAt = new Date(now.getTime() + route.duration * 1000);
-  const racer = unlocked("orders", p.level);
-  if (o.contractId != null && !racer) fail("levelTooLow");
   if (o.contractId != null) await checkContract(tx, o.contractId, to, resource, o.count, arrivesAt);
   // A delivery that fits an open city order races for it even if it wasn't sent from the order.
-  const contractId =
-    o.contractId ?? (to.kind === "market" && racer ? await matchingContract(tx, to.id, resource, o.count, arrivesAt) : null);
+  const contractId = o.contractId ?? (to.kind === "market" ? await matchingContract(tx, to.id, resource, o.count, arrivesAt) : null);
   await charge(tx, p, route.cost);
   if (from.kind === "factory") await tickFactory(tx, from);
   if (from.kind === "market") await takeFromTrade(tx, p.id, from.id, resource, o.count, "incorrectInventory");
@@ -175,7 +171,7 @@ async function sellAtHub(tx: Tx, fx: Effects, ownerId: string, resource: string,
   const bonus = BigInt(Math.floor(Number(base) * streakBonus(streak)));
   await tx.update(player).set({ streak, streakAt: now }).where(eq(player.id, p.id));
   await credit(tx, p.id, base + bonus);
-  await giveExperience(tx, p, saleExp(Number(base + bonus)), fx);
+  await giveExperience(tx, p, tradeExp(item.level!), fx);
   return { earned: base + bonus, bonus, streak };
 }
 
