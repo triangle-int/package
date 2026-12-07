@@ -106,6 +106,13 @@
       "when": 1796604282637,
       "tag": "20261207004442_letter_offer",
       "breakpoints": true
+    },
+    {
+      "idx": 15,
+      "version": "7",
+      "when": 1796604523156,
+      "tag": "20261207004843_veterans",
+      "breakpoints": true
     }
   ]
 }

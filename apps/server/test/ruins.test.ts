@@ -3,11 +3,11 @@ import { eq } from "drizzle-orm";
 import { businessBuildCost, cellCenter, cellOf, cellsInRadius, config, ruinCellOf, ruinSalvage } from "@package/game";
 import { makeUser } from "./db";
 import { db } from "../src/db";
-import { founder, player, ruin } from "../src/db/schema";
+import { founder, player, ruin, veteran } from "../src/db/schema";
 import { createAccount, setLocation } from "../src/game/account";
 import { buildBusiness } from "../src/game/buildings";
 import { h3ToBig } from "../src/game/entities";
-import { founders, ruinsInView } from "../src/game/ruins";
+import { founders, ruinsInView, veterans } from "../src/game/ruins";
 import { inTx } from "../src/game/tx";
 
 const HOME = { lat: 42.8746, lng: 74.5698 }; // Bishkek, as in game.test.ts
@@ -64,5 +64,10 @@ describe("ruins of 2021", () => {
     ]);
     const wall = await founders(db);
     expect(wall.map((f) => f.nickname)).toEqual(["First", "Second"]);
+  });
+
+  test("the veterans wall lists every nickname A to Z", async () => {
+    await db.insert(veteran).values([{ nickname: "zed" }, { nickname: "Alpha" }, { nickname: "beta" }]);
+    expect(await veterans(db)).toEqual(["Alpha", "beta", "zed"]);
   });
 });

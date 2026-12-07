@@ -486,3 +486,11 @@ export const ruin = pgTable(
   },
   (t) => [uniqueIndex("ruin_cell_idx").on(t.cell), index("ruin_lat_lng_idx").on(t.lat, t.lng)],
 ).enableRLS();
+
+/**
+ * Everyone who played the original Package (2021), by nickname only, for the
+ * wall under the founders. Loaded by hand from the old data, like `founder`.
+ */
+export const veteran = pgTable("veteran", {
+  nickname: text("nickname").primaryKey(),
+}).enableRLS();
