@@ -112,24 +112,16 @@
 		map.addImage(name, g.getImageData(0, 0, px, px));
 	}
 
-	/** A small dark disc with an emoji on it: the resource a business needs for its next level. */
+	/** A bare emoji, no frame or background: the resource a business needs for its next level, or a cave digs. */
 	function needImage(name: string, char: string, px = 104) {
 		if (map.hasImage(name)) return;
 		const c = document.createElement('canvas');
 		c.width = c.height = px;
 		const g = c.getContext('2d')!;
-		const r = px / 2 - 3;
-		g.beginPath();
-		g.arc(px / 2, px / 2, r, 0, Math.PI * 2);
-		g.fillStyle = 'rgba(12, 14, 22, 0.88)';
-		g.fill();
-		g.lineWidth = 3;
-		g.strokeStyle = 'rgba(255, 255, 255, 0.55)';
-		g.stroke();
-		g.font = `${px * 0.6}px 'Apple Color Emoji', 'Segoe UI Emoji', 'Noto Color Emoji', sans-serif`;
+		g.font = `${px * 0.8}px 'Apple Color Emoji', 'Segoe UI Emoji', 'Noto Color Emoji', sans-serif`;
 		g.textAlign = 'center';
 		g.textBaseline = 'middle';
-		g.fillText(char, px / 2, px / 2 + px * 0.03);
+		g.fillText(char, px / 2, px / 2 + px * 0.04);
 		map.addImage(name, g.getImageData(0, 0, px, px), { pixelRatio: 2 });
 	}
 
@@ -403,7 +395,7 @@
 					'symbol-sort-key': ['get', 'sort']
 				}
 			});
-			// Your businesses wear a small badge with the resource their next level needs.
+			// Your businesses wear a small badge with the resource their next level needs; caves, the good they dig.
 			map.addLayer({
 				id: 'business-needs',
 				type: 'symbol',
@@ -657,15 +649,20 @@
 		if (!ready) return;
 		const myId = game.me?.id;
 		const now = Date.now();
-		// Caves show what they dig: free ones ringed white, yours amber, other players' dimmed.
+		// Caves are a ⛏️ disc: free ones ringed white, yours amber, other players' dimmed.
 		const caveState = (b: Building) => (!b.owner ? 'free' : b.owner.id === myId ? 'mine' : 'taken');
 		const list = game.buildings.map((b) => ({
 			b,
-			icon: b.kind === 'cave' ? `c:${b.resource}:${caveState(b)}` : 'b:' + buildingIcon({ ...b, mine: b.owner?.id === myId }, now)
+			icon: b.kind === 'cave' ? `c:${caveState(b)}` : 'b:' + buildingIcon({ ...b, mine: b.owner?.id === myId }, now)
 		}));
 		// What each of your businesses needs right now to reach its next level.
+		// A cave wears the same badge with the good it digs.
 		const needOf = (b: Building) =>
-			b.kind === 'business' && b.owner?.id === myId && b.upgrade1 && b.level < businessMaxLevel ? b.upgrade1 : null;
+			b.kind === 'cave'
+				? b.resource
+				: b.kind === 'business' && b.owner?.id === myId && b.upgrade1 && b.level < businessMaxLevel
+					? b.upgrade1
+					: null;
 		for (const b of game.buildings) {
 			const n = needOf(b);
 			if (n) needImage('need:' + n, emoji(n));
@@ -674,7 +671,7 @@
 		const drawn = (b: Building) => b.kind === 'gas_station' || b.kind === 'cave';
 		for (const { b, icon } of list) {
 			if (b.kind === 'gas_station') discImage(icon, '⛽', b.owner?.id === myId);
-			if (b.kind === 'cave') discImage(icon, emoji(b.resource ?? ''), caveState(b) === 'mine', caveState(b) === 'taken');
+			if (b.kind === 'cave') discImage(icon, '⛏️', caveState(b) === 'mine', caveState(b) === 'taken');
 		}
 		Promise.all(list.map(({ b, icon }) => (drawn(b) ? null : ensureImage(icon, buildingImage(icon.slice(2)))))).then(() =>
 			source('buildings')?.setData(
