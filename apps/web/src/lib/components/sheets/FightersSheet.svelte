@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { slidingTabs } from '#lib/tabs.ts';
 	import { untrack } from 'svelte';
 	import { fighterByName, type FighterDef } from '@package/game';
 	import { get } from '#lib/api.ts';
@@ -30,7 +31,7 @@
 </script>
 
 <Sheet title="Team">
-	<div class="tabs">
+	<div class="tabs" use:slidingTabs>
 		<button class:on={current === 'roster'} onclick={() => (current = 'roster')}>Team</button>
 		<button class:on={current === 'fights'} onclick={() => (current = 'fights')}>Takeovers</button>
 	</div>

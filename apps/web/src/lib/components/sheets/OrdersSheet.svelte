@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { slidingTabs } from '#lib/tabs.ts';
 	import { untrack } from 'svelte';
 	import { BOARDS, CONTRACT, type Board } from '@package/game';
 	import { get } from '#lib/api.ts';
@@ -50,7 +51,7 @@
 </script>
 
 <Sheet title={tab === 'orders' ? 'City orders' : 'Leaderboard'}>
-	<div class="tabs">
+	<div class="tabs" use:slidingTabs>
 		<button class:on={tab === 'orders'} onclick={() => (tab = 'orders')}>🏁 Orders</button>
 		<button class:on={tab === 'board'} onclick={() => (tab = 'board')}>🏆 This week</button>
 	</div>

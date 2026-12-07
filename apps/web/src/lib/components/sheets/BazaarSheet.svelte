@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { slidingTabs } from '#lib/tabs.ts';
 	import { untrack } from 'svelte';
 	import { resources } from '@package/game';
 	import { get, post } from '#lib/api.ts';
@@ -97,7 +98,7 @@
 </script>
 
 <Sheet title="Bazaar">
-	<div class="tabs">
+	<div class="tabs" use:slidingTabs>
 		<button class:on={tab === 'feed'} onclick={() => (tab = 'feed')}>Feed</button>
 		<button class:on={tab === 'shops'} onclick={() => (tab = 'shops')}>Shops</button>
 		<button class:on={tab === 'orders'} onclick={() => (tab = 'orders')}>Orders</button>

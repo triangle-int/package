@@ -5,6 +5,7 @@
 	import { viewport } from '#lib/viewport.svelte.ts';
 	import { hubs, hubTabsFor, type HubTab } from '#lib/hubs.ts';
 	import { tutorial } from '#lib/tutorial.svelte.ts';
+	import { slidingTabs } from '#lib/tabs.ts';
 
 	// `bare`: no title bar; a round close button floats above the sheet instead (the taxi screen).
 	let {
@@ -145,7 +146,7 @@
 			<button class="back secondary" onclick={() => game.back()}>Back</button>
 		{/if}
 		{#if hub}
-			<nav class="hub" aria-label={title}>
+			<nav class="hub" aria-label={title} use:slidingTabs={`hub-${hub}`}>
 				{#each hubs[hub] as t (t.kind)}
 					<button
 						class:on={t.kind === game.panel?.kind}
@@ -240,6 +241,13 @@
 		background: var(--raised);
 		box-shadow: var(--raised-shadow);
 		color: var(--c-text);
+	}
+	.hub:global(.slide) button.on {
+		background: none;
+		box-shadow: none;
+	}
+	.hub button {
+		transition: color 0.2s ease;
 	}
 	.hub button.hint {
 		color: var(--c-amber);
