@@ -181,6 +181,8 @@
 			zoom: game.position ? 15 : 11,
 			pitch: game.position ? PITCH : 0,
 			maxPitch: 65,
+			// No double-tap zoom: taps collect businesses, and a quick second tap shouldn't zoom in.
+			doubleClickZoom: false,
 			minZoom: 1,
 			attributionControl: { compact: true }
 		});
