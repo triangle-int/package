@@ -41,8 +41,10 @@ const post = (id: number) => ({
 	createdAt: iso(-3600e3), onSale: true, livePrice: 230, liveCount: 20, slot: 'organic', promoted: false,
 	author: { ...other, ...stats, following: false }
 });
+// Long Russian market names, as in Moscow: rows must grow or cut them, never overlap.
+const LONG = 'Рыбный торговый комплекс "Пятницкий"';
 const contract = (id: number) => ({
-	id, marketId: 5, market: 'Danilovsky Market', ...off(0.0004, 0.0028), resource: 'wheel', count: 50, reward: 12000, points: 10, exp: 10,
+	id, marketId: 5, market: id === 2 ? LONG : 'Danilovsky Market', ...off(0.0004, 0.0028), resource: 'wheel', count: 50, reward: 12000, points: 10, exp: 10,
 	postedAt: iso(-60e3), endsAt: iso(30 * 60e3), racers: 1, myEta: null
 });
 const market = { id: 5, name: 'Danilovsky Market', lat: 0, lng: 0, cityId: 20, city: 'Moscow' };
@@ -115,7 +117,11 @@ export function api(url: string): unknown {
 			buildings: 7, trucks: 2, shop: { rating: 4.6, ratings: 9, sales: 12, listed: 3, goods: [] }, followers: 3, following: false,
 			dealsTogether: 1, blocked: false
 		};
-	if (p === '/api/contracts') return { open: [contract(1), contract(2), contract(3)], won: [], seasonEndsAt: iso(3 * 86400e3) };
+	if (p === '/api/contracts') return { open: [contract(1), contract(2), contract(3)], won: [1, 2, 3, 4].map((i) => ({
+				id: i, winnerId: 'u2', nickname: 'Niels', avatar: '🦊', mine: i === 1, resource: 'radio', count: 400,
+				market: i % 2 ? LONG : 'Кунцевский рынок', reward: 140000, wonAt: iso(-i * 3600e3)
+			})),
+			seasonEndsAt: iso(3 * 86400e3) };
 	if (p === '/api/season')
 		return {
 			season: 's1', endsAt: iso(3 * 86400e3), board: u.searchParams.get('board') ?? 'orders',

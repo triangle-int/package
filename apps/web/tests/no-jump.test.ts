@@ -134,6 +134,13 @@ test.describe('sheets keep still while their data loads', () => {
 				.map((f, i) => ({ f, prev: settled[i - 1] }))
 				.filter(({ f, prev }) => prev && Math.abs(f.top - prev.top) > 1)
 				.map(({ f, prev }) => `\n  at ${Math.round(f.t)}ms ${Math.round(prev.top)}px -> ${Math.round(f.top)}px\n    before: ${prev.parts}\n    after:  ${f.parts}`);
+			// No row is squashed below its content (lines overlapping each other).
+			const squashed = await page.evaluate(() =>
+				[...document.querySelectorAll('section.sheet .body > *')]
+					.filter((e) => e.scrollHeight > e.clientHeight + 1 && getComputedStyle(e).overflowY !== 'auto')
+					.map((e) => `${e.tagName.toLowerCase()}.${String(e.className).split(' ')[0]} ${e.clientHeight}px < ${e.scrollHeight}px`)
+			);
+			expect(squashed, 'rows squashed below their content').toEqual([]);
 			expect(Math.max(...tops) - Math.min(...tops), `title bar moved (start ${tops[0]}px): ${moves.join(', ')}`).toBeLessThanOrEqual(1);
 		});
 	}

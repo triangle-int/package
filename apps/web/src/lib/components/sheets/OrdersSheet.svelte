@@ -25,6 +25,7 @@
 		get<typeof data>('/api/contracts').then((d) => {
 			data = d;
 			game.contracts = d!.open;
+			sawCount('won', d!.won.length);
 		}, (e) => game.fail(e));
 	});
 	$effect(() => {
@@ -100,6 +101,17 @@
 			</div>
 		{/each}
 
+		{#if !data}
+			<!-- Winners load with the fresh list: hold their place so the sheet doesn't grow under the thumb. -->
+			{#if lastCount('won', 6)}<h3 class="sk">Latest winners</h3>{/if}
+			{#each { length: lastCount('won', 6) } as _, i (i)}
+				<div class="line sk">
+					<span class="ava"></span>
+					<span class="grow"><b>Player</b><small class="one">$10K, 10 📦 to Market</small></span>
+					<small>1h ago</small>
+				</div>
+			{/each}
+		{/if}
 		{#if data?.won.length}
 			<h3>Latest winners</h3>
 			{#each data.won as w (w.id)}
@@ -107,7 +119,7 @@
 					<img class="ava" src={avatarImage(w.avatar)} alt="" />
 					<span class="grow">
 						<b>{w.mine ? 'You' : w.nickname}</b>
-						<small>{num(w.count)} {emoji(w.resource)} to {w.market ?? 'a market'}, ${num(w.reward)}</small>
+						<small class="one">${num(w.reward)}, {num(w.count)} {emoji(w.resource)} to {w.market ?? 'a market'}</small>
 					</span>
 					<small>{ago(w.wonAt, now)}</small>
 				</button>
@@ -210,8 +222,13 @@
 	.grow b {
 		text-transform: capitalize;
 	}
+	/* Long market names ("Рыбный торговый комплекс ...") stay on one line. */
 	.where {
 		align-self: flex-start;
+		max-width: 100%;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
 		padding: 0;
 		min-height: 0;
 		font-size: var(--t-xs);
@@ -231,6 +248,15 @@
 	.pay {
 		color: var(--c-amber);
 		font-weight: 700;
+	}
+	.grow b {
+		overflow-wrap: anywhere;
+	}
+	/* One line, cut with an ellipsis: long market names don't make some rows taller. */
+	small.one {
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
 	}
 	small {
 		color: var(--c-text-2);
