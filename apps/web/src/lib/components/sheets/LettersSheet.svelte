@@ -1,10 +1,10 @@
 <script lang="ts">
 	import { untrack } from 'svelte';
-	import { CHAT_FREE_TEXT_LEVEL, LETTER_MAX_LENGTH } from '@package/game';
+	import { CHAT_FREE_TEXT_LEVEL, LETTER_MAX_LENGTH, itemByName, soloBuyPrice, soloSellPrice } from '@package/game';
 	import { get, post } from '#lib/api.ts';
 	import { game } from '#lib/game.svelte.ts';
-	import { ago } from '#lib/format.ts';
-	import type { Letter, LetterThread } from '#lib/types.ts';
+	import { ago, emoji, itemLabel, num } from '#lib/format.ts';
+	import type { Letter, LetterThread, MarketGoods } from '#lib/types.ts';
 	import Sheet from '../Sheet.svelte';
 	import Ava from './bazaar/Ava.svelte';
 
@@ -46,6 +46,50 @@
 			scrollDown();
 		}
 	});
+
+	// A deal answered (by them or me): show its new state.
+	$effect(() => {
+		const l = game.changedLetter;
+		if (!l) return;
+		untrack(() => (list = list.map((x) => (x.id === l.id ? l : x))));
+	});
+
+	// ---- Offer a deal: goods from your stock in a market, a count and a price.
+	let offering = $state(false);
+	let pick = $state<MarketGoods | null>(null);
+	let count = $state(1);
+	let price = $state(1);
+	const stock = $derived((game.me?.inventory.market ?? []).filter((g) => g.count > 0));
+	const fair = (name: string) => {
+		const i = itemByName.get(name);
+		return i?.group != null && i.level != null ? Math.round((soloSellPrice(i.group, i.level) + soloBuyPrice(i.group, i.level)) / 2) : 10;
+	};
+	function choose(g: MarketGoods) {
+		pick = g;
+		count = g.count;
+		price = g.price > 0 ? g.price : fair(g.name);
+	}
+	const okOffer = $derived(!!pick && count >= 1 && count <= pick.count && price >= 1 && Number.isInteger(count) && Number.isInteger(price));
+	async function sendOffer() {
+		if (!okOffer || sending || !id || !pick) return;
+		sending = true;
+		try {
+			const l = await post<Letter>(`/api/letters/${id}`, { text: text.trim(), offer: { tradeId: pick.id, count, price } });
+			text = '';
+			offering = false;
+			pick = null;
+			if (!list.some((x) => x.id === l.id)) list = [...list, l];
+			scrollDown();
+		} catch (err) {
+			game.fail(err);
+		}
+		sending = false;
+	}
+	async function answer(l: Letter, a: 'accept' | 'decline' | 'withdraw') {
+		const ok = a === 'accept' ? `🤝 Deal! ${l.offer!.count} ${emoji(l.offer!.name)} on the way to your market` : a === 'decline' ? 'Declined' : 'Offer taken back';
+		const r = await game.act(post<Letter>(`/api/letters/offer/${l.id}`, { answer: a }), ok, a === 'accept' ? 'notification' : undefined);
+		if (r) list = list.map((x) => (x.id === r.id ? r : x));
+	}
 
 	function scrollDown() {
 		queueMicrotask(() => requestAnimationFrame(() => scroller?.scrollTo({ top: scroller.scrollHeight })));
@@ -90,7 +134,7 @@
 						</span>
 						<span class="mid">
 							<b>{t.player.nickname}</b>
-							<small>{t.last.mine ? 'You: ' : ''}{t.last.text}</small>
+							<small>{t.last.mine ? 'You: ' : ''}{t.last.text || '🤝 Offer'}</small>
 						</span>
 						<span class="end">
 							<small>{ago(new Date(t.last.sentAt).toISOString())}</small>
@@ -104,19 +148,76 @@
 		<div class="talk" bind:this={scroller}>
 			{#each list as l (l.id)}
 				{@const mine = l.from.id === game.me?.id}
-				<div class="letter" class:mine>
-					{l.text}
+				<div class="letter" class:mine class:deal={!!l.offer}>
+					{#if l.offer}
+						{@const o = l.offer}
+						<div class="offer">
+							<span class="big">{emoji(o.name)}</span>
+							<span class="what">
+								<b>{num(o.count)} {itemLabel(o.name)}</b>
+								<small>${num(o.price)} each, in {o.market ?? 'a market'}</small>
+							</span>
+							<b class="total">${num(o.count * o.price)}</b>
+						</div>
+						{#if o.status === 'open' && !mine && !inAir(l)}
+							<div class="answer">
+								<button onclick={() => answer(l, 'accept')}>🤝 Buy for ${num(o.count * o.price)}</button>
+								<button class="secondary" onclick={() => answer(l, 'decline')}>Decline</button>
+							</div>
+							<small class="note">The goods travel to your market.</small>
+						{:else if o.status === 'open' && mine}
+							<small class="note">Waiting for their answer <button class="link" onclick={() => answer(l, 'withdraw')}>Take back</button></small>
+						{:else if o.status === 'accepted'}
+							<small class="note ok">✅ Deal done</small>
+						{:else if o.status === 'declined'}
+							<small class="note">Declined</small>
+						{:else if o.status === 'withdrawn'}
+							<small class="note">Taken back</small>
+						{/if}
+					{/if}
+					{#if l.text}<span class="words">{l.text}</span>{/if}
 					{#if mine && inAir(l)}<small class="air">✉️ flying...</small>{/if}
 				</div>
 			{:else}
 				<p class="muted">Write the first letter. It flies to them across the map. ✉️</p>
 			{/each}
 		</div>
+		{#if canWrite && offering}
+			<div class="composer">
+				{#if !stock.length}
+					<p class="muted">You have no goods in markets yet. Send a truck to a market first. 🚚</p>
+				{:else}
+					<div class="goods">
+						{#each stock as g (g.id)}
+							<button class="good secondary" class:on={pick?.id === g.id} onclick={() => choose(g)}>
+								<span class="big">{emoji(g.name)}</span>
+								<small>{num(g.count)}</small>
+							</button>
+						{/each}
+					</div>
+					{#if pick}
+						<p class="picked">{emoji(pick.name)} {itemLabel(pick.name)} <span class="muted">in {pick.market ?? 'a market'}</span></p>
+						<div class="nums">
+							<label><span>Count</span><input type="number" min="1" max={pick.count} bind:value={count} /></label>
+							<label><span>$ each</span><input type="number" min="1" bind:value={price} /></label>
+							<span class="sum"><span>Total</span><b>${num((count || 0) * (price || 0))}</b></span>
+						</div>
+					{:else}
+						<p class="muted">Pick what to offer.</p>
+					{/if}
+				{/if}
+				<div class="answer">
+					<button disabled={!okOffer || sending} onclick={sendOffer}>🤝 Send offer</button>
+					<button class="secondary" onclick={() => ((offering = false), (pick = null))}>Cancel</button>
+				</div>
+			</div>
+		{/if}
 		{#if canWrite}
-			<form class="write" onsubmit={send}>
+			<form class="write" onsubmit={offering ? (e) => (e.preventDefault(), sendOffer()) : send}>
+				{#if !offering}<button type="button" class="deal-btn secondary" aria-label="Offer a deal" onclick={() => (offering = true)}>🤝</button>{/if}
 				<label for="letter-text" class="hidden">Letter</label>
-				<input id="letter-text" bind:value={text} maxlength={LETTER_MAX_LENGTH} placeholder="Write a letter" autocomplete="off" enterkeyhint="send" />
-				<button type="submit" disabled={!text.trim() || sending}>Send</button>
+				<input id="letter-text" bind:value={text} maxlength={LETTER_MAX_LENGTH} placeholder={offering ? 'Add a note (optional)' : 'Write a letter'} autocomplete="off" enterkeyhint="send" />
+				{#if !offering}<button type="submit" disabled={!text.trim() || sending}>Send</button>{/if}
 			</form>
 		{:else}
 			<p class="muted">You can write letters from Level {CHAT_FREE_TEXT_LEVEL + 1}.</p>
@@ -205,7 +306,6 @@
 		background: var(--c-raised-hi);
 		font-size: var(--t-md);
 		line-height: 1.35;
-		white-space: pre-wrap;
 		overflow-wrap: anywhere;
 	}
 	.letter.mine {
@@ -213,6 +313,131 @@
 		border-radius: 16px 16px 4px 16px;
 		background: #3a2c17;
 		color: var(--c-amber-soft);
+	}
+	.letter.deal {
+		min-width: 230px;
+	}
+	.offer {
+		display: flex;
+		align-items: center;
+		gap: var(--s-3);
+	}
+	.big {
+		font-size: 26px;
+		line-height: 1;
+	}
+	.what {
+		flex: 1;
+		display: flex;
+		flex-direction: column;
+		gap: 1px;
+	}
+	.what small,
+	.note {
+		color: var(--c-text-2);
+		font-size: var(--t-xs);
+	}
+	.total {
+		color: var(--c-amber);
+	}
+	.note {
+		display: block;
+		margin-top: 6px;
+	}
+	.note.ok {
+		color: var(--c-good);
+	}
+	.note .link {
+		font-size: var(--t-xs);
+		color: var(--c-text);
+		text-decoration: underline;
+		margin-left: 6px;
+	}
+	.words {
+		display: block;
+		white-space: pre-wrap;
+	}
+	.deal .words {
+		margin-top: 6px;
+	}
+	.answer {
+		display: flex;
+		gap: var(--s-2);
+		margin-top: var(--s-2);
+	}
+	.answer button {
+		flex: 1;
+		min-height: 38px;
+		border-radius: var(--r-pill);
+	}
+	.answer button.secondary {
+		flex: none;
+		padding: 0 14px;
+	}
+	.composer {
+		padding: var(--s-3);
+		margin-bottom: var(--s-2);
+		border-radius: var(--r-lg, 16px);
+		background: var(--tile);
+	}
+	.goods {
+		display: flex;
+		gap: var(--s-2);
+		overflow-x: auto;
+		padding-bottom: 2px;
+	}
+	.good {
+		flex: none;
+		display: flex;
+		flex-direction: column;
+		align-items: center;
+		gap: 2px;
+		width: 56px;
+		padding: 6px 0;
+	}
+	.good small {
+		font-size: var(--t-xs);
+		color: var(--c-text-2);
+	}
+	.good.on {
+		box-shadow: inset 0 0 0 2px var(--c-amber);
+	}
+	.picked {
+		margin: var(--s-2) 0 var(--s-1);
+		font-weight: 600;
+	}
+	.nums {
+		display: flex;
+		gap: var(--s-2);
+		align-items: flex-end;
+	}
+	.nums label,
+	.sum {
+		display: flex;
+		flex-direction: column;
+		gap: 2px;
+		font-size: var(--t-xs);
+		color: var(--c-text-2);
+	}
+	.nums input {
+		width: 84px;
+	}
+	.sum {
+		margin-left: auto;
+		align-items: flex-end;
+	}
+	.sum b {
+		font-size: var(--t-md);
+		color: var(--c-amber);
+	}
+	.deal-btn {
+		flex: none;
+		width: 34px;
+		min-height: 34px;
+		padding: 0;
+		margin-left: -10px;
+		border-radius: 50%;
+		font-size: 17px;
 	}
 	.air {
 		display: block;

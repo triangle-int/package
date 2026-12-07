@@ -24,7 +24,7 @@ import { buildSnapshot } from "../src/game/live";
 import { playersInView } from "../src/game/presence";
 import { blockedIds, playerCard, report, resetChat, say, setBlock } from "../src/game/chat";
 import { playerReport } from "../src/db/schema";
-import { letterbox, letters, resetLetters, sendLetter } from "../src/game/letters";
+import { answerOffer, letterbox, letters, resetLetters, sendLetter } from "../src/game/letters";
 import { socketClosed, socketOpened } from "../src/game/events";
 
 const HOME = { lat: 42.8746, lng: 74.5698 }; // Bishkek
@@ -791,5 +791,41 @@ describe("letters", () => {
     resetLetters();
     expect(await code(sendLetter(a, b, "hello?"))).toBe("theyBlocked");
     expect(await code(sendLetter(b, a, "hello?"))).toBe("youBlocked");
+  });
+  test("a deal in a letter: accept pays the agreed price and ships the goods, then it is closed", async () => {
+    resetLetters();
+    await seedTestMarkets();
+    const [a, b, c] = [await newPlayer(), await newPlayer(), await newPlayer()];
+    await db.update(player).set({ level: 2 }).where(inArray(player.id, [a, b, c]));
+    const bazaar = (await db.select({ id: building.id }).from(building).where(eq(building.name, "Bishkek Bazaar")))[0];
+    const res = resourcesOfLevel(1)[0];
+    await inTx((tx) => addToTrade(tx, a, bazaar.id, res.name, 10, 0));
+    const [t] = await db.select().from(trade).where(eq(trade.ownerId, a));
+    expect(await code(sendLetter(b, a, "", { tradeId: t.id, count: 1, price: 5 }))).toBe("tradeNotFound");
+    resetLetters();
+    expect(await code(sendLetter(a, b, "", { tradeId: t.id, count: 11, price: 5 }))).toBe("notEnoughResources");
+    resetLetters();
+    const l = await sendLetter(a, b, "For you", { tradeId: t.id, count: 4, price: 15 });
+    expect(l.offer).toMatchObject({ name: res.name, count: 4, price: 15, market: "Bishkek Bazaar", status: "open" });
+    // Only the receiver answers; only the sender withdraws.
+    expect(await code(inTx((tx, fx) => answerOffer(tx, fx, c, l.id, "accept")))).toBe("offerNotFound");
+    expect(await code(inTx((tx, fx) => answerOffer(tx, fx, a, l.id, "accept")))).toBe("offerNotFound");
+    expect(await code(inTx((tx, fx) => answerOffer(tx, fx, b, l.id, "withdraw")))).toBe("offerNotFound");
+    await setMoney(b, 1000);
+    const before = await money(a);
+    const done = await inTx((tx, fx) => answerOffer(tx, fx, b, l.id, "accept"));
+    expect(done.offer).toMatchObject({ status: "accepted" });
+    expect(done.offer!.orderId).toBeGreaterThan(0);
+    expect(await money(a)).toBe(before + 60n);
+    expect(await money(b)).toBe(940n);
+    expect((await db.select().from(trade).where(eq(trade.id, t.id)))[0].count).toBe(6n);
+    expect(await code(inTx((tx, fx) => answerOffer(tx, fx, b, l.id, "accept")))).toBe("offerClosed");
+    expect((await letters(db, b, a)).letters[0].offer!.status).toBe("accepted");
+
+    // A second offer the sender takes back.
+    resetLetters();
+    const l2 = await sendLetter(a, b, null, { tradeId: t.id, count: 6, price: 20 });
+    expect(l2.text).toBe("");
+    expect((await inTx((tx, fx) => answerOffer(tx, fx, a, l2.id, "withdraw"))).offer!.status).toBe("withdrawn");
   });
 });

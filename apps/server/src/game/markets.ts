@@ -447,12 +447,31 @@ export async function buyTrade(tx: Tx, fx: Effects, playerId: string, id: number
   const p = await lockPlayer(tx, playerId);
   const [t] = await tx.select().from(trade).where(eq(trade.id, id)).for("update");
   if (!t || t.price <= 0 || !t.marketId) fail("tradeNotFound", 404);
+  return sellFromTrade(tx, fx, p, t!, count, t!.price, toMarketId);
+}
+
+/**
+ * Moves `count` goods from a seller's stock in a market to the buyer at `price` each:
+ * the buyer pays, the seller is paid, and the goods travel to the buyer's market.
+ * Used by the Bazaar (listed price) and by deals agreed in letters (agreed price).
+ * The buyer's and trade's rows must already be locked.
+ */
+export async function sellFromTrade(
+  tx: Tx,
+  fx: Effects,
+  p: Awaited<ReturnType<typeof lockPlayer>>,
+  t: typeof trade.$inferSelect,
+  count: number,
+  price: number,
+  toMarketId?: number,
+) {
+  if (!t.marketId) fail("tradeNotFound", 404);
   if (t.ownerId === p.id) fail("ownTrade");
   if (t.count < BigInt(count)) fail("notEnoughResources");
   const to = toMarketId ? await getMarketRow(tx, toMarketId) : (await homeMarket(tx, p.id))[0];
   if (!to) fail("marketNotFound", 404);
   const from = await getMarketRow(tx, t.marketId!);
-  const cost = BigInt(count) * BigInt(t.price);
+  const cost = BigInt(count) * BigInt(price);
   await charge(tx, p, cost);
   await tx.update(trade).set({ count: sql`${trade.count} - ${count}` }).where(eq(trade.id, t.id));
   await credit(tx, t.ownerId, cost);
@@ -466,7 +485,7 @@ export async function buyTrade(tx: Tx, fx: Effects, playerId: string, id: number
       sellerId: t.ownerId,
       name: t.name,
       count: BigInt(count),
-      price: t.price,
+      price,
       fromMarketId: from.id,
       toMarketId: to.id,
       mode: plan.mode,

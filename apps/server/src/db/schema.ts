@@ -409,6 +409,17 @@ export const playerReport = pgTable(
   (t) => [index("player_report_target_idx").on(t.targetId, t.createdAt), uniqueIndex("player_report_once_idx").on(t.reporterId, t.targetId)],
 ).enableRLS();
 
+export type LetterOffer = {
+  tradeId: number;
+  name: string;
+  count: number;
+  price: number;
+  marketId: number;
+  market: string | null;
+  status: "open" | "accepted" | "declined" | "withdrawn";
+  orderId?: number;
+};
+
 /**
  * A private letter between two players. It flies across the map from where the
  * sender was to where the receiver is, landing at `arrivesAt`.
@@ -431,6 +442,8 @@ export const letter = pgTable(
     createdAt: ts("created_at").notNull().defaultNow(),
     arrivesAt: ts("arrives_at").notNull(),
     readAt: ts("read_at"),
+    /** A deal: the sender offers goods from their stock in a market at an agreed price. */
+    offer: jsonb("offer").$type<LetterOffer>(),
   },
   (t) => [index("letter_to_idx").on(t.toId, t.createdAt), index("letter_from_idx").on(t.fromId, t.createdAt)],
 ).enableRLS();

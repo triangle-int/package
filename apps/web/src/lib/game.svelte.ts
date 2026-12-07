@@ -1,4 +1,4 @@
-import { areasForView, BOOSTER, BUBBLE_MS, inPlayArea, type QuickLine, type PlayArea, decodePath, pathStops, travelPosition } from '@package/game';
+import { areasForView, BOOSTER, BUBBLE_MS, itemByName, inPlayArea, type QuickLine, type PlayArea, decodePath, pathStops, travelPosition } from '@package/game';
 import { supabase } from './auth';
 import { ApiError, get, post } from './api';
 import { errorText } from './errors';
@@ -52,6 +52,8 @@ class Game {
 	landed = $state<Letter | null>(null);
 	/** Every letter as it's sent or lands, so an open conversation can add it. */
 	lastLetter = $state<Letter | null>(null);
+	/** A deal in a letter that was answered, so an open conversation can update it. */
+	changedLetter = $state<Letter | null>(null);
 	/** Zoomed out: every building in the view, merged into dots of [lng, lat, buildings, mine, markets]. */
 	far = $state<FarDot[]>([]);
 	/** Pixels at the bottom of the screen covered by UI, so the map centres above them. */
@@ -423,6 +425,14 @@ class Game {
 			case 'letter':
 				this.letterSent(data);
 				break;
+			case 'letterChanged': {
+				const l = data as Letter;
+				this.changedLetter = l;
+				// Someone answered my offer.
+				if (l.from.id === this.me?.id && l.offer?.status === 'accepted') this.toast(`🤝 Deal! ${l.offer.count} ${itemByName.get(l.offer.name)?.emoji ?? l.offer.name} sold`, 'good');
+				if (l.from.id === this.me?.id && l.offer?.status === 'declined') this.toast('Your offer was declined');
+				break;
+			}
 			case 'playerLeft':
 				this.players = this.players.filter((p) => p.id !== data.id);
 				break;

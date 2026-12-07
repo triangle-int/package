@@ -1,10 +1,12 @@
 import { and, desc, eq, inArray, isNull, lte, or, sql } from "drizzle-orm";
-import { CHAT_FREE_TEXT_LEVEL, LETTER_MAX_LENGTH, censor, distance, letterFlightMs } from "@package/game";
-import { db, type Q } from "../db";
-import { letter, player, playerBlock } from "../db/schema";
+import { CHAT_FREE_TEXT_LEVEL, LETTER_MAX_LENGTH, censor, distance, itemByName, letterFlightMs } from "@package/game";
+import { db, type Q, type Tx } from "../db";
+import { building, letter, player, playerBlock, trade, type LetterOffer } from "../db/schema";
 import { fail } from "../http";
 import { notify, onlinePlayers, toUser } from "./events";
-import { assertNotBanned } from "./player";
+import { sellFromTrade } from "./markets";
+import { assertNotBanned, lockPlayer } from "./player";
+import type { Effects } from "./tx";
 import { playerNow } from "./travel";
 
 const LETTER_COOLDOWN_MS = 1_500;
@@ -29,6 +31,7 @@ export type Letter = {
   sentAt: number;
   arrivesAt: number;
   read: boolean;
+  offer: LetterOffer | null;
 };
 
 const shape = (r: typeof letter.$inferSelect, from: Who): Letter => ({
@@ -41,19 +44,34 @@ const shape = (r: typeof letter.$inferSelect, from: Who): Letter => ({
   sentAt: r.createdAt.getTime(),
   arrivesAt: r.arrivesAt.getTime(),
   read: r.readAt != null,
+  offer: r.offer ?? null,
 });
 
 /**
  * Send a letter: it takes off from where you are and flies to where they are
  * (both players see it on their maps), landing after a few seconds.
  */
-export async function sendLetter(userId: string, toId: string, raw: unknown) {
+export type OfferIn = { tradeId: number; count: number; price: number };
+
+export async function sendLetter(userId: string, toId: string, raw: unknown, offerIn?: OfferIn) {
   if (userId === toId) fail("ownPlayer");
   const now = Date.now();
   if (now - (lastSent.get(userId) ?? 0) < LETTER_COOLDOWN_MS) fail("chatTooFast", 429);
-  if (typeof raw !== "string") fail("invalid_text", 400);
-  const text = censor(clean(raw as string));
-  if (!text) fail("invalid_text", 400);
+  if (raw != null && typeof raw !== "string") fail("invalid_text", 400);
+  const text = censor(clean((raw as string | null) ?? ""));
+  if (!text && !offerIn) fail("invalid_text", 400);
+  // A deal: goods from your own stock in a market, at a price you set for them.
+  let offer: LetterOffer | null = null;
+  if (offerIn) {
+    const [t] = await db
+      .select({ id: trade.id, ownerId: trade.ownerId, name: trade.name, count: trade.count, marketId: trade.marketId, market: building.name })
+      .from(trade)
+      .leftJoin(building, eq(building.id, trade.marketId))
+      .where(eq(trade.id, offerIn.tradeId));
+    if (!t || t.ownerId !== userId || !t.marketId) fail("tradeNotFound", 404);
+    if (t!.count < BigInt(offerIn.count)) fail("notEnoughResources");
+    offer = { tradeId: t!.id, name: t!.name, count: offerIn.count, price: offerIn.price, marketId: t!.marketId!, market: t!.market, status: "open" };
+  }
   await assertNotBanned(db, userId);
   const people = await db.select({ id: player.id, nickname: player.nickname, avatar: player.avatar, level: player.level }).from(player).where(inArray(player.id, [userId, toId]));
   const me = people.find((p) => p.id === userId);
@@ -77,13 +95,16 @@ export async function sendLetter(userId: string, toId: string, raw: unknown) {
   const flight = letterFlightMs(distance(a!.at, b!.at));
   const [row] = await db
     .insert(letter)
-    .values({ fromId: userId, toId, text, fromLat: a!.at.lat, fromLng: a!.at.lng, toLat: b!.at.lat, toLng: b!.at.lng, arrivesAt: new Date(now + flight) })
+    .values({ fromId: userId, toId, text, offer, fromLat: a!.at.lat, fromLng: a!.at.lng, toLat: b!.at.lat, toLng: b!.at.lng, arrivesAt: new Date(now + flight) })
     .returning();
   const out = shape(row!, { id: me!.id, nickname: me!.nickname, avatar: me!.avatar });
   toUser(toId, "letter", out);
   toUser(userId, "letter", out);
   // Not in the game: a push / Telegram message instead.
-  if (!onlinePlayers().has(toId)) notify(toId, `✉️ Letter from ${me!.nickname}`, text.slice(0, 140));
+  if (!onlinePlayers().has(toId)) {
+    if (offer) notify(toId, `🤝 Offer from ${me!.nickname}`, `${offer.count} ${itemByName.get(offer.name)?.emoji ?? offer.name} for $${offer.price} each. ${text}`.trim().slice(0, 140));
+    else notify(toId, `✉️ Letter from ${me!.nickname}`, text.slice(0, 140));
+  }
   return out;
 }
 
@@ -129,6 +150,37 @@ export async function letters(q: Q, userId: string, otherId: string) {
     .set({ readAt: new Date() })
     .where(and(eq(letter.toId, userId), eq(letter.fromId, otherId), isNull(letter.readAt), lte(letter.arrivesAt, new Date())));
   return { player: who.get(otherId)!, letters: rows.reverse().map((r) => shape(r, who.get(r.fromId)!)) };
+}
+
+/**
+ * Answer a deal in a letter. The receiver accepts (pays the agreed price, and the goods
+ * travel to their market like a Bazaar order) or declines; the sender can withdraw it.
+ * Both players see the letter change.
+ */
+export async function answerOffer(tx: Tx, fx: Effects, userId: string, letterId: number, answer: "accept" | "decline" | "withdraw") {
+  const [l] = await tx.select().from(letter).where(eq(letter.id, letterId)).for("update");
+  const o = l?.offer;
+  if (!l || !o) fail("offerNotFound", 404);
+  if (answer === "withdraw" ? l!.fromId !== userId : l!.toId !== userId) fail("offerNotFound", 404);
+  if (o!.status !== "open") fail("offerClosed");
+  let next: LetterOffer;
+  if (answer === "accept") {
+    const p = await lockPlayer(tx, userId);
+    const [t] = await tx.select().from(trade).where(eq(trade.id, o!.tradeId)).for("update");
+    if (!t || t.ownerId !== l!.fromId) fail("offerGone");
+    if (t!.count < BigInt(o!.count)) fail("offerGone");
+    const r = await sellFromTrade(tx, fx, p, t!, o!.count, o!.price);
+    next = { ...o!, status: "accepted", orderId: r.order.id };
+  } else next = { ...o!, status: answer === "decline" ? "declined" : "withdrawn" };
+  const [row] = await tx.update(letter).set({ offer: next }).where(eq(letter.id, l!.id)).returning();
+  const [from] = await tx.select({ id: player.id, nickname: player.nickname, avatar: player.avatar }).from(player).where(eq(player.id, l!.fromId));
+  const out = shape(row!, from!);
+  fx.push(() => {
+    toUser(l!.fromId, "letterChanged", out);
+    toUser(l!.toId, "letterChanged", out);
+  });
+  if (answer === "decline") fx.push(() => notify(l!.fromId, "Offer declined", `${o!.count} ${itemByName.get(o!.name)?.emoji ?? o!.name} for $${o!.price} each`));
+  return out;
 }
 
 /** For tests. */

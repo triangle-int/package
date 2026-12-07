@@ -3,7 +3,7 @@
 	import { sfx } from '#lib/sfx.ts';
 	import { game } from '#lib/game.svelte.ts';
 	import { avatarImage } from '#lib/images.ts';
-	import { duration, num } from '#lib/format.ts';
+	import { duration, emoji, num } from '#lib/format.ts';
 	import Gem from './Gem.svelte';
 	import Icon, { type IconName } from './Icon.svelte';
 	import SayBar from './SayBar.svelte';
@@ -87,8 +87,8 @@
 	<button class="landed glass" onclick={() => ((game.landed = null), game.open({ kind: 'letters', id: l.from.id }))}>
 		<span class="ava"><img src={avatarImage(l.from.avatar)} alt="" /></span>
 		<span class="who">
-			<b>✉️ Letter from {l.from.nickname}</b>
-			<small>{l.text}</small>
+			<b>{l.offer ? '🤝 Offer' : '✉️ Letter'} from {l.from.nickname}</b>
+			<small>{l.offer ? `${l.offer.count} ${emoji(l.offer.name)} for $${l.offer.price} each` : l.text}</small>
 		</span>
 	</button>
 {/if}
