@@ -69,9 +69,12 @@
 	{/if}
 {/snippet}
 
-<Sheet title="Business" more={mine ? extra : undefined}>
+<Sheet title="Business" more={extra}>
 	{#if !b || !data}
-		<p class="muted">Loading...</p>
+		<!-- Same shape as the loaded sheet, so it doesn't jump when the data comes in. -->
+		<div class="stats ghost"><span>Level 1</span></div>
+		<p class="muted ghost">Loading...</p>
+		<div class="up ghost"><div class="bar"></div></div>
 	{:else}
 		<div class="stats">
 			<span>Level <b>{b.level}</b>{b.level >= businessMaxLevel ? ' (max)' : ''}</span>
@@ -106,6 +109,15 @@
 	.up > :global(.item) {
 		flex: 1;
 		min-width: 0;
+	}
+	.ghost {
+		opacity: 0.5;
+	}
+	.bar {
+		flex: 1;
+		height: 40px;
+		border-radius: var(--r-sm);
+		background: var(--tile);
 	}
 	.up > button {
 		min-height: 40px;
