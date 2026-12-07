@@ -18,6 +18,7 @@ import {
   sampleSize,
   WORKSHOP_COST,
   type Coords,
+  unlocked,
 } from "@package/game";
 import type { Q, Tx } from "../db";
 import { building, entity, player, STATIC_KINDS, STATIC_KINDS_SQL, truck } from "../db/schema";
@@ -125,12 +126,14 @@ export async function buildFactory(tx: Tx, fx: Effects, playerId: string, at: Co
 /** A workshop turns resources into fighters (fights.ts). One per player. */
 export async function buildWorkshop(tx: Tx, fx: Effects, playerId: string, at: Coords) {
   const p = await lockPlayer(tx, playerId);
+  if (!unlocked("office", p.level)) fail("levelTooLow");
   if ((await countOwned(tx, p.id, "workshop")) >= 1) fail("tooManyWorkshops");
   return place(tx, fx, p, at, WORKSHOP_COST, { kind: "workshop" });
 }
 
 export async function buildSatellite(tx: Tx, fx: Effects, playerId: string, at: Coords, level: number) {
   const p = await lockPlayer(tx, playerId);
+  if (!unlocked("satellite", p.level)) fail("levelTooLow");
   const [businesses, satellites] = await Promise.all([countOwned(tx, p.id, "business"), countOwned(tx, p.id, "satellite")]);
   if (!canBuildSatellite(businesses, satellites)) fail("tooManySatellites");
   return place(tx, fx, p, at, config.satelliteCosts[level - 1], { kind: "satellite", level });

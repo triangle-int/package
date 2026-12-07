@@ -24,13 +24,19 @@
 	import SquadSheet from './sheets/SquadSheet.svelte';
 	import FightSheet from './sheets/FightSheet.svelte';
 	import OrdersSheet from './sheets/OrdersSheet.svelte';
+	import LockedSheet from './sheets/LockedSheet.svelte';
+	import { featureOf, isOpen } from '#lib/unlocks.ts';
 
 	const p = $derived(game.panel);
+	// Sheets of features you haven't reached yet say when they open instead.
+	const locked = $derived(p ? featureOf(p.kind) : null);
 </script>
 
 {#if p}
 	{#key p}
-		{#if p.kind === 'build'}
+		{#if locked && !isOpen(locked)}
+			<LockedSheet feature={locked} />
+		{:else if p.kind === 'build'}
 			<BuildSheet at={p.at} />
 		{:else if p.kind === 'building'}
 			{#if p.type === 'business'}<BusinessSheet id={p.id} />
