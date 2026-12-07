@@ -29,28 +29,28 @@
 	const workshop = $derived(data?.workshops[0]);
 </script>
 
-<Sheet title="Fighters">
+<Sheet title="Team">
 	<div class="tabs">
-		<button class:on={current === 'roster'} onclick={() => (current = 'roster')}>Roster</button>
-		<button class:on={current === 'fights'} onclick={() => (current = 'fights')}>Fights</button>
+		<button class:on={current === 'roster'} onclick={() => (current = 'roster')}>Team</button>
+		<button class:on={current === 'fights'} onclick={() => (current = 'fights')}>Takeovers</button>
 	</div>
 	{#if !data}
 		<p class="muted">Loading...</p>
 	{:else if current === 'roster'}
 		{#if workshop}
-			<button class="secondary" onclick={() => game.open({ kind: 'building', id: workshop.id, type: 'workshop' })}>🛠️ Workshop, level {workshop.level}</button>
+			<button class="secondary" onclick={() => game.open({ kind: 'building', id: workshop.id, type: 'workshop' })}>🏢 Office, level {workshop.level}</button>
 		{:else}
-			<p class="muted">Build a 🛠️ Workshop to make fighters: tap an empty spot on the map near you.</p>
+			<p class="muted">Build a 🏢 Office to hire people: tap an empty spot on the map near you.</p>
 		{/if}
 
-		<h3>Ready ({free.length})</h3>
-		{#if free.length === 0}<p class="muted">No free fighters. Make some at the workshop.</p>{/if}
+		<h3>Free ({free.length})</h3>
+		{#if free.length === 0}<p class="muted">Nobody free. Hire some at the office.</p>{/if}
 		<div class="grid">
 			{#each free as f (f.id)}<FighterOf name={f.name} />{/each}
 		</div>
 
 		{#if guarding.length}
-			<h3>Guarding ({guarding.length})</h3>
+			<h3>Defending ({guarding.length})</h3>
 			<div class="grid">
 				{#each guarding as f (f.id)}
 					<button class="plain" onclick={() => game.open({ kind: 'building', id: f.buildingId!, type: 'business' })}><FighterOf name={f.name} /></button>
@@ -67,7 +67,7 @@
 				</div>
 			{/each}
 		{/if}
-		<p class="muted">To attack, open a rival's business on the map and send a squad. To defend, open your business and set its guards.</p>
+		<p class="muted">To take over a business, open a rival's business on the map and launch a takeover. To defend, open your business and set its defenders.</p>
 	{:else}
 		{#if data.fights.length === 0}<p class="muted">No fights yet.</p>{/if}
 		{#each data.fights as f (f.id)}
@@ -78,7 +78,7 @@
 				<span>{f.takeover ? '🏴' : won ? (attacking ? '⚔️' : '🛡️') : '💀'}</span>
 				<span class="grow">
 					{attacking ? 'You attacked' : 'Attacked by'} {other?.avatar ?? ''} {other?.nickname ?? 'someone'}
-					<br /><small class="muted">{f.takeover ? (attacking ? 'Business taken' : 'Business lost') : won ? 'Won' : 'Lost'}, {ago(f.createdAt, now)}{f.trophy ? `, trophy ${fighterByName.get(f.trophy)?.emoji}` : ''}</small>
+					<br /><small class="muted">{f.takeover ? (attacking ? 'Business taken' : 'Business lost') : won ? 'Won' : 'Lost'}, {ago(f.createdAt, now)}{f.trophy ? `, bonus hire ${fighterByName.get(f.trophy)?.emoji}` : ''}</small>
 				</span>
 				<span>▶️</span>
 			</button>

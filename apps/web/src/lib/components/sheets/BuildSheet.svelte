@@ -77,10 +77,10 @@
 			? [
 					{
 						path: 'workshop',
-						title: 'Workshop',
+						title: 'Office',
 						icon: 'workshop_friend',
 						price: WORKSHOP_COST,
-						note: 'Turns resources into fighters to attack and guard businesses. One per player.',
+						note: 'Hires people with resources, to take over rival businesses and defend yours. One per player.',
 						ok: count('workshop') < 1
 					}
 				]

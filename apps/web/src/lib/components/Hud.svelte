@@ -123,7 +123,7 @@
 			{#if game.unread}<i>{game.unread}</i>{/if}
 		</button>
 		{#if game.fights}
-			<button class="fighters secondary" onclick={() => game.open({ kind: 'fighters' })} aria-label="Fighters">🥊</button>
+			<button class="fighters secondary" onclick={() => game.open({ kind: 'fighters' })} aria-label="Team">👥</button>
 		{/if}
 	{/if}
 {/if}

@@ -35,13 +35,13 @@
 	const full = $derived((data?.queue.length ?? 0) >= CRAFT_QUEUE);
 </script>
 
-<Sheet title={w ? `Workshop, level ${w.level}` : 'Workshop'}>
+<Sheet title={w ? `Office, level ${w.level}` : 'Office'}>
 	{#if notMine}
-		<p class="muted">Another player's workshop.</p>
+		<p class="muted">Another player's office.</p>
 	{:else if !data || !w}
 		<p class="muted">Loading...</p>
 	{:else}
-		<p class="muted">Trucks bring resources here; the workshop turns them into fighters for your squads and guards.</p>
+		<p class="muted">Trucks bring resources here, and the office hires people with them for takeovers and defense.</p>
 		<div class="strip">
 			{#each craftable as f (f.name)}
 				<button class="pick" class:on={f.name === picked} class:off={f.tier > w.level} onclick={() => (picked = f.name)} aria-pressed={f.name === picked}>
@@ -61,8 +61,8 @@
 					<span class:err={have(r.resource) < r.count}>{num(have(r.resource))} / {num(r.count)}</span>
 				</div>
 			{/each}
-			<button disabled={locked || full || !enough(sel)} onclick={() => game.act(post(`/api/workshop/${id}/craft`, { name: sel.name }), `${sel.emoji} ${sel.title} in the works`, 'upgradeFactory')}>
-				{#if locked}Needs workshop level {sel.tier}{:else if full}Queue full{:else if !enough(sel)}Not enough resources{:else}Make {sel.title}{/if}
+			<button disabled={locked || full || !enough(sel)} onclick={() => game.act(post(`/api/workshop/${id}/craft`, { name: sel.name }), `${sel.emoji} Hiring ${sel.title}`, 'upgradeFactory')}>
+				{#if locked}Needs office level {sel.tier}{:else if full}Queue full{:else if !enough(sel)}Not enough resources{:else}Hire {sel.title}{/if}
 			</button>
 		</div>
 
@@ -79,10 +79,10 @@
 
 		<div class="row">
 			<button class="secondary" onclick={() => game.open({ kind: 'send', toId: id })}>📥 Bring resources</button>
-			<button class="secondary" onclick={() => game.open({ kind: 'fighters' })}>🥊 Fighters</button>
+			<button class="secondary" onclick={() => game.open({ kind: 'fighters' })}>👥 Team</button>
 		</div>
 		{#if data.upgradeCost != null}
-			<button class="secondary" disabled={(game.me?.money ?? 0) < data.upgradeCost} onclick={() => game.act(post(`/api/workshop/${id}/upgrade`), 'Workshop upgraded', 'upgradeFactory')}>
+			<button class="secondary" disabled={(game.me?.money ?? 0) < data.upgradeCost} onclick={() => game.act(post(`/api/workshop/${id}/upgrade`), 'Office upgraded', 'upgradeFactory')}>
 				Upgrade to level {w.level + 1}: ${num(data.upgradeCost)}
 			</button>
 		{/if}

@@ -1,8 +1,9 @@
 import { itemByName } from './config';
 
 /**
- * Takeovers: fighters crafted at a Workshop, guards in businesses, squads that
- * drive to a rival's business and fight its guards in an auto-battle.
+ * Hostile takeovers: employees hired at an Office (kind "workshop"), defenders
+ * in businesses, takeover teams (squads) that drive to a rival's business and
+ * battle its defenders in an auto-battle.
  *
  * The fight follows the mafia-game-be simulator (Timur's Mafia Card Core):
  * two lines of cards, the front cards trade hits in turns (the defender
@@ -28,13 +29,13 @@ export type Effect =
 export type EffectType = Effect['type'];
 
 export const EFFECT_INFO: Record<EffectType, { emoji: string; name: string; text: string }> = {
-	taunt: { emoji: '🛡️', name: 'Taunt', text: 'Enemies have to hit it first' },
-	thorns: { emoji: '🌵', name: 'Thorns', text: 'Hurts whoever hits it' },
-	deathrattle: { emoji: '💀', name: 'Last word', text: 'Leaves someone behind when it dies' },
-	rampage: { emoji: '🔥', name: 'Rampage', text: 'Hits 1 harder every round' },
-	shield: { emoji: '🪖', name: 'Vest', text: 'Shrugs off the first hit' },
-	pierce: { emoji: '🏹', name: 'Pierce', text: 'Leftover damage hits the next one' },
-	sniper: { emoji: '🔭', name: 'Sniper', text: 'Shoots the back of the line' }
+	taunt: { emoji: '🚧', name: 'Gatekeeper', text: 'Rivals have to get past it first' },
+	thorns: { emoji: '📝', name: 'Countersuit', text: 'Hurts whoever hits it' },
+	deathrattle: { emoji: '📦', name: 'Handover', text: 'Leaves someone behind when it goes' },
+	rampage: { emoji: '⏰', name: 'Overtime', text: 'Hits 1 harder every round' },
+	shield: { emoji: '☂️', name: 'Insurance', text: 'Shrugs off the first hit' },
+	pierce: { emoji: '📢', name: 'Viral', text: 'Leftover damage hits the next one' },
+	sniper: { emoji: '🎣', name: 'Poacher', text: 'Goes for the back of the line' }
 };
 
 export type FighterKind = 'crafted' | 'trophy' | 'token' | 'staff';
@@ -101,29 +102,29 @@ const special = (name: string, emoji: string, title: string, attack: number, hea
 
 export const FIGHTERS: FighterDef[] = [
 	// Tier 1: cheap, quick, the bulk of any line.
-	crafted('thug', '🥊', 'Thug', 1, 4, 1, [5, 1], [{ type: 'taunt' }]),
-	crafted('pickpocket', '🐀', 'Pickpocket', 3, 1, 1, [3, 2]),
-	crafted('goon', '🔪', 'Goon', 2, 2, 1, [1, 4], [{ type: 'deathrattle', spawn: 'brick' }]),
+	crafted('security', '💂', 'Security', 1, 4, 1, [5, 1], [{ type: 'taunt' }]),
+	crafted('intern', '🧑‍🎓', 'Intern', 3, 1, 1, [3, 2]),
+	crafted('clerk', '🗂️', 'Clerk', 2, 2, 1, [1, 4], [{ type: 'deathrattle', spawn: 'paperwork' }]),
 	// Tier 2
-	crafted('enforcer', '💪', 'Enforcer', 3, 4, 2, [1, 5]),
-	crafted('hitman', '🎯', 'Hitman', 3, 2, 2, [3, 4], [{ type: 'sniper' }]),
+	crafted('accountant', '🧮', 'Accountant', 3, 4, 2, [1, 5]),
+	crafted('headhunter', '🎯', 'Headhunter', 3, 2, 2, [3, 4], [{ type: 'sniper' }]),
 	// Tier 3
-	crafted('spider', '🕷️', 'Spider', 3, 3, 3, [2, 3], [{ type: 'deathrattle', spawn: 'thug' }]),
-	crafted('capo', '🎩', 'Capo', 3, 5, 3, [5, 2], [{ type: 'thorns', damage: 2 }]),
+	crafted('recruiter', '🤝', 'Recruiter', 3, 3, 3, [2, 3], [{ type: 'deathrattle', spawn: 'security' }]),
+	crafted('lawyer', '⚖️', 'Lawyer', 3, 5, 3, [5, 2], [{ type: 'thorns', damage: 2 }]),
 	// Tier 4
-	crafted('berserker', '😤', 'Berserker', 1, 7, 4, [4, 1], [{ type: 'rampage' }]),
-	crafted('mastermind', '🧠', 'Mastermind', 4, 5, 4, [3, 5], [{ type: 'deathrattle', spawn: 'hitman' }]),
+	crafted('workaholic', '☕', 'Workaholic', 1, 7, 4, [4, 1], [{ type: 'rampage' }]),
+	crafted('consultant', '🧠', 'Consultant', 4, 5, 4, [3, 5], [{ type: 'deathrattle', spawn: 'headhunter' }]),
 	// Tier 5
-	crafted('don', '👔', 'Don', 5, 7, 5, [2, 4], [{ type: 'shield' }]),
-	crafted('archer', '🏹', 'Crossbow', 6, 4, 5, [1, 3], [{ type: 'pierce' }]),
+	crafted('auditor', '🔍', 'Auditor', 5, 7, 5, [2, 4], [{ type: 'shield' }]),
+	crafted('pr', '📣', 'PR manager', 6, 4, 5, [1, 3], [{ type: 'pierce' }]),
 	// Tier 6
-	crafted('godfather', '🫅', 'Godfather', 7, 9, 6, [5, 3], [{ type: 'taunt' }, { type: 'thorns', damage: 2 }]),
-	// Trophies: only from won fights against players.
-	special('assassin', '🗡️', 'Assassin', 6, 4, 'trophy', [{ type: 'sniper' }, { type: 'pierce' }]),
-	special('warlord', '⚔️', 'Warlord', 5, 8, 'trophy', [{ type: 'thorns', damage: 3 }]),
-	special('champion', '🏆', 'Champion', 7, 7, 'trophy', [{ type: 'shield' }, { type: 'rampage' }]),
-	// Tokens spawned by Last word.
-	special('brick', '🧱', 'Brick wall', 0, 3, 'token', [{ type: 'taunt' }])
+	crafted('ceo', '👔', 'CEO', 7, 9, 6, [5, 3], [{ type: 'taunt' }, { type: 'thorns', damage: 2 }]),
+	// Trophies: only from won takeovers.
+	special('spy', '🕵️', 'Corporate spy', 6, 4, 'trophy', [{ type: 'sniper' }, { type: 'pierce' }]),
+	special('inspector', '🧾', 'Tax inspector', 5, 8, 'trophy', [{ type: 'thorns', damage: 3 }]),
+	special('investor', '🦈', 'Shark investor', 7, 7, 'trophy', [{ type: 'shield' }, { type: 'rampage' }]),
+	// Tokens left by Handover.
+	special('paperwork', '📚', 'Paperwork', 0, 3, 'token', [{ type: 'taunt' }])
 ];
 export const fighterByName = new Map(FIGHTERS.map((f) => [f.name, f]));
 export const craftable = FIGHTERS.filter((f) => f.kind === 'crafted');
@@ -158,7 +159,7 @@ export const guardSlots = (level: number) => Math.min(SQUAD_SIZE, 1 + Math.floor
 /** Staff that hold an empty guard slot; they grow with the business. */
 export function staffDef(level: number): FighterDef {
 	const s = 1 + Math.floor(level / 4);
-	return special('staff', STAFF_EMOJI, 'Staff', s, s + 1, 'staff');
+	return special('staff', STAFF_EMOJI, 'Temp', s, s + 1, 'staff');
 }
 
 
