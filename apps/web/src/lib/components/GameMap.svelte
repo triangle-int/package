@@ -793,10 +793,12 @@
 						coordinates:
 							l.kind === 'plane'
 								? greatCircleLine(l.from, l.to)
-								: [
-										[l.from.lng, l.from.lat],
-										[l.to.lng, l.to.lat]
-									]
+								: l.route
+									? road(l.route).path
+									: [
+											[l.from.lng, l.from.lat],
+											[l.to.lng, l.to.lat]
+										]
 					}
 				}))
 			)
@@ -807,7 +809,15 @@
 		const label = document.createElement('span');
 		label.className = 'pin-label';
 		div.append(label, icon);
-		const first = deliveryPosition(o.legs, start)!;
+		// On a truck leg with a road, the truck drives along it; else the straight line.
+		const where = (now: number) => {
+			const at = deliveryPosition(o.legs, start, now)!;
+			const r = o.legs[at.leg].route;
+			if (at.kind !== 'truck' || !r) return at;
+			const rd = road(r);
+			return { ...at, ...pointAlong(rd.path, at.k, rd.stops) };
+		};
+		const first = where(Date.now());
 		const marker = new maplibregl.Marker({ element: div }).setLngLat([first.lng, first.lat]).addTo(map);
 		const zoomFor = (kind: string) => (kind === 'plane' ? 5 : 15);
 		follow = false;
@@ -825,7 +835,7 @@
 				game.toast(`📦 ${num(o.count)} ${itemLabel(o.name)} arrived`, 'good');
 				return;
 			}
-			const at = deliveryPosition(o.legs, start, now)!;
+			const at = where(now);
 			marker.setLngLat([at.lng, at.lat]);
 			icon.textContent = at.kind === 'plane' ? '✈️' : '🚚';
 			const text = at.loading ? 'Loading' : duration(Math.max(0, (end - now) / 1000));
@@ -1492,7 +1502,6 @@
 		}
 	}
 	:global(.watch-truck) {
-		position: relative;
 		font-size: 30px;
 		line-height: 1;
 		filter: drop-shadow(0 3px 6px rgba(0, 0, 0, 0.7));
