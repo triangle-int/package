@@ -1,4 +1,4 @@
-import { and, desc, eq, gt, inArray, isNotNull, isNull, lt, sql } from "drizzle-orm";
+import { and, desc, eq, gt, gte, inArray, isNotNull, isNull, lt, lte, sql } from "drizzle-orm";
 import { CONTRACT, draftContract, itemByName, MARKET_REACH_M, seasonEnd } from "@package/game";
 import type { Q, Tx } from "../db";
 import { building, contract, entity, job, player, truck } from "../db/schema";
@@ -130,6 +130,29 @@ export async function contracts(q: Q, playerId: string) {
   };
 }
 
+/**
+ * An open order this delivery fills (same market and goods, enough of them, there
+ * before it closes), soonest to close first. Any truck that fits races for it, so
+ * players don't have to start from the order to take part.
+ */
+export async function matchingContract(q: Q, marketId: number, resource: string, count: bigint | number, arrivesAt: Date) {
+  const [c] = await q
+    .select({ id: contract.id })
+    .from(contract)
+    .where(
+      and(
+        eq(contract.marketId, marketId),
+        eq(contract.resource, resource),
+        isNull(contract.winnerId),
+        gte(contract.endsAt, arrivesAt),
+        lte(contract.count, Number(count)),
+      ),
+    )
+    .orderBy(contract.endsAt)
+    .limit(1);
+  return c?.id ?? null;
+}
+
 /** Checks a truck can race for an order before it leaves (so nobody pays for a race they can't win). */
 export async function checkContract(q: Q, id: number, to: { id: number }, resource: string, count: number, arrivesAt: Date) {
   const [c] = await q.select().from(contract).where(eq(contract.id, id));
@@ -152,8 +175,10 @@ export async function deliverContract(
   t: { id: number; contractId: number | null; ownerId: string | null; resource: string; count: bigint; arrivesAt: Date | null },
   marketId: number,
 ): Promise<bigint> {
-  if (!t.contractId || !t.ownerId) return t.count;
-  const [c] = await tx.select().from(contract).where(eq(contract.id, t.contractId)).for("update");
+  if (!t.ownerId) return t.count;
+  const contractId = t.contractId ?? (await matchingContract(tx, marketId, t.resource, t.count, t.arrivesAt ?? new Date()));
+  if (!contractId) return t.count;
+  const [c] = await tx.select().from(contract).where(eq(contract.id, contractId)).for("update");
   const ownerId = t.ownerId;
   if (!c) return t.count;
   const arrived = t.arrivesAt ?? new Date();
