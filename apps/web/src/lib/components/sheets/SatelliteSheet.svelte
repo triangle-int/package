@@ -4,6 +4,7 @@
 	import { del, post } from '#lib/api.ts';
 	import { game } from '#lib/game.svelte.ts';
 	import { num } from '#lib/format.ts';
+	import type { SatelliteNode } from '#lib/types.ts';
 	import Sheet from '../Sheet.svelte';
 	import Demolish from './Demolish.svelte';
 
@@ -14,8 +15,9 @@
 
 	async function collect() {
 		busy = true;
-		const r = await game.act(post<{ money: number; businesses: number }>(`/api/satellite/${id}/collect`), undefined, 'radar');
+		const r = await game.act(post<{ money: number; businesses: number; tree: SatelliteNode }>(`/api/satellite/${id}/collect`), undefined, 'radar');
 		busy = false;
+		if (r?.tree) game.satelliteSweep = { tree: r.tree, at: Date.now() };
 		if (r) game.toast(`+$${num(r.money)} from ${r.businesses} businesses`, 'good');
 	}
 </script>
