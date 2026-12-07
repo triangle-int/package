@@ -50,8 +50,6 @@ export const player = pgTable(
     tutorial: text("tutorial"),
     /** Game notifications as Telegram bot messages (Telegram accounts only). */
     telegramNotify: boolean("telegram_notify").notNull().default(true),
-    /** Unused since takeovers were removed; drop in a later migration. */
-    attackedAt: ts("attacked_at"),
     createdAt: ts("created_at").notNull().defaultNow(),
   },
   (t) => [uniqueIndex("player_nickname_idx").on(sql`lower(${t.nickname})`)],
@@ -81,8 +79,8 @@ export const booster = pgTable(
 export const STATIC_KINDS = ["business", "factory", "storage", "satellite", "market"] as const;
 /**
  * The partial-index predicate for one-building-per-cell; ON CONFLICT clauses must repeat it.
- * It still names the removed "workshop" kind so the index stays as the running server knows it;
- * drop it together with the unused takeover tables below.
+ * It still names the removed "workshop" kind: changing the predicate would break ON CONFLICT on
+ * the server still running during a deploy, and no workshop rows are left, so it does no harm.
  */
 export const STATIC_KINDS_SQL = sql.raw(`kind in (${[...STATIC_KINDS, "workshop"].map((k) => `'${k}'`).join(", ")})`);
 /** "taxi": one you ordered, driving to pick you up (see travel.ts). */
@@ -156,10 +154,6 @@ export const building = pgTable("building", {
   tickedAt: ts("ticked_at").notNull().defaultNow(),
   paidAt: ts("paid_at").notNull().defaultNow(),
   turnedOffAt: ts("turned_off_at").notNull().defaultNow(),
-  /** Unused since takeovers were removed; drop in a later migration. */
-  control: integer("control").notNull().default(3),
-  controlAt: ts("control_at").notNull().defaultNow(),
-  safeUntil: ts("safe_until"),
 }).enableRLS();
 
 /**
@@ -508,75 +502,6 @@ export const ruin = pgTable(
 export const veteran = pgTable("veteran", {
   nickname: text("nickname").primaryKey(),
 }).enableRLS();
-
-// ---- Takeovers (removed 2026-12-07): unused tables, drop them in a later migration ----
-
-/**
- * A player's fighter. In the roster when `buildingId` and `squadId` are null;
- * a guard of a business when `buildingId` is set (`slot` is its place in the
- * line); on its way to a fight when `squadId` is set (`slot` is its place in the squad).
- */
-export const fighter = pgTable(
-  "fighter",
-  {
-    id: serial("id").primaryKey(),
-    ownerId: uuid("owner_id")
-      .notNull()
-      .references(() => player.id, { onDelete: "cascade" }),
-    name: text("name").notNull(),
-    buildingId: bigint("building_id", { mode: "number" }).references(() => entity.id, { onDelete: "set null" }),
-    squadId: bigint("squad_id", { mode: "number" }).references(() => entity.id, { onDelete: "set null" }),
-    slot: integer("slot"),
-    createdAt: ts("created_at").notNull().defaultNow(),
-  },
-  (t) => [index("fighter_owner_idx").on(t.ownerId), index("fighter_building_idx").on(t.buildingId), index("fighter_squad_idx").on(t.squadId)],
-).enableRLS();
-
-/** A fighter being made at a workshop; done at `doneAt` (one after another). */
-export const craft = pgTable(
-  "craft",
-  {
-    id: serial("id").primaryKey(),
-    workshopId: bigint("workshop_id", { mode: "number" })
-      .notNull()
-      .references(() => entity.id, { onDelete: "cascade" }),
-    ownerId: uuid("owner_id")
-      .notNull()
-      .references(() => player.id, { onDelete: "cascade" }),
-    name: text("name").notNull(),
-    doneAt: ts("done_at").notNull(),
-  },
-  (t) => [index("craft_workshop_idx").on(t.workshopId)],
-).enableRLS();
-
-/** A squad on the road (`entity` kind "squad"): where it set off and the business it attacks. */
-export const squad = pgTable("squad", {
-  id: bigint("id", { mode: "number" })
-    .primaryKey()
-    .references(() => entity.id, { onDelete: "cascade" }),
-  fromId: bigint("from_id", { mode: "number" }).references(() => entity.id, { onDelete: "set null" }),
-  targetId: bigint("target_id", { mode: "number" }).references(() => entity.id, { onDelete: "set null" }),
-  defenderId: uuid("defender_id").references(() => player.id, { onDelete: "set null" }),
-}).enableRLS();
-
-/** A fight that happened, with its full log for replays. */
-export const fightLog = pgTable(
-  "fight",
-  {
-    id: serial("id").primaryKey(),
-    attackerId: uuid("attacker_id").references(() => player.id, { onDelete: "set null" }),
-    defenderId: uuid("defender_id").references(() => player.id, { onDelete: "set null" }),
-    buildingId: bigint("building_id", { mode: "number" }).references(() => entity.id, { onDelete: "set null" }),
-    winner: text("winner").$type<"attacker" | "defender">().notNull(),
-    /** Unused since one win takes a business; drop in a later migration. */
-    control: integer("control").notNull().default(0),
-    takeover: boolean("takeover").notNull().default(false),
-    trophy: text("trophy"),
-    log: jsonb("log").notNull(),
-    createdAt: ts("created_at").notNull().defaultNow(),
-  },
-  (t) => [index("fight_attacker_idx").on(t.attackerId, t.createdAt), index("fight_defender_idx").on(t.defenderId, t.createdAt)],
-).enableRLS();
 
 /**
  * City orders: the city asks for goods at a market, and the first truck to
