@@ -1,5 +1,5 @@
 import { distance, type Coords } from './geo';
-import { nearestAirports, planeQuote, type AirportRow } from './travel';
+import { greatCirclePoint, nearestAirports, planeQuote, type AirportRow } from './travel';
 
 /**
  * Markets stand at real places: OpenStreetMap marketplaces and malls near each
@@ -58,6 +58,32 @@ export function deliveryPlan(
 		truckLeg(b, to)
 	];
 	return { mode: 'plane', seconds: legs.reduce((s, l) => s + l.seconds, 0), legs };
+}
+
+/**
+ * Where an order on its way is right now, played back from its legs and start time
+ * (nothing moves on the server: the goods just arrive at `arrivesAt`). Each truck leg
+ * first loads for `DELIVERY.loadMin` at its start, then drives a straight line;
+ * planes fly the great circle.
+ */
+export function deliveryPosition(legs: DeliveryLeg[], startedAt: number, now = Date.now()) {
+	let t = startedAt;
+	for (let i = 0; i < legs.length; i++) {
+		const l = legs[i];
+		const end = t + l.seconds * 1000;
+		if (now < end || i === legs.length - 1) {
+			if (l.kind === 'plane') {
+				const k = Math.min(1, Math.max(0, (now - t) / Math.max(1, end - t)));
+				return { ...greatCirclePoint(l.from, l.to, k), leg: i, kind: l.kind, loading: false };
+			}
+			const load = Math.min(DELIVERY.loadMin * 60_000, l.seconds * 1000);
+			const k = Math.min(1, Math.max(0, (now - t - load) / Math.max(1, end - t - load)));
+			const at = { lat: l.from.lat + (l.to.lat - l.from.lat) * k, lng: l.from.lng + (l.to.lng - l.from.lng) * k };
+			return { ...at, leg: i, kind: l.kind, loading: now < t + load };
+		}
+		t = end;
+	}
+	return null;
 }
 
 // ---- Bazaar feed ---------------------------------------------------------------

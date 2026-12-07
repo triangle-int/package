@@ -2,7 +2,7 @@ import { areasForView, BOOSTER, BUBBLE_MS, itemByName, inPlayArea, type QuickLin
 import { supabase } from './auth';
 import { ApiError, get, post } from './api';
 import { errorText } from './errors';
-import type { Building, Contract, Kind, Letter, Me, OnlinePlayer, Ruin, Said, SatelliteNode, Squad, Truck } from './types';
+import type { Building, Contract, Kind, Letter, MarketOrder, Me, OnlinePlayer, Ruin, Said, SatelliteNode, Squad, Truck } from './types';
 import { sfx, type Sound } from './sfx';
 import { setPlayer } from './analytics';
 
@@ -71,6 +71,8 @@ class Game {
 	center = $state<{ lat: number; lng: number } | null>(null);
 	/** Set to move the map somewhere (the city picker on the create-player screen). */
 	lookAt = $state<{ lat: number; lng: number; zoom: number } | null>(null);
+	/** A Bazaar order you tapped: its truck (or plane) is drawn on the map and the camera follows it. */
+	watching = $state<MarketOrder | null>(null);
 	/** The main menu is up: shown on every launch until the player taps Play. */
 	menu = $state(true);
 	/** While the menu is up, the camera idles over this city, turning slowly. */
@@ -173,6 +175,12 @@ class Game {
 	close() {
 		this.history = [];
 		this.panel = null;
+	}
+	/** Closes the sheets and shows where an order is on the map. */
+	watchOrder(o: MarketOrder) {
+		if (!o.legs.length || !o.legs[0].from) return;
+		this.close();
+		this.watching = o;
 	}
 
 	private toastTimers = new Map<number, ReturnType<typeof setTimeout>>();

@@ -3,7 +3,7 @@
 	import { sfx } from '#lib/sfx.ts';
 	import { game } from '#lib/game.svelte.ts';
 	import { avatarImage } from '#lib/images.ts';
-	import { duration, emoji, num } from '#lib/format.ts';
+	import { duration, emoji, itemLabel, num } from '#lib/format.ts';
 	import Gem from './Gem.svelte';
 	import Icon, { type IconName } from './Icon.svelte';
 	import SayBar from './SayBar.svelte';
@@ -79,6 +79,17 @@
 	{#if game.travel.mode === 'walk'}
 		<button class="stop secondary" onclick={() => game.stopWalk()}>Stop</button>
 	{/if}
+	</div>
+{/if}
+
+{#if game.watching}
+	{@const o = game.watching}
+	<div class="trip" class:below={game.taxi || game.travel}>
+		<button class="secondary" onclick={() => (game.watching = { ...o })} aria-label="Follow it again">
+			{emoji(o.name)} {num(o.count)} {itemLabel(o.name)}
+			<span class="eta">{duration((new Date(o.arrivesAt).getTime() - game.now) / 1000)}</span>
+		</button>
+		<button class="stop secondary" onclick={() => (game.watching = null)}>Done</button>
 	</div>
 {/if}
 
@@ -247,6 +258,9 @@
 		display: flex;
 		gap: var(--s-2);
 		z-index: 5;
+	}
+	.trip.below {
+		top: calc(var(--safe-top) + 112px);
 	}
 	.trip button {
 		display: flex;

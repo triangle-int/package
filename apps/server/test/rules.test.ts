@@ -79,3 +79,23 @@ test("chat filter stars out swearing but not ordinary words", async () => {
   expect(cleanChat("  a \n​ b  ")).toBe("a b");
   expect(cleanChat("x".repeat(500)).length).toBe(CHAT_MAX_LENGTH);
 });
+
+test("an order on its way loads, then drives, then flies", async () => {
+  const { deliveryPosition, DELIVERY } = await import("@package/game");
+  const a = { lat: 55, lng: 37 }, b = { lat: 55, lng: 38 }, c = { lat: 59, lng: 30 };
+  const load = DELIVERY.loadMin * 60;
+  const legs = [
+    { kind: "truck" as const, from: a, to: b, seconds: load + 600 },
+    { kind: "plane" as const, from: b, to: c, seconds: 3600 },
+  ];
+  expect(deliveryPosition(legs, 0, 1000)).toMatchObject({ lat: 55, lng: 37, leg: 0, loading: true });
+  const mid = deliveryPosition(legs, 0, (load + 300) * 1000)!;
+  expect(mid.loading).toBe(false);
+  expect(mid.lng).toBeCloseTo(37.5);
+  const fly = deliveryPosition(legs, 0, (load + 600 + 1800) * 1000)!;
+  expect(fly).toMatchObject({ leg: 1, kind: "plane" });
+  const end = deliveryPosition(legs, 0, 1e12)!;
+  expect(end.lat).toBeCloseTo(59);
+  expect(end.lng).toBeCloseTo(30);
+  expect(deliveryPosition([], 0, 0)).toBeNull();
+});

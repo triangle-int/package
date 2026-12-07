@@ -6,12 +6,12 @@
 	import 'maplibre-gl/dist/maplibre-gl.css';
 	// Bundle MapLibre's worker so it loads from our own origin.
 	import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url';
-	import { airportAt, itemByName, businessMaxLevel, BUILD_RADIUS_M, BUBBLE_MS, HEAR_RADIUS_M, config, cellCenter, cellOf, TAXI_CLASSES, decodePath, distance, greatCircleLine, pathStops, pointAlong, travelHeading, travelPosition, type AirportRow, type Path } from '@package/game';
+	import { airportAt, itemByName, businessMaxLevel, BUILD_RADIUS_M, BUBBLE_MS, HEAR_RADIUS_M, config, cellCenter, cellOf, TAXI_CLASSES, decodePath, deliveryPosition, distance, greatCircleLine, pathStops, pointAlong, travelHeading, travelPosition, type AirportRow, type Path } from '@package/game';
 	import { game } from '#lib/game.svelte.ts';
 	import type { Building, OnlinePlayer, SatelliteNode } from '#lib/types.ts';
 	import { midnightStyle } from '#lib/map/midnight.ts';
 	import { setPlacesMap } from '#lib/map/places.ts';
-	import { clock, emoji, num } from '#lib/format.ts';
+	import { clock, duration, emoji, itemLabel, num } from '#lib/format.ts';
 	import { reportError } from '#lib/analytics.ts';
 	import { avatarImage, buildingIcon, buildingImage, truckImage } from '#lib/images.ts';
 
@@ -758,6 +758,84 @@
 		for (const type of new Set(game.trucks.map((t) => t.type))) ensureImage(`t:${type}`, truckImage(type));
 	});
 
+	// A Bazaar order you tapped: its truck (or cargo plane) on its legs, with the route dashed,
+	// and the camera following it until you drag the map or it arrives.
+	$effect(() => {
+		const o = game.watching;
+		if (!ready || !o) return;
+		const start = new Date(o.createdAt).getTime();
+		const end = new Date(o.arrivesAt).getTime();
+		if (!map.getSource('delivery')) {
+			map.addSource('delivery', { type: 'geojson', data: empty });
+			map.addLayer({
+				id: 'delivery',
+				type: 'line',
+				source: 'delivery',
+				paint: { 'line-color': '#ffc46b', 'line-width': 2.5, 'line-dasharray': [2, 1.5], 'line-opacity': 0.9 }
+			});
+		}
+		source('delivery')?.setData(
+			fc(
+				o.legs.map((l) => ({
+					type: 'Feature' as const,
+					properties: {},
+					geometry: {
+						type: 'LineString' as const,
+						coordinates:
+							l.kind === 'plane'
+								? greatCircleLine(l.from, l.to)
+								: [
+										[l.from.lng, l.from.lat],
+										[l.to.lng, l.to.lat]
+									]
+					}
+				}))
+			)
+		);
+		const div = document.createElement('div');
+		div.className = 'watch-truck';
+		const icon = document.createElement('span');
+		const label = document.createElement('span');
+		label.className = 'pin-label';
+		div.append(label, icon);
+		const first = deliveryPosition(o.legs, start)!;
+		const marker = new maplibregl.Marker({ element: div }).setLngLat([first.lng, first.lat]).addTo(map);
+		const zoomFor = (kind: string) => (kind === 'plane' ? 5 : 15);
+		follow = false;
+		let chasing = true;
+		let leg = first.leg;
+		const stopChase = () => (chasing = false);
+		map.on('dragstart', stopChase);
+		map.flyTo({ center: [first.lng, first.lat], zoom: zoomFor(first.kind), pitch: first.kind === 'plane' ? 0 : PITCH, bearing: 0, duration: 1200 });
+		let frame = 0;
+		let lastText = '';
+		const step = () => {
+			const now = Date.now();
+			if (now > end + 1500) {
+				game.watching = null;
+				game.toast(`📦 ${num(o.count)} ${itemLabel(o.name)} arrived`, 'good');
+				return;
+			}
+			const at = deliveryPosition(o.legs, start, now)!;
+			marker.setLngLat([at.lng, at.lat]);
+			icon.textContent = at.kind === 'plane' ? '✈️' : '🚚';
+			const text = at.loading ? 'Loading' : duration(Math.max(0, (end - now) / 1000));
+			if (text !== lastText) label.textContent = lastText = text;
+			if (at.leg !== leg) {
+				leg = at.leg;
+				if (chasing) map.easeTo({ center: [at.lng, at.lat], zoom: zoomFor(at.kind), pitch: at.kind === 'plane' ? 0 : PITCH, duration: 900 });
+			} else if (chasing && !map.isMoving()) map.jumpTo({ center: [at.lng, at.lat] });
+			frame = requestAnimationFrame(step);
+		};
+		frame = requestAnimationFrame(step);
+		return () => {
+			cancelAnimationFrame(frame);
+			map.off('dragstart', stopChase);
+			marker.remove();
+			source('delivery')?.setData(empty);
+		};
+	});
+
 	// The taxi you ordered: a car emoji that drives to you along its road, then waits beside you.
 	const PULL_OVER_MS = 1000;
 	const pickup = $derived(game.me?.taxi ?? null);
@@ -1263,6 +1341,7 @@
 	});
 
 	export function recenter() {
+		game.watching = null;
 		follow = true;
 		const t = game.travel;
 		if (t?.flight) {
@@ -1398,6 +1477,12 @@
 		to {
 			opacity: 0;
 		}
+	}
+	:global(.watch-truck) {
+		position: relative;
+		font-size: 30px;
+		line-height: 1;
+		filter: drop-shadow(0 3px 6px rgba(0, 0, 0, 0.7));
 	}
 	:global(.taxi-car) {
 		font-size: 30px;
