@@ -897,6 +897,27 @@ describe("city orders and seasons", () => {
     expect(await inTx((tx) => closeSeason(tx, board.season))).toEqual([]);
   });
 
+  test("a plain delivery that fits an open order races for it too", async () => {
+    await seedTestMarkets();
+    const bazaar = (await db.select({ id: building.id }).from(building).where(eq(building.name, "Bishkek Bazaar")))[0].id;
+    const [c] = await db
+      .insert(contract)
+      .values({ marketId: bazaar, resource: "drum", count: 100, reward: 5000n, points: 20, exp: 100, endsAt: new Date(Date.now() + 3600_000) })
+      .returning();
+    const p = await newPlayer();
+    await setMoney(p, 1_000_000);
+    const s = await go(p, near(0.008)).then(() => inTx((tx, fx) => buildStorage(tx, fx, p, near(0.008))));
+    await inTx((tx) => addToBuilding(tx, s.id, "drum", 100));
+    // Sent from the market screen, not from the order: no contractId.
+    const sent = await inTx((tx, fx) => sendTruck(tx, fx, p, { fromId: s.id, toId: bazaar, type: 1, resource: "drum", count: 100 }));
+    expect(sent.truck.contractId).toBe(c.id);
+    const before = await money(p);
+    await db.update(job).set({ runAt: new Date(0) }).where(eq(job.key, `truck:${sent.truck.id}`));
+    await drain();
+    expect((await db.select().from(contract).where(eq(contract.id, c.id)))[0].winnerId).toBe(p);
+    expect(await money(p)).toBe(before + 5000n);
+  });
+
   test("seasons turn over on Monday at midnight in Moscow", () => {
     // Monday 2026-12-07 00:00 MSK is Sunday 21:00 UTC.
     const start = Date.UTC(2026, 11, 6, 21);

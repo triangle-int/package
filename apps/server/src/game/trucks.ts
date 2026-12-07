@@ -25,7 +25,7 @@ import { addToTrade, takeFromTrade } from "./markets";
 import { activeBoosters, charge, lockPlayer, type Player } from "./player";
 import type { Effects } from "./tx";
 import { live } from "./live";
-import { checkContract, deliverContract } from "./contracts";
+import { checkContract, deliverContract, matchingContract } from "./contracts";
 
 export type Order = { fromId: number; toId: number; type: number; resource?: string; count: number; contractId?: number };
 
@@ -70,6 +70,8 @@ export async function sendTruck(tx: Tx, fx: Effects, playerId: string, o: Order,
   const now = new Date();
   const arrivesAt = new Date(now.getTime() + route.duration * 1000);
   if (o.contractId != null) await checkContract(tx, o.contractId, to, resource, o.count, arrivesAt);
+  // A delivery that fits an open city order races for it even if it wasn't sent from the order.
+  const contractId = o.contractId ?? (to.kind === "market" ? await matchingContract(tx, to.id, resource, o.count, arrivesAt) : null);
   await charge(tx, p, route.cost);
   if (from.kind === "factory") await tickFactory(tx, from);
   if (from.kind === "market") await takeFromTrade(tx, p.id, from.id, resource, o.count, "incorrectInventory");
@@ -86,7 +88,7 @@ export async function sendTruck(tx: Tx, fx: Effects, playerId: string, o: Order,
       arrivesAt,
     })
     .returning({ id: entity.id });
-  const details = { id: e.id, type: o.type, resource, count: BigInt(o.count), fromId: from.id, toId: to.id, scheduleId, contractId: o.contractId ?? null };
+  const details = { id: e.id, type: o.type, resource, count: BigInt(o.count), fromId: from.id, toId: to.id, scheduleId, contractId };
   await tx.insert(truck).values(details);
   await schedule(tx, "truckArrive", arriveKey(e.id), arrivesAt, { truckId: e.id });
   const t = publicTruck({ ...details, ownerId: p.id, lat: from.lat, lng: from.lng, toLat: to.lat, toLng: to.lng, route: road?.route ?? null, departsAt: now, arrivesAt });
