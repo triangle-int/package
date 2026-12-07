@@ -146,6 +146,8 @@
 				</button>
 			</div>
 		{/if}
+		<!-- Inside the circle a tap builds; this still lets you walk or take a taxi to the spot. -->
+		<button class="secondary go" onclick={() => game.open({ kind: 'travel', to: at })}>🚶 Go here instead</button>
 	{/if}
 </Sheet>
 
