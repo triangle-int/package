@@ -16,6 +16,8 @@
 
 	/** Below this zoom the view is too large to load buildings. */
 	const MIN_ZOOM = 12.5;
+	/** Below this zoom every building shows as a glowing dot instead, however far out you go. */
+	const FAR_ZOOM = 13;
 	/** The camera tilt that shows the city as 3D blocks. */
 	const PITCH = 52;
 	/** The main menu's city tour: closer and more tilted, so the blocks stand up. */
@@ -146,6 +148,7 @@
 		// The map API needs a player; the menu's city tour runs before sign-in too.
 		if (!game.me) return;
 		if (!zoomedOut) game.loadMap(bounds()).catch((e) => game.fail(e));
+		if (map.getZoom() < FAR_ZOOM) game.loadFar(bounds(), map.getZoom()).catch(() => {});
 	}
 
 	onMount(() => {
@@ -285,10 +288,48 @@
 				layout: { 'line-cap': 'round' },
 				paint: { 'line-color': '#ffd9a0', 'line-width': 2.5 }
 			});
+			// The far view: every building as a dot of light; nearby ones merge into a brighter, bigger dot.
+			// It fades into the real icons as you zoom in.
+			map.addSource('far', { type: 'geojson', data: empty });
+			const n: maplibregl.ExpressionSpecification = ['ln', ['get', 'n']];
+			const farColor: maplibregl.ExpressionSpecification = [
+				'case',
+				['>', ['get', 'mine'], 0],
+				'#ffc46b',
+				['==', ['get', 'markets'], ['get', 'n']],
+				'#7fe0c4',
+				'#cfd8ff'
+			];
+			const farFade = (max: number): maplibregl.ExpressionSpecification => ['interpolate', ['linear'], ['zoom'], MIN_ZOOM - 0.1, max, FAR_ZOOM, 0];
+			map.addLayer({
+				id: 'far-glow',
+				type: 'circle',
+				source: 'far',
+				maxzoom: FAR_ZOOM,
+				paint: {
+					'circle-color': farColor,
+					'circle-radius': ['interpolate', ['linear'], ['zoom'], 2, ['+', 4, ['*', 2.5, n]], 12, ['+', 9, ['*', 4, n]]],
+					'circle-blur': 1,
+					'circle-opacity': farFade(0.35)
+				}
+			}, 'airports');
+			map.addLayer({
+				id: 'far',
+				type: 'circle',
+				source: 'far',
+				maxzoom: FAR_ZOOM,
+				paint: {
+					'circle-color': farColor,
+					'circle-radius': ['interpolate', ['linear'], ['zoom'], 2, ['+', 1.3, ['*', 0.7, n]], 12, ['+', 2.8, ['*', 1.2, n]]],
+					'circle-opacity': farFade(0.95)
+				}
+			}, 'airports');
 			map.addLayer({
 				id: 'buildings',
 				type: 'symbol',
 				source: 'buildings',
+				minzoom: MIN_ZOOM - 0.4,
+				paint: { 'icon-opacity': ['interpolate', ['linear'], ['zoom'], MIN_ZOOM - 0.4, 0, MIN_ZOOM + 0.2, 1] },
 				layout: {
 					'icon-image': ['get', 'icon'],
 					'icon-size': iconSize,
@@ -501,6 +542,11 @@
 				)
 			)
 		);
+	});
+
+	$effect(() => {
+		if (!ready) return;
+		source('far')?.setData(fc(game.far.map(([lng, lat, n, mine, markets]) => pt(lng, lat, { n, mine, markets }))));
 	});
 
 	// The Send sheet: draw its choices, and keep the chosen ones (or all options) in view above the sheet.

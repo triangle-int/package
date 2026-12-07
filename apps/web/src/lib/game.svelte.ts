@@ -35,6 +35,8 @@ class Game {
 	buildings = $state<Building[]>([]);
 	trucks = $state<Truck[]>([]);
 	players = $state<OnlinePlayer[]>([]);
+	/** Zoomed out: every building in the view, merged into dots of [lng, lat, buildings, mine, markets]. */
+	far = $state<FarDot[]>([]);
 	/** Pixels at the bottom of the screen covered by UI, so the map centres above them. */
 	mapInset = $state(0);
 	/** The last satellite Collect, played on the map as beams to each satellite and a pulse over its area. */
@@ -246,6 +248,19 @@ class Game {
 		}
 	}
 
+	private farLoad: AbortController | null = null;
+	async loadFar(b: Bounds, zoom: number) {
+		this.farLoad?.abort();
+		const ctl = (this.farLoad = new AbortController());
+		try {
+			const q = new URLSearchParams([...Object.entries(b).map(([k, v]) => [k, v.toFixed(4)]), ['zoom', zoom.toFixed(1)]]);
+			const data = await get<{ dots: FarDot[] }>(`/api/map/far?${q}`, ctl.signal);
+			this.far = data.dots;
+		} catch (e) {
+			if (!(e instanceof ApiError && e.code === 'aborted')) throw e;
+		}
+	}
+
 	private reloadSoon = debounce(() => this.loadMap().catch(() => {}), 400);
 
 	// ---- Live updates ------------------------------------------------------------
@@ -345,6 +360,9 @@ function socketUrl() {
 	if (host.endsWith('packagegame.com') || host.endsWith('.vercel.app')) return 'wss://packagegame-api.fly.dev/api/ws';
 	return `${protocol === 'https:' ? 'wss' : 'ws'}://${host}/api/ws`;
 }
+
+/** [lng, lat, buildings, mine, markets] */
+type FarDot = [number, number, number, number, number];
 
 function debounce(fn: () => void, ms: number) {
 	let t: ReturnType<typeof setTimeout> | undefined;

@@ -42,6 +42,7 @@ import { createSchedule, deliveryTargets, mySchedules, quote, removeSchedule, se
 import { boardTaxi, cancelTaxi, stopWalk, travel, travelQuote, type Trip } from "./travel";
 import { inTx, type Effects } from "./tx";
 import { live } from "./live";
+import { farView } from "./far";
 import { announce, playersInView } from "./presence";
 import { capture } from "../analytics";
 
@@ -198,6 +199,23 @@ export const gameRoutes = {
         playersInView(db, user.id, b),
       ]);
       return { buildings, trucks, players };
+    }),
+  },
+
+  // Zoomed out: every building in the view as merged dots, for a view of any size.
+  "/api/map/far": {
+    GET: read(({ user, query }) => {
+      // Zoomed far out the view can wrap past the date line; clamp instead of refusing it.
+      const clamp = (name: string, lim: number) => Math.max(-lim, Math.min(lim, num(query.get(name), name)));
+      const v = {
+        minLat: clamp("minLat", 90),
+        minLng: clamp("minLng", 180),
+        maxLat: clamp("maxLat", 90),
+        maxLng: clamp("maxLng", 180),
+        zoom: num(query.get("zoom"), "zoom", 0, 24),
+      };
+      if (v.minLat > v.maxLat || v.minLng > v.maxLng) fail("invalid_bounds", 400);
+      return farView(v, user.id);
     }),
   },
 
