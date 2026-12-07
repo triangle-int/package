@@ -22,7 +22,22 @@
 
 <Sheet title={s?.nickname ?? 'Shop'}>
 	{#if !s}
-		<p class="muted">Loading...</p>
+		<div class="head">
+			<span class="sk round" style:width="56px" style:height="56px"></span>
+			<div class="grow">
+				<b class="nick"><span class="sk t">Nickname</span></b>
+				<small><span class="sk t">Level 1  Moscow</span></small>
+			</div>
+		</div>
+		<div class="stats">
+			{#each ['ratings', 'sales', 'followers', 'vs avg price'] as l (l)}<div class="tile sk"><b>10</b><small>{l}</small></div>{/each}
+		</div>
+		<h3>On sale</h3>
+		<div class="goods">
+			{#each { length: 3 } as _, i (i)}
+				<div class="good sk"><span class="e">📦</span><span class="grow"><b>Goods</b><small>x10  Market</small></span><b class="price">$100</b></div>
+			{/each}
+		</div>
 	{:else}
 		<div class="head">
 			<Ava avatar={s.avatar} size={56} />

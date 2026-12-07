@@ -46,7 +46,23 @@
 
 <Sheet title="Launch a takeover">
 	{#if !fighters || !target}
-		<p class="muted">Loading...</p>
+		<small class="muted">They defend with</small>
+		<div class="line">
+			{#each { length: 3 } as _, i (i)}<span class="sk ftr"></span>{/each}
+		</div>
+		<small class="muted">Your team, front first. The defenders strike first, and anyone knocked out quits for good.</small>
+		<div class="line">
+			{#each { length: SQUAD_SIZE } as _, i (i)}<span class="slot"></span>{/each}
+		</div>
+		<div class="line">
+			{#each { length: 3 } as _, i (i)}<span class="sk ftr"></span>{/each}
+		</div>
+		<label class="row">
+			<span>Set off from</span>
+			<select class="sk" disabled><option>Office</option></select>
+		</label>
+		<button class="sk" disabled>Send people</button>
+		<small class="muted">The owner sees your team coming.</small>
 	{:else if sorted.length === 0}
 		<p class="muted">Takeover teams set off from your office or one of your businesses. Build one first.</p>
 	{:else}
@@ -95,6 +111,13 @@
 		height: 68px;
 		border-radius: 12px;
 		border: 2px dashed rgba(255, 255, 255, 0.2);
+	}
+	/* A small FighterTile while loading. */
+	.ftr {
+		width: 56px;
+		height: 83px;
+		margin: 0 4px 10px;
+		border-radius: 6px;
 	}
 	.plain {
 		background: none;

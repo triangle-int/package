@@ -7,6 +7,7 @@
 	import type { Letter, LetterThread, MarketGoods } from '#lib/types.ts';
 	import Sheet from '../Sheet.svelte';
 	import Ava from './bazaar/Ava.svelte';
+	import { lastCount, sawCount } from '#lib/placeholders.ts';
 
 	// No id: everyone you write with. With an id: your letters with that player.
 	let { id }: { id?: string } = $props();
@@ -14,6 +15,7 @@
 	let threads = $state<LetterThread[] | null>(null);
 	let who = $state<{ id: string; nickname: string; avatar: string } | null>(null);
 	let list = $state<Letter[]>([]);
+	let loaded = $state(false);
 	let text = $state('');
 	let sending = $state(false);
 	let scroller = $state<HTMLDivElement>();
@@ -26,12 +28,13 @@
 				(d) => {
 					who = d.player;
 					list = d.letters;
+					loaded = true;
 					game.loadUnread().catch(() => {});
 					scrollDown();
 				},
 				(e) => game.fail(e)
 			);
-		} else get<{ threads: LetterThread[]; unread: number }>('/api/letters').then((d) => ((threads = d.threads), (game.unread = d.unread)), (e) => game.fail(e));
+		} else get<{ threads: LetterThread[]; unread: number }>('/api/letters').then((d) => ((threads = d.threads), (game.unread = d.unread), sawCount('letters', d.threads.length)), (e) => game.fail(e));
 	});
 
 	// A letter sent or landed while this conversation is open: add it (theirs once it lands).
@@ -121,7 +124,15 @@
 <Sheet title={id ? (who?.nickname ?? 'Letters') : 'Letters'}>
 	{#if !id}
 		{#if !threads}
-			<p class="muted">Loading...</p>
+			<div class="threads">
+				{#each { length: lastCount('letters') } as _, i (i)}
+					<button class="thread secondary sk" disabled>
+						<span class="ava-wrap"><span class="ph"></span></span>
+						<span class="mid"><b>Player</b><small>Last letter</small></span>
+						<span class="end"><small>5m</small></span>
+					</button>
+				{/each}
+			</div>
 		{:else if !threads.length}
 			<p class="muted">No letters yet. Tap a player on the map and send them one. ✉️</p>
 		{:else}
@@ -179,7 +190,13 @@
 					{#if mine && inAir(l)}<small class="air">✉️ flying...</small>{/if}
 				</div>
 			{:else}
-				<p class="muted">Write the first letter. It flies to them across the map. ✉️</p>
+				{#if loaded}
+					<p class="muted">Write the first letter. It flies to them across the map. ✉️</p>
+				{:else}
+					{#each ['Hi there', 'Hello, want some wheels?', 'Sure, how many?'] as w, i (i)}
+						<div class="letter sk" class:mine={i === 1}>{w}</div>
+					{/each}
+				{/if}
 			{/each}
 		</div>
 		{#if canWrite && offering}
@@ -242,6 +259,11 @@
 		padding: var(--s-3);
 		text-align: left;
 		font-weight: 400;
+	}
+	.ph {
+		display: block;
+		width: 40px;
+		height: 40px;
 	}
 	.ava-wrap {
 		position: relative;

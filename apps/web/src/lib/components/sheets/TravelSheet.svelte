@@ -266,7 +266,9 @@
 			<p>✈️ Flying opens at <b>level {PLANE.minLevel}</b>. You're level {level}.</p>
 			<p class="muted">Until then, walk or take a taxi. Build and trade to level up.</p>
 		{:else if !rows}
-			<p class="muted">Loading airports...</p>
+			<div class="list">
+				{#each { length: 4 } as _, i (i)}<button class="row sk" disabled><span>Airport</span><span class="muted">10 km</span></button>{/each}
+			</div>
 		{:else if !current}
 			<p class="muted">Get to an airport first, then call a plane.</p>
 			<div class="list">

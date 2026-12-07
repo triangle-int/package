@@ -31,6 +31,9 @@
 	});
 
 	const b = $derived(data?.business);
+	// The map already knows whose it is, so the loading skeleton can take the right shape.
+	const known = $derived(game.buildings.find((x) => x.id === id));
+	const likelyMine = $derived(!known || known.ownerId === game.me?.id);
 	const mine = $derived(!!b && b.ownerId === game.me?.id);
 	const since = $derived(b ? new Date(b.tickedAt).getTime() : 0);
 	const ready = $derived(b && data ? businessIncome(b.level, since, now, data.tax, game.boosters) : 0);
@@ -69,33 +72,41 @@
 	{/if}
 {/snippet}
 
+<!-- While it loads, the same layout holds skeletons, so nothing jumps when the data comes in. -->
 <Sheet title="Business" more={extra}>
 	{#if !b || !data}
-		<!-- Same shape as the loaded sheet, so it doesn't jump when the data comes in. -->
-		<div class="stats ghost"><span>Level 1</span></div>
-		<p class="muted ghost">Loading...</p>
-		<div class="up ghost"><div class="bar"></div></div>
+		<div class="stats"><span class="sk t">Level 1</span><span class="sk t">$1,000/min</span><span class="sk t">Tax 10%</span></div>
 	{:else}
 		<div class="stats">
 			<span>Level <b>{b.level}</b>{b.level >= businessMaxLevel ? ' (max)' : ''}</span>
 			<span>${num(businessMoneyPerMinute(b.level))}/min</span>
 			<span>Tax {Math.round(data.tax * 100)}%</span>
 		</div>
-		{#if !mine}
+	{/if}
+	{#if b && data ? !mine : !likelyMine}
+		{#if data}
 			<p class="muted">Owned by {data.owner.avatar} {data.owner.nickname}</p>
-			<DefenseCard {id} mine={false} />
 		{:else}
-			<p class="muted">
-				{capIn > 0 ? `Tap it on the map to collect. Full in ${duration(capIn)}` : 'Full: tap it on the map to collect'}
-			</p>
-			{#if b.level < businessMaxLevel && b.upgrade1}
-				<div class="up">
-					<ItemRow name={b.upgrade1}><span class:err={have < need}>{num(have)} / {num(need)}</span></ItemRow>
-					<button disabled={have < need} onclick={() => game.act(post(`/api/business/${id}/upgrade`), 'Upgraded', 'upgradeBusiness')}>
-						Level {b.level + 1}
-					</button>
-				</div>
-			{/if}
+			<p class="muted"><span class="sk t">Owned by Nickname</span></p>
+		{/if}
+		<DefenseCard {id} mine={false} />
+	{:else if !b || !data}
+		<p class="muted"><span class="sk t">Tap it on the map to collect. Full in 2h</span></p>
+		<div class="up">
+			<div class="sk grow"><ItemRow name="wheel"><span>0 / 0</span></ItemRow></div>
+			<button class="sk" disabled>Level 2</button>
+		</div>
+	{:else}
+		<p class="muted">
+			{capIn > 0 ? `Tap it on the map to collect. Full in ${duration(capIn)}` : 'Full: tap it on the map to collect'}
+		</p>
+		{#if b.level < businessMaxLevel && b.upgrade1}
+			<div class="up">
+				<ItemRow name={b.upgrade1}><span class:err={have < need}>{num(have)} / {num(need)}</span></ItemRow>
+				<button disabled={have < need} onclick={() => game.act(post(`/api/business/${id}/upgrade`), 'Upgraded', 'upgradeBusiness')}>
+					Level {b.level + 1}
+				</button>
+			</div>
 		{/if}
 	{/if}
 </Sheet>
@@ -110,14 +121,9 @@
 		flex: 1;
 		min-width: 0;
 	}
-	.ghost {
-		opacity: 0.5;
-	}
-	.bar {
+	.up > .grow {
 		flex: 1;
-		height: 40px;
-		border-radius: var(--r-sm);
-		background: var(--tile);
+		min-width: 0;
 	}
 	.up > button {
 		min-height: 40px;

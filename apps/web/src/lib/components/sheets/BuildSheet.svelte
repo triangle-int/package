@@ -115,15 +115,13 @@
 <Sheet title="Build here">
 	{#if !mine && failed}
 		<p class="muted">Couldn't load. <button class="retry" onclick={() => tries++}>Try again</button></p>
-	{:else if !mine}
-		<p class="muted">Loading...</p>
 	{:else}
 		<div class="strip">
 			{#each options as o (o.title)}
 				<button
 					class="card"
 					class:on={o === sel}
-					class:off={!can(o)}
+					class:off={!!mine && !can(o)}
 					onclick={() => (picked = o.title)}
 					aria-pressed={o === sel}
 				>
@@ -138,8 +136,9 @@
 		{/if}
 		{#if sel}
 			<div class="detail">
-				<small>{sel.note}</small>
-				<button disabled={busy || !can(sel)} onclick={() => build(sel)}>
+				<!-- Counts and limits need your buildings; until they arrive the detail holds its place. -->
+				<small><span class:sk={!mine} class:t={!mine}>{sel.note}</span></small>
+				<button class:sk={!mine} disabled={busy || !mine || !can(sel)} onclick={() => build(sel)}>
 					{#if !sel.ok}Not available{:else if money < sel.price}Need ${num(sel.price)}{:else}Build ${num(sel.price)}{/if}
 				</button>
 			</div>

@@ -126,7 +126,7 @@
 
 			<div class="cities">
 				{#if !rows}
-					<p class="muted">Loading cities...</p>
+					{#each { length: 5 } as _, i (i)}<button class="city sk" disabled><span>City</span><span class="muted">Country</span></button>{/each}
 				{:else if !matches.length}
 					<p class="muted">No city starts with "{search.trim()}".</p>
 				{/if}

@@ -70,7 +70,8 @@
 					{data.average > 0 ? `avg $${num(data.average)}` : ''}{data.statePrice ? `   state buys at $${num(data.statePrice)}` : ''}
 				</small>
 			{:else}
-				<small>Loading...</small>
+				<b><span class="sk t">from $100</span></b>
+				<small><span class="sk t">avg $100</span></small>
 			{/if}
 		</div>
 	</div>
@@ -81,6 +82,27 @@
 			options={marketOptions.length ? marketOptions : [{ value: String(data.to.id), label: data.to.name, emoji: '🏪' }]}
 			onchange={(v) => (to = Number(v))}
 		/>
+	{/if}
+	{#if !data}
+		<div class="sk"><Select label="Deliver to" value="" options={[{ value: '', label: 'Market', emoji: '🏪' }]} onchange={() => {}} /></div>
+		<div class="group"><h3><span class="sk t">Here</span></h3><small><span class="sk t">Ready now</span></small></div>
+		{#each { length: 3 } as _, i (i)}
+			<div class="offer sk">
+				<span class="ph"></span>
+				<span class="grow"><b>Seller</b><small>Market</small></span>
+				<span class="price"><b>$100</b><small>x10</small></span>
+			</div>
+		{/each}
+		<div class="buybar">
+			<div class="qty">
+				<button class="secondary sk" disabled>-</button>
+				<input class="sk" type="number" disabled />
+				<button class="secondary sk" disabled>+</button>
+				<button class="link sk t" disabled>Max</button>
+			</div>
+			<button class="buy sk" disabled>Buy</button>
+			<small class="when"><span class="sk t">Yours right away at this market</span></small>
+		</div>
 	{/if}
 	{#each groups as g (g.mode)}
 		<div class="group">
@@ -182,6 +204,11 @@
 	}
 	.offer:disabled {
 		opacity: 0.55;
+	}
+	.ph {
+		flex: none;
+		width: 36px;
+		height: 36px;
 	}
 	.price {
 		display: flex;

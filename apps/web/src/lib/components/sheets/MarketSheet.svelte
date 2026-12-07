@@ -8,6 +8,8 @@
 	type MarketView = Market & { mine: { id: number; name: string; count: number; price: number }[]; listings: number };
 	let { id }: { id: number } = $props();
 	let m = $state<MarketView | null>(null);
+	// Your goods here are already known from your inventory: the skeleton gets the same rows.
+	const known = $derived((game.me?.inventory.market ?? []).filter((g) => g.marketId === id));
 
 	$effect(() => {
 		game.version;
@@ -17,7 +19,24 @@
 
 <Sheet title={m?.name ?? 'Market'}>
 	{#if !m}
-		<p class="muted">Loading...</p>
+		<p class="muted">
+			<span class="sk t">Moscow. 12 goods on sale here. Ship goods here by truck to sell them. Goods you buy wait here until you send them on.</span>
+		</p>
+		<button class="sk" disabled>Open Bazaar</button>
+		<h3>Your goods here</h3>
+		{#if known.length === 0}<p class="muted">Nothing yet.</p>{/if}
+		{#each known as g (g.id)}
+			<div class="line sk">
+				<span class="e">📦</span>
+				<span class="grow"><b>Goods x10</b><small>Not on sale</small></span>
+				<button class="secondary small">Prices</button>
+			</div>
+		{/each}
+		<div class="row">
+			<button class="secondary sk" disabled>Send out</button>
+			<button class="secondary sk" disabled>Ship here</button>
+		</div>
+		{#if known.length > 0}<button class="secondary sk" disabled>Set prices in My shop</button>{/if}
 	{:else}
 		<p class="muted">
 			{m.city ? `${m.city}. ` : ''}{num(m.listings)} goods on sale here. Ship goods here by truck to sell them. Goods you buy wait here until you

@@ -5,13 +5,19 @@
 	import { emoji, num, truckEmoji, until } from '#lib/format.ts';
 	import type { Schedule, Truck } from '#lib/types.ts';
 	import Sheet from '../Sheet.svelte';
+	import { lastCount, sawCount } from '#lib/placeholders.ts';
 
 	let data = $state<{ schedules: Schedule[]; trucks: Truck[] } | null>(null);
 	let now = $state(Date.now());
 
 	$effect(() => {
 		game.version;
-		get<typeof data>('/api/trucks/schedules').then((d) => (data = d), (e) => game.fail(e));
+		get<typeof data>('/api/trucks/schedules').then((d) => {
+			data = d;
+			if (!d) return;
+			sawCount('trucks', d.trucks.length + d.schedules.reduce((n, s) => n + s.trucks.length, 0));
+			sawCount('schedules', d.schedules.length);
+		}, (e) => game.fail(e));
 	});
 	$effect(() => {
 		const t = setInterval(() => (now = Date.now()), 1000);
@@ -24,7 +30,18 @@
 <Sheet title="Deliveries">
 	<button onclick={() => game.open({ kind: 'send' })}>🚚 New delivery</button>
 	{#if !data}
-		<p class="muted">Loading...</p>
+		<h3>On the road</h3>
+		{#if lastCount('trucks', 1) === 0}<p class="muted">No trucks out right now.</p>{/if}
+		{#each { length: lastCount('trucks', 1) } as _, i (i)}
+			<div class="item sk"><span>🚚</span><span class="grow">x100</span><span>5m</span></div>
+		{/each}
+		<h3>Repeating</h3>
+		{#if lastCount('schedules', 0) === 0}
+			<p class="muted"><span class="sk t">Pick "Every ...h" when sending to repeat a delivery.</span></p>
+		{/if}
+		{#each { length: lastCount('schedules', 0) } as _, i (i)}
+			<div class="item sk"><span>🚚</span><span class="grow">x100 every 1h<br /><small>Next in 5m</small></span><span>Stop</span></div>
+		{/each}
 	{:else}
 		<h3>On the road</h3>
 		{#if all.length === 0}<p class="muted">No trucks out right now.</p>{/if}

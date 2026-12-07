@@ -8,6 +8,7 @@
 	import type { Building, Fighter, FightSummary, Squad } from '#lib/types.ts';
 	import Sheet from '../Sheet.svelte';
 	import FighterOf from '../fights/FighterOf.svelte';
+	import { lastCount, sawCount } from '#lib/placeholders.ts';
 
 	let { tab = 'roster' }: { tab?: 'roster' | 'fights' } = $props();
 	let current = $state(untrack(() => tab));
@@ -17,7 +18,12 @@
 
 	$effect(() => {
 		game.version;
-		get<Home>('/api/fights').then((d) => (data = d), (e) => game.fail(e));
+		get<Home>('/api/fights').then((d) => {
+			data = d;
+			sawCount('fights', d.fights.length);
+			sawCount('fighters-free', d.fighters.filter((f) => f.buildingId == null && f.squadId == null).length);
+			sawCount('fighters-guarding', d.fighters.filter((f) => f.buildingId != null).length);
+		}, (e) => game.fail(e));
 	});
 	$effect(() => {
 		const t = setInterval(() => (now = Date.now()), 1000);
@@ -35,8 +41,23 @@
 		<button class:on={current === 'roster'} onclick={() => (current = 'roster')}>Team</button>
 		<button class:on={current === 'fights'} onclick={() => (current = 'fights')}>Takeovers</button>
 	</div>
-	{#if !data}
-		<p class="muted">Loading...</p>
+	{#if !data && current === 'roster'}
+		<button class="secondary sk" disabled>Office, level 1</button>
+		<h3>Free</h3>
+		<div class="grid">
+			{#each { length: lastCount('fighters-free') } as _, i (i)}<span class="sk ftr"></span>{/each}
+		</div>
+		{#if lastCount('fighters-guarding', 0)}
+			<h3>Defending</h3>
+			<div class="grid">
+				{#each { length: lastCount('fighters-guarding', 0) } as _, i (i)}<span class="sk ftr"></span>{/each}
+			</div>
+		{/if}
+		<p class="muted"><span class="sk t">To take over a business, open a rival's business on the map and launch a takeover. To defend, open your business and set its defenders.</span></p>
+	{:else if !data}
+		{#each { length: lastCount('fights', 2) } as _, i (i)}
+			<div class="item sk"><span>F</span><span class="grow">You attacked someone<br /><small>Won, 5m ago</small></span><span>P</span></div>
+		{/each}
 	{:else if current === 'roster'}
 		{#if workshop}
 			<button class="secondary" onclick={() => game.open({ kind: 'building', id: workshop.id, type: 'workshop' })}>🏢 Office, level {workshop.level}</button>
@@ -91,6 +112,13 @@
 	h3 {
 		margin: 4px 0 0;
 		font-size: 15px;
+	}
+	/* A FighterTile (md) while loading. */
+	.ftr {
+		width: 80px;
+		height: 119px;
+		margin: 0 7px 12px;
+		border-radius: 6px;
 	}
 	.grid {
 		display: flex;

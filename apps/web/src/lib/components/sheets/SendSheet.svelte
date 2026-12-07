@@ -24,6 +24,8 @@
 	/** Which end the strip and the map are picking right now; null once both are set. */
 	let slot = $state<'from' | 'to' | null>(untrack(() => (!initialFrom ? 'from' : !initialTo ? 'to' : null)));
 	let stock = $state<Stack[]>([]);
+	// False while the start's goods load, so "nothing to send" doesn't flash before they arrive.
+	let stockReady = $state(false);
 	let resource = $state<string | null>(null);
 	let count = $state(1);
 	let type = $state(1);
@@ -115,13 +117,22 @@
 	$effect(() => {
 		const f = from;
 		stock = [];
+		stockReady = false;
 		if (!f) return;
 		if (f.kind === 'market') {
 			stock = (game.me?.inventory.market ?? []).filter((i) => i.marketId === f.id && i.count > 0).map((i) => ({ name: i.name, count: i.count }));
+			stockReady = true;
 			return;
 		}
 		const path = f.kind === 'factory' ? `/api/factory/${f.id}` : `/api/storage/${f.id}`;
-		get<{ inventory: Stack[] }>(path).then((d) => (stock = d.inventory.filter((i) => i.count > 0)), (e) => game.fail(e));
+		get<{ inventory: Stack[] }>(path).then(
+			(d) => {
+				if (from !== f) return;
+				stock = d.inventory.filter((i) => i.count > 0);
+				stockReady = true;
+			},
+			(e) => game.fail(e)
+		);
 	});
 
 	// Markets take any resource.
@@ -215,6 +226,24 @@
 	</button>
 {/snippet}
 
+{#snippet loadingRoute()}
+	<div class="chips">
+		{#each { length: 3 } as _, i (i)}<button class="chip sk" disabled>📦 <small>100</small></button>{/each}
+	</div>
+	<label><span><span class="sk t">Goods: 100 of 100</span></span><input class="sk" type="range" disabled /></label>
+	<div class="vehicles">
+		{#each { length: 3 } as _, i (i)}
+			<button class="vehicle sk" disabled><span class="v">🚚</span><b>Truck</b><small>5m</small><small>$10</small><small>1x 10</small></button>
+		{/each}
+	</div>
+	{#if !racing}
+		<div class="chips">
+			{#each { length: 4 } as _, i (i)}<button class="chip sk" disabled>Every 1h</button>{/each}
+		</div>
+	{/if}
+	<button class="sk" disabled>Send for $10</button>
+{/snippet}
+
 <Sheet title={race ? 'Race for the order' : 'Send a delivery'} bind:height>
 	{#if race}
 		<p class="race">
@@ -226,7 +255,26 @@
 		{/if}
 	{/if}
 	{#if !targets}
-		<p class="muted">Loading...</p>
+		<div class="ends">
+			{#each [fromId, toId] as set, i (i)}
+				{#if i}<span class="link"></span>{/if}
+				<button class="end sk" disabled>
+					<span class="empty"></span>
+					<span class="txt"><small>To</small><b>Storage 1</b>{#if set}<small class="where">Moscow</small>{/if}</span>
+				</button>
+			{/each}
+		</div>
+		{#if slot}
+			<div class="strip">
+				{#each { length: 3 } as _, i (i)}
+					<button class="card sk" disabled><span style:width="40px" style:height="40px"></span><b>Storage 1</b><small>Moscow</small><small>1 km</small></button>
+				{/each}
+			</div>
+			<small class="muted hint">Or tap a ringed building on the map.</small>
+		{:else}
+			<small class="muted hint"><span class="sk t">Route 1.2 km. Tap either end to change it.</span></small>
+			{@render loadingRoute()}
+		{/if}
 	{:else}
 		<div class="ends">
 			{@render end('from', from, to)}
@@ -257,7 +305,9 @@
 			{/if}
 		{:else if from && to}
 			<small class="muted hint">Route {metres(metresApart)}. Tap either end to change it.</small>
-			{#if sendable.length === 0}
+			{#if !stockReady}
+				{@render loadingRoute()}
+			{:else if sendable.length === 0}
 				<p class="muted">Nothing here that this destination takes.</p>
 			{:else}
 				<div class="chips">

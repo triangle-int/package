@@ -74,7 +74,21 @@
 
 <Sheet title="Takeover battle">
 	{#if !f}
-		<p class="muted">Loading...</p>
+		{#each ['Defenders', 'Attackers'] as side (side)}
+			<div class="side">
+				{#if side === 'Defenders'}<small class="muted"><span class="sk t">{side}</span></small>{/if}
+				<div class="line">
+					{#each { length: 3 } as _, i (i)}<span class="sk ftr"></span>{/each}
+				</div>
+				{#if side === 'Attackers'}<small class="muted"><span class="sk t">{side}</span></small>{/if}
+			</div>
+			{#if side === 'Defenders'}<p class="play"><span class="sk t">Round 1</span></p>{/if}
+		{/each}
+		<div class="row">
+			<small class="muted"><span class="sk t">Round 1 of 5</span></small>
+			<button class="secondary sk" disabled>Pause</button>
+			<button class="secondary sk" disabled>Skip</button>
+		</div>
 	{:else}
 		<div class="side">
 			<small class="muted">{f.defender?.avatar} {f.defender?.nickname ?? 'Defenders'}{f.defenderId === me ? ' (you)' : ''}</small>
@@ -129,6 +143,13 @@
 		gap: 2px;
 		min-height: 140px;
 		align-items: center;
+	}
+	/* A FighterTile (md) while loading. */
+	.ftr {
+		width: 80px;
+		height: 119px;
+		margin: 0 7px 12px;
+		border-radius: 6px;
 	}
 	.slot {
 		perspective: 600px;

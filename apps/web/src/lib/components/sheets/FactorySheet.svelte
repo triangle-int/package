@@ -50,7 +50,21 @@
 
 <Sheet title="Factory">
 	{#if !f}
-		<p class="muted">Loading...</p>
+		<div class="stats"><span class="sk t">Level 1</span><span class="sk t">Goods 10/min</span><span class="sk t">Fee $1,000/day</span></div>
+		<div class="card">
+			<div class="sk"><ItemRow name="wheel" count={0} /></div>
+			<p class="muted"><span class="sk t">Holds up to 1,000. Send goods out by truck.</span></p>
+			<div class="row">
+				<button class="secondary sk" disabled>Send from here</button>
+				<button class="secondary sk" disabled>Stop</button>
+			</div>
+		</div>
+		<div class="card">
+			<span><span class="sk t">Upgrade to level 2</span></span>
+			<div class="sk"><ItemRow name="wheel"><span>0 / 0</span></ItemRow></div>
+			<button class="sk" disabled>Upgrade</button>
+		</div>
+		<button class="danger sk" disabled>Demolish</button>
 	{:else if !mine}
 		<p class="muted">Owned by {f.owner.avatar} {f.owner.nickname}. Level {f.level}, makes {emoji(f.resource)}.</p>
 	{:else if !f.resource}
