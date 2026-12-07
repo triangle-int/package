@@ -27,7 +27,9 @@
 
 <Sheet title={b ? `Satellite ${'I'.repeat(b.level)}` : 'Satellite'}>
 	{#if !b}
-		<p class="muted">Loading...</p>
+		<p class="muted"><span class="sk t">Collects every one of your businesses within 3 rings.</span></p>
+		<button class="sk" disabled>Collect all</button>
+		<button class="danger sk" disabled>Demolish</button>
 	{:else if !mine}
 		<p class="muted">Owned by {b.owner?.avatar} {b.owner?.nickname}.</p>
 	{:else}

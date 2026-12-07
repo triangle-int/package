@@ -59,7 +59,27 @@
 
 <Sheet title="Player">
 	{#if !p}
-		<p class="muted">Loading...</p>
+		<div class="head">
+			<span class="sk round" style:width="56px" style:height="56px"></span>
+			<div class="grow">
+				<b class="nick"><span class="sk t">Nickname</span></b>
+				<small><span class="sk t">Online in Moscow</span></small>
+			</div>
+		</div>
+		<div class="tiles">
+			{#each ['buildings', 'sales', 'since'] as l (l)}<div class="tile sk"><b>10</b><small>{l}</small></div>{/each}
+		</div>
+		<div class="actions">
+			<button class="grow sk" disabled>Letter</button>
+			<button class="secondary sq sk" disabled>W</button>
+			<button class="secondary sq sk" disabled>S</button>
+			<button class="secondary sk" disabled>Follow</button>
+		</div>
+		<div class="small">
+			<button class="link sk t" disabled>More about them</button>
+			<button class="link sk t" disabled>Block</button>
+			<button class="link sk t" disabled>Report</button>
+		</div>
 	{:else}
 		<div class="head">
 			<Ava avatar={p.avatar} size={56} />

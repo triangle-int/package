@@ -12,6 +12,7 @@
 	import Steps from './bazaar/Steps.svelte';
 	import Stars from './bazaar/Stars.svelte';
 	import PostCard from './bazaar/PostCard.svelte';
+	import { lastCount, placeholderPost, placeholderShop, sawCount } from '#lib/placeholders.ts';
 
 	type Tab = 'feed' | 'shops' | 'orders' | 'mine';
 	let { tab: initial }: { tab?: Tab } = $props();
@@ -23,7 +24,10 @@
 	$effect(() => {
 		game.version;
 		if (tab !== 'feed') return;
-		get<{ city: string | null; items: FeedPost[] }>('/api/bazaar/feed').then((d) => (posts = d), (e) => game.fail(e));
+		get<{ city: string | null; items: FeedPost[] }>('/api/bazaar/feed').then((d) => {
+			posts = d;
+			sawCount('bazaar-feed', d.items.length);
+		}, (e) => game.fail(e));
 		get<MyPosts>('/api/bazaar/posts').then((d) => (myPosts = d), () => {});
 	});
 	const myLive = $derived((myPosts?.posts ?? []).filter((p) => p.onSale).slice(0, 2));
@@ -39,7 +43,10 @@
 		if (tab !== 'shops') return;
 		const f = filter;
 		shops = null;
-		get<{ city: string | null; shops: Shop[] }>(`/api/bazaar/shops?filter=${f}`).then((d) => (shops = d), (e) => game.fail(e));
+		get<{ city: string | null; shops: Shop[] }>(`/api/bazaar/shops?filter=${f}`).then((d) => {
+			shops = d;
+			sawCount(`bazaar-shops-${f}`, d.shops.length);
+		}, (e) => game.fail(e));
 	});
 	$effect(() => {
 		game.version;
@@ -61,7 +68,10 @@
 	$effect(() => {
 		game.version;
 		if (tab !== 'orders') return;
-		get<MarketOrder[]>('/api/bazaar/orders').then((d) => (orders = d), (e) => game.fail(e));
+		get<MarketOrder[]>('/api/bazaar/orders').then((d) => {
+			orders = d;
+			sawCount('bazaar-orders', d.filter((o) => !o.arrived).length);
+		}, (e) => game.fail(e));
 	});
 	const onTheWay = $derived((orders ?? []).filter((o) => !o.arrived));
 	const toRate = $derived((orders ?? []).filter((o) => o.arrived && o.rating == null && o.seller && o.mode).slice(0, 5));
@@ -106,7 +116,9 @@
 	</div>
 
 	{#if tab === 'feed'}
-		{#if !posts}<p class="muted">Loading...</p>{/if}
+		{#if !posts}
+			{#each { length: lastCount('bazaar-feed') } as _, i (i)}<div class="sk box"><PostCard p={placeholderPost} /></div>{/each}
+		{/if}
 		{#if posts && posts.items.length === 0}
 			<p class="muted">
 				No posts {posts.city ? `in ${posts.city} ` : ''}yet. Put goods on sale in My shop and post about them to be the first.
@@ -137,7 +149,7 @@
 			{/each}
 		</div>
 		{#if !shops}
-			<p class="muted">Loading...</p>
+			{#each { length: lastCount(`bazaar-shops-${filter}`) } as _, i (i)}<div class="sk box"><ShopCard shop={placeholderShop} /></div>{/each}
 		{:else if shops.shops.length === 0}
 			<p class="muted">
 				{filter === 'city'
@@ -153,7 +165,16 @@
 			<ShopCard shop={s} />
 		{/each}
 	{:else if tab === 'orders'}
-		{#if !orders}<p class="muted">Loading...</p>{/if}
+		{#if !orders}
+			{#each { length: lastCount('bazaar-orders', 1) } as _, i (i)}
+				<div class="card sk">
+					<div class="line">
+						<span class="e">📦</span>
+						<span class="grow"><b>10 Goods from Shop</b><small>Market to your market</small></span>
+					</div>
+				</div>
+			{/each}
+		{/if}
 		{#if onTheWay.length}<p class="muted">Tap an order to watch it on the map.</p>{/if}
 		{#each onTheWay as o (o.id)}
 			<button class="card watch" onclick={() => game.watchOrder(o)} aria-label="Show on the map">
@@ -188,14 +209,38 @@
 			</div>
 		{/each}
 	{:else}
-		{#if mine}
+		{#if !mine}
+			<div class="stats2">
+				{#each ['Earned today', 'Sold today', 'Rating'] as l (l)}<div class="tile sk"><small>{l}</small><b>10</b></div>{/each}
+			</div>
+			<!-- One listing per lot of goods you have in markets. -->
+			{#if goods.length === 0}
+				<p class="muted">Ship goods to a market by truck, then set a price here to sell them. Buyers in the same city get them first.</p>
+			{/if}
+			{#each goods.slice(0, 4) as g (g.id)}
+				<div class="card sk">
+					<div class="line">
+						<span class="e">📦</span>
+						<span class="grow"><b>Goods x10</b><small>Not on sale</small><small>Market</small></span>
+						<label class="price"><span>$</span><input type="number" disabled /></label>
+					</div>
+					<div class="bar"><span></span></div>
+					<div class="ends muted"><span>lowest $1</span><span>avg $1</span><span>high $1</span></div>
+					<div class="acts">
+						<button class="secondary small">Lowest</button>
+						<span class="grow"></span>
+						<button class="small">Sell</button>
+					</div>
+				</div>
+			{/each}
+		{:else}
 			<div class="stats2">
 				<div class="tile earned"><small>Earned today</small><b>${num(mine.earnedToday)}</b></div>
 				<div class="tile"><small>Sold today</small><b>{num(mine.soldToday)}</b></div>
 				<div class="tile"><small>Rating</small><b>{mine.rating ? `⭐ ${mine.rating}` : 'none yet'}</b></div>
 			</div>
 		{/if}
-		{#if !mine}<p class="muted">Loading...</p>{:else if mine.listings.length === 0}
+		{#if mine && mine.listings.length === 0}
 			<p class="muted">Ship goods to a market by truck, then set a price here to sell them. Buyers in the same city get them first.</p>
 		{/if}
 		{#each mine?.listings ?? [] as l (l.id)}

@@ -99,6 +99,17 @@
 			{/if}
 		{/if}
 	</div>
+{:else}
+	<!-- Loading: the same card, so the sheet doesn't grow when it arrives. -->
+	<div class="card">
+		<div class="row"><b>{mine ? 'Defenders' : 'Defense'}</b></div>
+		<div class="line">
+			{#each { length: 3 } as _, i (i)}<span class="sk ftr"></span>{/each}
+		</div>
+		<small class="muted"><span class="sk t">2 of 3 slots held by temps.</span></small>
+		<button class="sk" class:secondary={mine} disabled>{mine ? 'Set defenders' : 'Launch a takeover'}</button>
+		<small class="muted"><span class="sk t">Beat their defenders and the business is yours.</span></small>
+	</div>
 {/if}
 
 <style>
@@ -114,6 +125,14 @@
 		height: 68px;
 		border-radius: 12px;
 		border: 2px dashed rgba(255, 255, 255, 0.2);
+	}
+	/* A FighterTile (md) while loading. */
+	.ftr {
+		flex: none;
+		width: 80px;
+		height: 119px;
+		margin: 0 7px 12px;
+		border-radius: 6px;
 	}
 	.plain {
 		background: none;

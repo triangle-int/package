@@ -14,6 +14,8 @@
  * - Amber (--c-amber) marks what is yours: money, your buildings, the selected tile.
  * - Dropdowns are <Select> (glass popover with a drawn check), never a native <select>.
  * - Pickers are a strip of small tiles plus one action button, so the map stays visible.
+ * - While data loads, show a skeleton (.sk) in the loaded layout, never a "Loading..." line,
+ *   so nothing changes size when the data arrives.
  */
 :root {
 	color-scheme: dark;
@@ -321,6 +323,55 @@ input[type='range'] {
 @media (prefers-reduced-motion: reduce) {
 	.tab-pill {
 		transition: none;
+	}
+}
+
+/* ---- Loading skeletons ------------------------------------------------------- */
+/* Put .sk on the same markup the loaded screen uses, filled with placeholder text, so a sheet
+   has its final size while it loads and nothing jumps or flickers when the data comes in.
+   The element keeps its box; its text and everything inside it is hidden behind a soft pulse.
+   Wrap emoji in an element: text colour doesn't hide them. */
+.sk {
+	color: transparent !important;
+	-webkit-text-fill-color: transparent;
+	background: rgba(255, 255, 255, 0.07) !important;
+	border-color: transparent !important;
+	box-shadow: none !important;
+	border-radius: var(--r-sm);
+	pointer-events: none;
+	user-select: none;
+	animation: sk-pulse 1.2s ease-in-out infinite alternate;
+}
+.sk * {
+	visibility: hidden;
+}
+/* A word or line of text: hugs the text instead of filling the row. */
+.sk.t {
+	border-radius: 6px;
+}
+button.sk,
+.sk.pill {
+	border-radius: var(--r-pill);
+}
+.card.sk,
+.sk.box {
+	border-radius: var(--r-md);
+}
+.sk.round {
+	flex: none;
+	border-radius: 50%;
+}
+@keyframes sk-pulse {
+	from {
+		opacity: 1;
+	}
+	to {
+		opacity: 0.45;
+	}
+}
+@media (prefers-reduced-motion: reduce) {
+	.sk {
+		animation: none;
 	}
 }
 

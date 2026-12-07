@@ -9,6 +9,7 @@
 	import type { Contract, Leaderboard, WonContract } from '#lib/types.ts';
 	import Sheet from '../Sheet.svelte';
 	import Gem from '../Gem.svelte';
+	import { lastCount, sawCount } from '#lib/placeholders.ts';
 
 	// City orders (delivery races) and the weekly leaderboards.
 	let { tab: initial }: { tab?: 'orders' | 'board' } = $props();
@@ -30,14 +31,18 @@
 		game.version;
 		if (tab !== 'board') return;
 		const b = board;
-		get<Leaderboard>(`/api/season?board=${b}`).then((d) => (lb = d), (e) => game.fail(e));
+		get<Leaderboard>(`/api/season?board=${b}`).then((d) => {
+			lb = d;
+			sawCount(`board-${b}`, d.rows.length);
+		}, (e) => game.fail(e));
 	});
 	$effect(() => {
 		const t = setInterval(() => (now = Date.now()), 1000);
 		return () => clearInterval(t);
 	});
 
-	const open = $derived((data?.open ?? []).filter((c) => new Date(c.endsAt).getTime() > now));
+	// The map already has the open orders: show them right away, then the fresh list.
+	const open = $derived((data?.open ?? game.contracts).filter((c) => new Date(c.endsAt).getTime() > now));
 	const medal = (place: number) => ['🥇', '🥈', '🥉'][place - 1] ?? `${place}`;
 	const info = $derived(BOARDS.find((b) => b.id === board)!);
 
@@ -61,7 +66,19 @@
 			The city needs goods at its markets. The first truck there with the goods wins the money and season points. New orders every
 			{CONTRACT.everyMs / 60_000} minutes.
 		</p>
-		{#if !data}<p class="muted">Loading...</p>{/if}
+		{#if !data && open.length === 0}
+			{#each { length: 1 } as _, i (i)}
+				<div class="order sk">
+					<span class="big">📦</span>
+					<span class="grow">
+						<b>10 Goods</b>
+						<button class="link where" tabindex="-1">Market</button>
+						<span class="facts"><span>$12K</span><span>🏁 +10</span><span>⏱ 29m 59s</span><span>🚚 1 racing</span></span>
+					</span>
+					<button class="small">Race</button>
+				</div>
+			{/each}
+		{/if}
 		{#if data && open.length === 0}<p class="muted">No open orders right now. New ones soon.</p>{/if}
 		{#each open as c (c.id)}
 			<div class="order">
@@ -103,7 +120,16 @@
 			{/each}
 		</div>
 		{#if !lb || lb.board !== board}
-			<p class="muted">Loading...</p>
+			<p class="muted"><span class="sk t">Ranked by points. The week ends in 3d 5h, and the top 3 win gems.</span></p>
+			<div class="you sk"><b>You</b></div>
+			{#each { length: lastCount(`board-${board}`, 5) } as _, i (i)}
+				<div class="line sk">
+					<span class="place">1</span>
+					<span class="ava"></span>
+					<span class="grow"><b>Player</b><small>Lvl 1</small></span>
+					<span class="score">10</span>
+				</div>
+			{/each}
 		{:else}
 			<p class="muted">
 				Ranked by {info.what}. The week ends in {until(lb.endsAt, now)}, and the top {lb.prizes.length} win gems.

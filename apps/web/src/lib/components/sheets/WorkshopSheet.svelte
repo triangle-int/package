@@ -7,6 +7,7 @@
 	import Sheet from '../Sheet.svelte';
 	import Demolish from './Demolish.svelte';
 	import FighterOf from '../fights/FighterOf.svelte';
+	import { lastCount, sawCount } from '#lib/placeholders.ts';
 
 	let { id }: { id: number } = $props();
 	type Data = { workshop: Building; stock: Stack[]; queue: { id: number; name: string; doneAt: string }[]; upgradeCost: number | null };
@@ -18,7 +19,10 @@
 	$effect(() => {
 		game.version;
 		get<Data>(`/api/workshop/${id}`).then(
-			(d) => (data = d),
+			(d) => {
+				data = d;
+				sawCount('workshop-queue', d.queue.length);
+			},
 			() => (notMine = true)
 		);
 	});
@@ -39,7 +43,32 @@
 	{#if notMine}
 		<p class="muted">Another player's office.</p>
 	{:else if !data || !w}
-		<p class="muted">Loading...</p>
+		<p class="muted"><span class="sk t">Trucks bring resources here, and the office hires people with them for takeovers and defense.</span></p>
+		<div class="strip">
+			{#each { length: 5 } as _, i (i)}
+				<span class="pick"><span class="sk ftr"></span><small class="sk t">Courier</small></span>
+			{/each}
+		</div>
+		<div class="card">
+			<div class="row"><b class="sk t">Courier</b><span class="muted"><span class="sk t">5 min</span></span></div>
+			<small><span class="sk t">Strikes first: hits before the other side.</span></small>
+			{#each { length: 2 } as _, i (i)}
+				<div class="row"><span><span class="sk t">Wheel</span></span><span><span class="sk t">0 / 10</span></span></div>
+			{/each}
+			<button class="sk" disabled>Hire</button>
+		</div>
+		{#if lastCount('workshop-queue', 0)}
+			<h3>In the works</h3>
+			{#each { length: lastCount('workshop-queue', 0) } as _, i (i)}
+				<div class="item sk"><span>P</span><span class="grow">Intern</span><span>5m</span></div>
+			{/each}
+		{/if}
+		<div class="row">
+			<button class="secondary sk" disabled>Bring resources</button>
+			<button class="secondary sk" disabled>Team</button>
+		</div>
+		<button class="secondary sk" disabled>Upgrade to level 2: $50K</button>
+		<button class="danger sk" disabled>Demolish</button>
 	{:else}
 		<p class="muted">Trucks bring resources here, and the office hires people with them for takeovers and defense.</p>
 		<div class="strip">
@@ -121,6 +150,13 @@
 	.pick small {
 		font-size: 11px;
 		white-space: nowrap;
+	}
+	/* A small FighterTile while loading. */
+	.ftr {
+		width: 56px;
+		height: 83px;
+		margin: 0 4px 10px;
+		border-radius: 6px;
 	}
 	h3 {
 		margin: 4px 0 0;

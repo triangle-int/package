@@ -7,6 +7,7 @@
 	import type { FeedPost, MyPosts, MyShop, PostTemplate, PromoAudience, PromoQuote } from '#lib/types.ts';
 	import Sheet from '../Sheet.svelte';
 	import PostCard from './bazaar/PostCard.svelte';
+	import { placeholderPost } from '#lib/placeholders.ts';
 
 	let { tradeId, id: initialId }: { tradeId?: number; id?: number } = $props();
 	let id = $state<number | undefined>(untrack(() => initialId));
@@ -69,7 +70,11 @@
 <Sheet title={id ? 'Promote post' : 'New post'}>
 	{#if !id}
 		{#if !listing}
-			<p class="muted">Loading...</p>
+			<p class="muted"><span class="sk t">Pick a line for your goods. Buyers in your city and your followers will see it.</span></p>
+			<div class="tpls">
+				{#each templates as t (t)}<button class="tpl sk" disabled>Fresh goods in stock at the market</button>{/each}
+			</div>
+			<button class="sk" disabled>Post</button>
 		{:else}
 			<p class="muted">Pick a line for your {listing.name.replace(/_/g, ' ')}. Buyers in your city and your followers will see it.</p>
 			<div class="tpls">
@@ -105,7 +110,17 @@
 		</button>
 		<button class="secondary" onclick={() => game.open({ kind: 'bazaar', tab: 'feed' })}>Not now</button>
 	{:else}
-		<p class="muted">Loading...</p>
+		<div class="sk box"><PostCard p={placeholderPost} own promoteButton={false} /></div>
+		<h3>Who sees it on top</h3>
+		<div class="aud">
+			{#each { length: 3 } as _, i (i)}
+				<div class="opt sk"><span class="e">📣</span><b>City</b><small>Buyers here</small><b class="cost">$100</b></div>
+			{/each}
+		</div>
+		<label class="hours"><span><span class="sk t">For 1 h</span></span><input class="sk" type="range" disabled /></label>
+		<p class="muted small"><span class="sk t">Price goes up when more shops promote to the same people.</span></p>
+		<button class="sk" disabled>Promote</button>
+		<button class="secondary sk" disabled>Not now</button>
 	{/if}
 </Sheet>
 

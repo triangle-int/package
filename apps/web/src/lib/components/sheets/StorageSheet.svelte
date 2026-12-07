@@ -23,7 +23,12 @@
 	{#if notMine}
 		<p class="muted">Another player's storage.</p>
 	{:else if !s}
-		<p class="muted">Loading...</p>
+		{#each { length: 3 } as _, i (i)}<div class="sk"><ItemRow name="wheel" count={0} /></div>{/each}
+		<div class="row">
+			<button class="secondary sk" disabled>Send from here</button>
+			<button class="secondary sk" disabled>Bring here</button>
+		</div>
+		<button class="danger sk" disabled>Demolish</button>
 	{:else}
 		{#if s.inventory.length === 0}
 			<p class="muted">Empty. Send goods here from a factory or a market.</p>
