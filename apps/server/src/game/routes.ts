@@ -7,7 +7,7 @@ import { createAccount, me, startIn, setLocation, setNotifications, setTutorial 
 import { activateBooster, buyBooster } from "./boosters";
 import {
   buildBusiness,
-  buildFactory,
+  buildUpgrader,
   buildingsInView,
   buildSatellite,
   buildStorage,
@@ -18,7 +18,8 @@ import {
   removeBuilding,
 } from "./buildings";
 import { collectBusiness, collectSatellite, getBusiness, upgradeBusiness } from "./business";
-import { getFactory, setFactoryResource, toggleFactory, upgradeFactory } from "./factory";
+import { getUpgrader, setRecipe, upgradeUpgrader } from "./upgrader";
+import { claimCave, getCave } from "./caves";
 import { buildingStock } from "./inventory";
 import {
   buyTrade,
@@ -292,7 +293,7 @@ export const gameRoutes = {
   "/api/buildings": { GET: read(({ user }) => ownBuildings(db, user.id)) },
   "/api/buildings/business": { POST: act(async ({ tx, fx, user, body }) => buildBusiness(tx, fx, user.id, coords(await body())), t("building_built", () => ({ kind: "business" }))) },
   "/api/buildings/storage": { POST: act(async ({ tx, fx, user, body }) => buildStorage(tx, fx, user.id, coords(await body())), t("building_built", () => ({ kind: "storage" }))) },
-  "/api/buildings/factory": { POST: act(async ({ tx, fx, user, body }) => buildFactory(tx, fx, user.id, coords(await body())), t("building_built", () => ({ kind: "factory" }))) },
+  "/api/buildings/upgrader": { POST: act(async ({ tx, fx, user, body }) => buildUpgrader(tx, fx, user.id, coords(await body())), t("building_built", () => ({ kind: "upgrader" }))) },
   "/api/buildings/satellite": {
     POST: act(async ({ tx, fx, user, body }) => {
       const b = await body();
@@ -310,18 +311,17 @@ export const gameRoutes = {
   "/api/business/:id/upgrade": { POST: act(({ tx, fx, user, id }) => upgradeBusiness(tx, fx, user.id, id()), t("business_upgraded")) },
   "/api/satellite/:id/collect": { POST: act(({ tx, fx, user, id }) => collectSatellite(tx, fx, user.id, id()), t("satellite_collected")) },
 
-  // ---- Factories and storages
-  // Reading a factory ticks its production, so it runs as a transaction too (no refresh needed).
-  "/api/factory/:id": { GET: read(({ id }) => db.transaction((tx) => getFactory(tx, id()))) },
-  "/api/factory/:id/resource": {
+  // ---- Caves, upgraders and storages
+  // Reading a cave or an upgrader counts its work up to now, so it runs as a transaction too (no refresh needed).
+  "/api/cave/:id": { GET: read(({ id }) => db.transaction((tx) => getCave(tx, id()))) },
+  "/api/cave/:id/claim": { POST: act(({ tx, fx, user, id }) => claimCave(tx, fx, user.id, id()), t("cave_claimed")) },
+  "/api/upgrader/:id": { GET: read(({ id }) => db.transaction((tx) => getUpgrader(tx, id()))) },
+  "/api/upgrader/:id/recipe": {
     POST: act(async ({ tx, fx, user, id, body }) =>
-      setFactoryResource(tx, fx, user.id, id(), str((await body()).resource, "resource", 64)),
-    t("factory_resource_set", (b) => ({ resource: b.resource }))),
+      setRecipe(tx, fx, user.id, id(), str((await body()).resource, "resource", 64)),
+    t("upgrader_recipe_set", (b) => ({ resource: b.resource }))),
   },
-  "/api/factory/:id/toggle": {
-    POST: act(async ({ tx, fx, user, id, body }) => toggleFactory(tx, fx, user.id, id(), bool((await body()).on, "on")), t("factory_toggled", (b) => ({ on: b.on }))),
-  },
-  "/api/factory/:id/upgrade": { POST: act(({ tx, fx, user, id }) => upgradeFactory(tx, fx, user.id, id()), t("factory_upgraded")) },
+  "/api/upgrader/:id/upgrade": { POST: act(({ tx, fx, user, id }) => upgradeUpgrader(tx, fx, user.id, id()), t("upgrader_upgraded")) },
   "/api/storage/:id": {
     GET: read(async ({ user, id }) => {
       const s = await getBuilding(db, id());

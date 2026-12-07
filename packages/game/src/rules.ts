@@ -3,7 +3,7 @@
 import { BOOSTER, config, items, maxResourceLevel, resources, type BoosterType } from './config';
 import { gasSpeed } from './gas';
 
-export type Discriminator = 'business' | 'factory' | 'storage' | 'satellite' | 'market' | 'gas_station';
+export type Discriminator = 'business' | 'upgrader' | 'cave' | 'storage' | 'satellite' | 'market' | 'gas_station';
 
 // ---- Boosters ---------------------------------------------------------------
 
@@ -49,7 +49,8 @@ export function businessTotalExp(level: number) {
 
 // ---- Limits -----------------------------------------------------------------
 
-export const maxFactories = (playerLevel: number) => Math.floor(playerLevel / config.levelsForNextFactory) + 1;
+/** Upgraders a player may own: the first at level 10, one more every 10 levels. */
+export const maxUpgraders = (playerLevel: number) => Math.floor(playerLevel / config.levelsForNextFactory);
 export const maxStorages = (playerLevel: number) =>
 	config.storagesLimit + Math.floor(playerLevel / config.levelsForNextStorage);
 /** A player may build satellite n+1 only with at least 5 businesses per satellite. */
@@ -74,29 +75,44 @@ export function businessIncome(level: number, since: number, now: number, b: Act
 export const businessNextResourceLevel = (currentLevel: number) =>
 	Math.floor(Math.min(currentLevel / config.businessLevelsPerResource + 1, maxResourceLevel));
 
-// ---- Factories --------------------------------------------------------------
+// ---- Upgraders --------------------------------------------------------------
 
-export const factoryMaxLevel = config.factoryUpgradeCosts.length;
-export const factoryUpgradeResources = (level: number) => config.factoryUpgradeCosts[level - 1];
-export const factoryDailyFee = (level: number) => config.factoryProductionCost[level - 1];
-export const factoryPerMinute = (level: number, b: ActiveBoosters) =>
-	boostedFactoryProduction(b, config.factoryResourcesPerMinute[level - 1]);
-export const factoryLimit = (b: ActiveBoosters) => boostedFactoryProduction(b, config.factoryResourcesLimit);
-export const FACTORY_FEE_INTERVAL_MS = 24 * 3600_000;
+/**
+ * An upgrader turns goods into the next tier of the same group: UPGRADE_RATIO
+ * of tier N make one of tier N+1 (3 wheels make a kick scooter). Trucks bring
+ * it goods; it works through its stock at its speed, making whatever its
+ * recipe (`resource`, the output) says. Levels make it faster and unlock
+ * higher tiers. It replaced the factory, so it keeps the factory's art,
+ * booster, upgrade costs and speed table.
+ */
+export const UPGRADE_RATIO = 3;
+export const upgraderMaxLevel = config.factoryUpgradeCosts.length;
+export const upgraderUpgradeResources = (level: number) => config.factoryUpgradeCosts[level - 1];
+/** Outputs per minute. A level 1 upgrader eats about what one cave digs. */
+export const upgraderPerMinute = (level: number, b: ActiveBoosters) =>
+	boostedFactoryProduction(b, Math.max(1, Math.round(config.factoryResourcesPerMinute[level - 1] / UPGRADE_RATIO)));
+/** Highest tier an upgrader of `level` can make: tier 2 at level 1, one more every 5 levels. */
+export const upgraderMaxTier = (level: number) =>
+	Math.min(maxResourceLevel, Math.floor(level / config.factoryLevelsPerResource) + 2);
+/** Tier of the goods asked for to upgrade to `newLevel`: ones the upgrader can already make. */
+export const upgraderCostTier = (newLevel: number) =>
+	Math.min(maxResourceLevel, Math.floor(newLevel / config.factoryLevelsPerResource) + 1);
 
-/** Units produced between `since` and `now`. */
-export const factoryProduced = (level: number, since: number, now: number, b: ActiveBoosters) =>
-	Math.floor((factoryPerMinute(level, b) / 60_000) * Math.max(0, now - since));
+/** Outputs made between `since` and `now` with `inputs` units of the input in stock. */
+export const upgraderMade = (level: number, since: number, now: number, inputs: bigint | number, b: ActiveBoosters) =>
+	Math.max(
+		0,
+		Math.min(
+			Math.floor(Number(inputs) / UPGRADE_RATIO),
+			Math.floor((upgraderPerMinute(level, b) / 60_000) * Math.max(0, now - since))
+		)
+	);
 
-/** Resource level a factory produces after reaching `newLevel`. */
-export const factoryResourceLevel = (newLevel: number) =>
-	Math.floor(newLevel / config.factoryLevelsPerResource) + 1;
-
-/** Adds production to a factory stock, respecting the cap (never removes stock above it). */
-export function capFactoryStock(current: bigint, added: bigint, limit: number) {
-	const cap = BigInt(limit) > current ? BigInt(limit) : current;
-	const sum = current + added;
-	return sum < cap ? sum : cap;
+/** The input of a recipe: the same group one tier down. Null if `output` can't be made. */
+export function recipeInput(output: string) {
+	const out = items.find((i) => i.name === output);
+	if (!out || out.type !== 'resource' || !out.level || out.level < 2) return null;
+	return resources.find((r) => r.group === out.group && r.level === out.level! - 1) ?? null;
 }
 
 // ---- Trucks -----------------------------------------------------------------
@@ -119,9 +135,10 @@ export function truckRoute(metres: number, truckType: number, count: number, b: 
 
 /** Which building pairs a truck can drive between. */
 export function validRoute(from: Discriminator, to: Discriminator) {
-	if (!['factory', 'storage', 'market'].includes(from)) return 'invalidStart';
-	if (!['storage', 'market'].includes(to)) return 'invalidDestination';
-	if ((from === 'factory' && to === 'market') || (from === 'market' && to === 'market')) return 'invalidTargets';
+	if (!['cave', 'upgrader', 'storage', 'market'].includes(from)) return 'invalidStart';
+	if (!['storage', 'upgrader', 'market'].includes(to)) return 'invalidDestination';
+	// Goods go through a storage or an upgrader before a market; markets don't ship to each other.
+	if (((from === 'cave' || from === 'upgrader') && to === 'market') || (from === 'market' && to === 'market')) return 'invalidTargets';
 	return null;
 }
 

@@ -18,7 +18,8 @@ import { roadRoute } from "./router";
 import { building } from "../db/schema";
 import { notify, toAreas } from "./events";
 import { refresh } from "./sync";
-import { tickFactory } from "./factory";
+import { tickUpgrader } from "./upgrader";
+import { collapseIfEmpty, tickCave } from "./caves";
 import { addToBuilding, takeFromBuilding } from "./inventory";
 import { cancel, onJob, schedule } from "./jobs";
 import { addToTrade, takeFromTrade } from "./markets";
@@ -64,7 +65,7 @@ export async function sendTruck(tx: Tx, fx: Effects, playerId: string, o: Order,
   const resource = o.resource ?? fail("invalid_resource", 400);
   const item = itemByName.get(resource);
   if (!item) fail("invalid_resource", 400);
-  if (to.kind === "market" && item!.type !== "resource") fail("invalidMarketResource");
+  if ((to.kind === "market" || to.kind === "upgrader") && item!.type !== "resource") fail("invalidMarketResource");
 
   const road = await roadRoute(from, to);
   // Gas stations along the road at departure speed it up; the ETA is fixed from here.
@@ -76,7 +77,8 @@ export async function sendTruck(tx: Tx, fx: Effects, playerId: string, o: Order,
   // A delivery that fits an open city order races for it even if it wasn't sent from the order.
   const contractId = o.contractId ?? (to.kind === "market" ? await matchingContract(tx, to.id, resource, o.count, arrivesAt) : null);
   await charge(tx, p, route.cost);
-  if (from.kind === "factory") await tickFactory(tx, from);
+  if (from.kind === "cave") await tickCave(tx, from);
+  if (from.kind === "upgrader") await tickUpgrader(tx, from);
   if (from.kind === "market") await takeFromTrade(tx, p.id, from.id, resource, o.count, "incorrectInventory");
   else await takeFromBuilding(tx, from.id, resource, o.count, "incorrectInventory");
 
@@ -94,6 +96,8 @@ export async function sendTruck(tx: Tx, fx: Effects, playerId: string, o: Order,
   const details = { id: e.id, type: o.type, resource, count: BigInt(o.count), fromId: from.id, toId: to.id, scheduleId, contractId };
   await tx.insert(truck).values(details);
   await schedule(tx, "truckArrive", arriveKey(e.id), arrivesAt, { truckId: e.id });
+  // A cave dug out and now emptied falls in (the truck keeps going; its start is just gone).
+  await collapseIfEmpty(tx, fx, from);
   const t = publicTruck({ ...details, ownerId: p.id, lat: from.lat, lng: from.lng, toLat: to.lat, toLng: to.lng, route: road?.route ?? null, departsAt: now, arrivesAt });
   fx.push(() => toAreas([from, to], "truckCreated", t));
   const { ownerId: _owner, ...shown } = t;
@@ -110,7 +114,14 @@ onJob("truckArrive", async (tx, fx, { truckId }) => {
     const left = await deliverContract(tx, fx, t, dest.id);
     await addToTrade(tx, t.ownerId!, dest.id, t.resource, left);
   }
-  else if (dest) await addToBuilding(tx, dest.id, t.resource, t.count);
+  else if (dest) {
+    // An upgrader counts its work up to now before the new goods land, so they only count from here.
+    if (dest.kind === "upgrader") {
+      const [u] = (await selectBuildings(tx).where(eq(entity.id, dest.id)).for("update", { of: building })) as Building[];
+      await tickUpgrader(tx, u);
+    }
+    await addToBuilding(tx, dest.id, t.resource, t.count);
+  }
   await tx.delete(entity).where(eq(entity.id, t.id));
   fx.push(() => refresh(t.ownerId!));
   const emoji = itemByName.get(t.resource)?.emoji ?? t.resource;
@@ -222,21 +233,21 @@ export async function trucksInView(q: Q, b: Bounds) {
   return rows.map(publicTruck);
 }
 
-/** Where a player can send from and to: their factories/storages, markets within reach of one, and markets holding their goods. */
+/** Where a player can send from and to: their caves, upgraders and storages, markets within reach of one, and markets holding their goods. */
 export async function deliveryTargets(q: Q, playerId: string) {
   const own = (await selectBuildings(q).where(
-    and(eq(entity.ownerId, playerId), inArray(entity.kind, ["factory", "storage"])),
+    and(eq(entity.ownerId, playerId), inArray(entity.kind, ["cave", "upgrader", "storage"])),
   )) as Building[];
   const markets = (await selectBuildings(q).where(
     and(
       eq(entity.kind, "market"),
-      sql`exists (select 1 from entity o where o.owner_id = ${playerId} and o.kind in ('factory', 'storage')
+      sql`exists (select 1 from entity o where o.owner_id = ${playerId} and o.kind in ('cave', 'upgrader', 'storage')
         and extensions.st_dwithin(o.geog, ${entity.geog}, ${MARKET_REACH_M}))
         or exists (select 1 from trade t where t.owner_id = ${playerId} and t.market_id = ${entity.id} and t.count > 0)`,
     ),
   )) as Building[];
   return {
     starts: [...own, ...markets],
-    destinations: [...own.filter((b) => b.kind === "storage"), ...markets],
+    destinations: [...own.filter((b) => b.kind === "storage" || b.kind === "upgrader"), ...markets],
   };
 }

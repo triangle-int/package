@@ -55,7 +55,7 @@ async function handleUpdate(update: any) {
       chat_id: msg.chat.id,
       text: p.telegramNotify
         ? "🔕 Notifications off. Send /notifications to turn them back on."
-        : "🔔 Notifications on: deliveries, sales, taxis, flights, level ups and factory fees.",
+        : "🔔 Notifications on: deliveries, sales, taxis, flights and level ups.",
     });
   } else if (text.startsWith("/paysupport")) {
     await callBot("sendMessage", { chat_id: msg.chat.id, text: SUPPORT_TEXT });

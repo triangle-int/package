@@ -9,7 +9,7 @@ import {
   canBuildSatellite,
   config,
   distance,
-  maxFactories,
+  maxUpgraders,
   maxResourceGroup,
   maxStorages,
   randomPointNear,
@@ -46,6 +46,7 @@ import type { Effects } from "./tx";
 import { playerNow } from "./travel";
 import { live } from "./live";
 import { rebuildRuin } from "./ruins";
+import { abandonCave } from "./caves";
 import { roadNear } from "./router";
 export { lockBuilding, type Building };
 
@@ -118,13 +119,14 @@ export async function buildStorage(tx: Tx, fx: Effects, playerId: string, at: Co
   return place(tx, fx, p, at, config.storageCost, { kind: "storage", level: slot });
 }
 
-export async function buildFactory(tx: Tx, fx: Effects, playerId: string, at: Coords) {
+/** An upgrader (it replaced the factory and costs the same): the first at level 10, one more every 10 levels. */
+export async function buildUpgrader(tx: Tx, fx: Effects, playerId: string, at: Coords) {
   const p = await lockPlayer(tx, playerId);
-  if ((await countOwned(tx, p.id, "factory")) >= maxFactories(p.level)) fail("tooManyFactories");
+  if ((await countOwned(tx, p.id, "upgrader")) >= maxUpgraders(p.level)) fail("tooManyUpgraders");
   const [upgrade1, upgrade2, upgrade3] = sampleSize(resourcesOfLevel(1), 3).map((r) => r.name);
-  const f = await place(tx, fx, p, at, config.factoryCost, { kind: "factory" }, { upgrade1, upgrade2, upgrade3 });
+  const u = await place(tx, fx, p, at, config.factoryCost, { kind: "upgrader" }, { upgrade1, upgrade2, upgrade3, enabled: true });
   await giveExperience(tx, p, config.expForFactory, fx);
-  return f;
+  return u;
 }
 
 /** A gas station speeds up every truck whose road passes it (+5% each, stacking). It has to stand by a road. */
@@ -164,10 +166,10 @@ export async function removeBuilding(tx: Tx, fx: Effects, playerId: string, id: 
   const b = await lockBuilding(tx, id, p.id);
   const [incoming] = await tx.select({ id: truck.id }).from(truck).where(eq(truck.toId, b.id)).limit(1);
   if (incoming) fail("truckGoingToThisBuilding");
-  if (b.kind === "factory") await giveExperience(tx, p, -config.expForFactory, fx);
+  if (b.kind === "upgrader" || b.kind === "cave") await giveExperience(tx, p, -config.expForFactory, fx);
   if (b.kind === "business") await giveExperience(tx, p, -businessTotalExp(b.level), fx);
-  // The factory fee job goes too; its handler also tolerates a missing building.
-  await tx.execute(sql`delete from job where key = ${`factory:${b.id}`}`);
+  // Nobody builds caves: giving one up hands it back to the map.
+  if (b.kind === "cave") return abandonCave(tx, fx, b);
   await tx.delete(entity).where(eq(entity.id, b.id));
   fx.push(() => toAreas([b], "buildingRemoved", { id: b.id }));
   fx.push(() => live.removed(b.id));

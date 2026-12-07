@@ -32,7 +32,7 @@ function spawn() {
   return { lat: home.lat + (r * Math.sin(a)) / 111_320, lng: home.lng + (r * Math.cos(a)) / (111_320 * Math.cos((home.lat * Math.PI) / 180)) };
 }
 
-const BUILDINGS = ["business", "storage", "factory", "satellite"] as const;
+const BUILDINGS = ["business", "storage", "upgrader", "satellite"] as const;
 
 await db.transaction(async (tx) => {
   const owned = await tx
@@ -45,7 +45,6 @@ await db.transaction(async (tx) => {
   for (const e of outside.filter((e) => e.kind !== "player")) {
     console.log(`remove ${e.kind} #${e.id} of ${e.nickname} at ${e.lat.toFixed(4)}, ${e.lng.toFixed(4)}`);
     if (!apply) continue;
-    await tx.execute(sql`delete from job where key = ${`factory:${e.id}`}`);
     // Trucks heading there, schedules and stock go with it (foreign keys cascade).
     await tx.delete(entity).where(eq(entity.id, e.id));
   }

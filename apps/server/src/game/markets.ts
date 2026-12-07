@@ -336,7 +336,7 @@ export async function shopProfile(q: Q, viewerId: string, shopId: string) {
       .where(and(eq(marketOrder.sellerId, shopId), sql`${marketOrder.rating} is not null`))
       .orderBy(desc(marketOrder.createdAt))
       .limit(1),
-    q.select({ id: entity.id }).from(entity).where(and(eq(entity.ownerId, shopId), eq(entity.kind, "factory"))).limit(1),
+    q.select({ id: entity.id }).from(entity).where(and(eq(entity.ownerId, shopId), inArray(entity.kind, ["cave", "upgrader"]))).limit(1),
   ]);
   const [owner] = card ? [card] : await shopCards(q, viewerId, [shopId]);
   // Price against the going rate, weighted by what's listed.
