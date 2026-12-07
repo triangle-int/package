@@ -178,7 +178,7 @@ export type Offer = {
 
 export type ItemOffers = { name: string; to: Market; offers: Offer[]; average: number; min: number; statePrice: number };
 
-export type DeliveryLeg = { kind: 'truck' | 'plane'; seconds: number; airport?: string };
+export type DeliveryLeg = { kind: 'truck' | 'plane'; from: Coords; to: Coords; seconds: number; airport?: string };
 
 export type MarketOrder = {
 	id: number;

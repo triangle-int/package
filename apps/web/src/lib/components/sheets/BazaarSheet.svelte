@@ -153,8 +153,9 @@
 		{/each}
 	{:else if tab === 'orders'}
 		{#if !orders}<p class="muted">Loading...</p>{/if}
+		{#if onTheWay.length}<p class="muted">Tap an order to watch it on the map.</p>{/if}
 		{#each onTheWay as o (o.id)}
-			<div class="card">
+			<button class="card watch" onclick={() => game.watchOrder(o)} aria-label="Show on the map">
 				<div class="line">
 					<span class="e">{emoji(o.name)}</span>
 					<span class="grow">
@@ -164,7 +165,7 @@
 					<span class="eta"><b>{until(o.arrivesAt, game.now)}</b><small>{o.mode === 'plane' ? 'by plane' : 'by truck'}</small></span>
 				</div>
 				<Steps order={o} now={game.now} />
-			</div>
+			</button>
 		{/each}
 		{#each toRate as o (o.id)}
 			<div class="card">
@@ -269,6 +270,19 @@
 	small.bad {
 		color: var(--c-bad);
 		font-weight: 700;
+	}
+	button.card.watch {
+		width: 100%;
+		min-height: 0;
+		text-align: left;
+		font-weight: inherit;
+		font-size: inherit;
+		color: inherit;
+		background: var(--tile);
+		box-shadow: var(--tile-shadow);
+		border: 1px solid rgba(255, 255, 255, 0.05);
+		padding: var(--s-4);
+		border-radius: var(--r-md);
 	}
 	.eta {
 		display: flex;
