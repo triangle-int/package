@@ -12,6 +12,7 @@
 	import { midnightStyle } from '#lib/map/midnight.ts';
 	import { setPlacesMap } from '#lib/map/places.ts';
 	import { clock, num } from '#lib/format.ts';
+	import { reportError } from '#lib/analytics.ts';
 	import { avatarImage, buildingIcon, buildingImage, truckImage } from '#lib/images.ts';
 
 	/** Below this zoom the view is too large to load buildings. */
@@ -514,7 +515,13 @@
 		let frame = 0;
 		const tick = () => {
 			const now = Date.now();
-			for (const f of movers) f(now);
+			// One broken mover must not stop the others (or the loop).
+			for (const f of movers)
+				try {
+					f(now);
+				} catch (e) {
+					reportError(e, 'map_frame');
+				}
 			frame = requestAnimationFrame(tick);
 		};
 		frame = requestAnimationFrame(tick);
@@ -760,6 +767,15 @@
 	$effect(() => {
 		const sweep = game.satelliteSweep;
 		if (!ready || !sweep) return;
+		// The animation is decoration: if it fails, report it and carry on rather than take the page down.
+		try {
+			return playSweep(sweep);
+		} catch (e) {
+			reportError(e, 'satellite_sweep');
+			source('sweep')?.setData(empty);
+		}
+	});
+	function playSweep(sweep: NonNullable<typeof game.satelliteSweep>) {
 		const beams: { from: [number, number]; to: [number, number] }[] = [];
 		// Cell -> its ring around the nearest level 1 satellite (1 = next to it).
 		const rings = new Map<string, number>();
@@ -804,6 +820,15 @@
 		// A lone level 1 satellite has no beams to wait for, so its pulse starts at once.
 		const delay = beams.length ? 0.5 : 0;
 		const step = (now: number) => {
+			try {
+				drawSweep(now);
+			} catch (e) {
+				reportError(e, 'satellite_sweep');
+				source('sweep')?.setData(empty);
+				movers.delete(step);
+			}
+		};
+		const drawSweep = (now: number) => {
 			const p = (now - sweep.at) / SWEEP_MS;
 			if (p >= delay + 0.5) {
 				source('sweep')?.setData(empty);
@@ -835,7 +860,7 @@
 			movers.delete(step);
 			source('sweep')?.setData(empty);
 		};
-	});
+	}
 
 	// Everything that moves registers here and is called once per animation frame.
 	const movers = new Set<(now: number) => void>();
