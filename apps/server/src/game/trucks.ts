@@ -13,7 +13,7 @@ import {
 import type { Q, Tx } from "../db";
 import { entity, truck, truckSchedule } from "../db/schema";
 import { fail } from "../http";
-import { buildingCols, entityCols, getBuilding, pointAt, routeInBox, routeTo, selectBuildings, type Bounds, type Building } from "./entities";
+import { buildingCols, entityCols, getBuilding, pointAt, routeInBox, routeTo, selectBuildings, stationsAlong, type Bounds, type Building } from "./entities";
 import { roadRoute } from "./router";
 import { building } from "../db/schema";
 import { notify, toAreas } from "./events";
@@ -52,7 +52,8 @@ export async function quote(tx: Tx, playerId: string, o: Order) {
   const p = await lockPlayer(tx, playerId);
   const { from, to } = await endpoints(tx, p, o);
   const road = await roadRoute(from, to);
-  const r = truckRoute(distance(from, to), o.type, o.count, await activeBoosters(tx, p.id), road?.metres);
+  const stations = await stationsAlong(tx, from, to, road);
+  const r = truckRoute(distance(from, to), o.type, o.count, await activeBoosters(tx, p.id), road?.metres, stations);
   return { ...r, from: { lat: from.lat, lng: from.lng }, to: { lat: to.lat, lng: to.lng }, route: road?.route ?? null };
 }
 
@@ -66,7 +67,9 @@ export async function sendTruck(tx: Tx, fx: Effects, playerId: string, o: Order,
   if (to.kind === "market" && item!.type !== "resource") fail("invalidMarketResource");
 
   const road = await roadRoute(from, to);
-  const route = truckRoute(distance(from, to), o.type, o.count, await activeBoosters(tx, p.id), road?.metres);
+  // Gas stations along the road at departure speed it up; the ETA is fixed from here.
+  const stations = await stationsAlong(tx, from, to, road);
+  const route = truckRoute(distance(from, to), o.type, o.count, await activeBoosters(tx, p.id), road?.metres, stations);
   const now = new Date();
   const arrivesAt = new Date(now.getTime() + route.duration * 1000);
   if (o.contractId != null) await checkContract(tx, o.contractId, to, resource, o.count, arrivesAt);
@@ -95,7 +98,7 @@ export async function sendTruck(tx: Tx, fx: Effects, playerId: string, o: Order,
   fx.push(() => toAreas([from, to], "truckCreated", t));
   const { ownerId: _owner, ...shown } = t;
   fx.push(() => live.truck({ ...shown, count: o.count, startedAt: now.getTime(), arrivesAt: arrivesAt.getTime() }, p.nickname));
-  return { truck: t, cost: route.cost };
+  return { truck: t, cost: route.cost, stations };
 }
 
 onJob("truckArrive", async (tx, fx, { truckId }) => {

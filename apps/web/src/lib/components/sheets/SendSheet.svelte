@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { untrack } from 'svelte';
 	import { sfx } from '#lib/sfx.ts';
-	import { cityAt, config, distance, itemByName, truckRoute, validRoute, type CityRow, type Discriminator } from '@package/game';
+	import { cityAt, config, distance, gasPercent, itemByName, truckRoute, validRoute, type CityRow, type Discriminator } from '@package/game';
 	import { get, post } from '#lib/api.ts';
 	import { game } from '#lib/game.svelte.ts';
 	import { buildingIcon, buildingImage } from '#lib/images.ts';
@@ -161,19 +161,24 @@
 	// Trucks drive the roads, so the trip takes longer than the straight line;
 	// the server knows the road length. Price stays on the straight distance.
 	let roadMetres = $state<number | undefined>(undefined);
+	// Gas stations along that road: each makes the trip 5% faster.
+	let stations = $state(0);
 	$effect(() => {
 		const f = from;
 		const t = to;
 		roadMetres = undefined;
+		stations = 0;
 		if (!f || !t || f.id === t.id || validRoute(f.kind as Discriminator, t.kind as Discriminator)) return;
-		post<{ distance: number }>('/api/trucks/quote', { fromId: f.id, toId: t.id, type: 1, count: 1 }).then(
+		post<{ distance: number; stations: number }>('/api/trucks/quote', { fromId: f.id, toId: t.id, type: 1, count: 1 }).then(
 			(q) => {
-				if (from === f && to === t) roadMetres = q.distance;
+				if (from !== f || to !== t) return;
+				roadMetres = q.distance;
+				stations = q.stations ?? 0;
 			},
 			() => {}
 		);
 	});
-	const quotes = $derived([0, 1, 2].map((t) => truckRoute(metresApart, t, count, game.boosters, roadMetres)));
+	const quotes = $derived([0, 1, 2].map((t) => truckRoute(metresApart, t, count, game.boosters, roadMetres, stations)));
 	const quote = $derived(quotes[type]);
 
 	/** This delivery is the race: right market, right goods. */
@@ -334,6 +339,10 @@
 					{/each}
 				</div>
 
+				{#if stations > 0}
+					<p class="gas">⛽ {stations} gas {stations === 1 ? 'station' : 'stations'} on the way: <b>+{gasPercent(stations)}%</b> speed</p>
+				{/if}
+
 				{#if !racing}
 				<div class="chips">
 					{#each [-1, 0, 1, 2] as r (r)}
@@ -355,6 +364,15 @@
 </Sheet>
 
 <style>
+	.gas {
+		margin: 0;
+		font-size: 12px;
+		color: var(--c-text-2);
+	}
+	.gas b {
+		color: var(--c-amber);
+		font-weight: 600;
+	}
 	.race {
 		margin: 0;
 		padding: var(--s-2) var(--s-3);

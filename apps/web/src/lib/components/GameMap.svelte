@@ -87,6 +87,27 @@
 		map.addImage(name, g.getImageData(0, 0, px, px), { pixelRatio: 2 });
 	}
 
+	/** A gas station on the map: ⛽ on a dark disc, ringed amber when it's yours. Same size as the building art. */
+	function stationImage(name: string, mine: boolean, px = 128) {
+		if (map.hasImage(name)) return;
+		const c = document.createElement('canvas');
+		c.width = c.height = px;
+		const g = c.getContext('2d')!;
+		const r = px * 0.34;
+		g.beginPath();
+		g.arc(px / 2, px / 2, r, 0, Math.PI * 2);
+		g.fillStyle = 'rgba(12, 14, 22, 0.88)';
+		g.fill();
+		g.lineWidth = 5;
+		g.strokeStyle = mine ? 'rgba(255, 196, 107, 0.95)' : 'rgba(255, 255, 255, 0.6)';
+		g.stroke();
+		g.font = `${px * 0.4}px 'Apple Color Emoji', 'Segoe UI Emoji', 'Noto Color Emoji', sans-serif`;
+		g.textAlign = 'center';
+		g.textBaseline = 'middle';
+		g.fillText('⛽', px / 2, px / 2 + px * 0.02);
+		map.addImage(name, g.getImageData(0, 0, px, px));
+	}
+
 	/** A small dark disc with an emoji on it: the resource a business needs for its next level. */
 	function needImage(name: string, char: string, px = 104) {
 		if (map.hasImage(name)) return;
@@ -643,7 +664,9 @@
 			const n = needOf(b);
 			if (n) needImage('need:' + n, emoji(n));
 		}
-		Promise.all(list.map(({ icon }) => ensureImage(icon, buildingImage(icon.slice(2))))).then(() =>
+		// Gas stations have no art: they're drawn from the emoji.
+		for (const { b, icon } of list) if (b.kind === 'gas_station') stationImage(icon, b.owner?.id === myId);
+		Promise.all(list.map(({ b, icon }) => (b.kind === 'gas_station' ? null : ensureImage(icon, buildingImage(icon.slice(2)))))).then(() =>
 			source('buildings')?.setData(
 				fc(
 					list.map(({ b, icon }) => {

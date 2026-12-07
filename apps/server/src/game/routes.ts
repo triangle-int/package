@@ -12,6 +12,8 @@ import {
   buildSatellite,
   buildStorage,
   buildWorkshop,
+  buildGasStation,
+  getGasStation,
   checkBounds,
   ownBuildings,
   removeBuilding,
@@ -302,7 +304,10 @@ export const gameRoutes = {
     }, t("building_built", (b) => ({ kind: "satellite", level: b.level }))),
   },
   "/api/buildings/workshop": { POST: act(async ({ tx, fx, user, body }) => buildWorkshop(tx, fx, user.id, coords(await body())), t("building_built", () => ({ kind: "workshop" }))) },
+  "/api/buildings/gas-station": { POST: act(async ({ tx, fx, user, body }) => buildGasStation(tx, fx, user.id, coords(await body())), t("building_built", () => ({ kind: "gas_station" }))) },
   "/api/buildings/:id": { DELETE: act(({ tx, fx, user, id }) => removeBuilding(tx, fx, user.id, id()), t("building_removed")) },
+
+  "/api/gas-station/:id": { GET: read(({ id }) => getGasStation(db, id())) },
 
   // ---- Businesses and satellites
   "/api/business/:id": { GET: read(({ id }) => getBusiness(db, id())) },

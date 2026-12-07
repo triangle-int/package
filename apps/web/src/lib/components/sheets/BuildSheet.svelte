@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { boostedCost, businessBuildCost, canBuildSatellite, config, maxFactories, maxStorages, ruinCellOf, WORKSHOP_COST } from '@package/game';
+	import { boostedCost, businessBuildCost, canBuildSatellite, config, maxFactories, maxStorages, ruinCellOf, WORKSHOP_COST, GAS_STATION_COST, GAS_REACH_M, gasPercent } from '@package/game';
 	import { sfx } from '#lib/sfx.ts';
 	import { get, post } from '#lib/api.ts';
 	import { game } from '#lib/game.svelte.ts';
@@ -35,7 +35,7 @@
 	const level = $derived(game.me?.level ?? 0);
 	const cost = (n: number) => boostedCost(game.boosters, n);
 
-	type Option = { path: string; body?: object; title: string; icon: string; price: number; note: string; ok: boolean };
+	type Option = { path: string; body?: object; title: string; icon: string; emoji?: string; price: number; note: string; ok: boolean };
 	const options = $derived<Option[]>([
 		{
 			path: 'business',
@@ -73,6 +73,15 @@
 					: `Collects through level ${l - 1} satellites around it.`,
 			ok: canBuildSatellite(count('business'), count('satellite'))
 		})),
+		{
+			path: 'gas-station',
+			title: 'Gas station',
+			icon: '',
+			emoji: '⛽',
+			price: cost(GAS_STATION_COST),
+			note: `Build it by a road. Every truck passing within ${GAS_REACH_M} m drives ${gasPercent(1)}% faster. Stations stack.`,
+			ok: true
+		},
 		{
 			path: 'workshop',
 			title: 'Office',
@@ -125,7 +134,7 @@
 					onclick={() => (picked = o.title)}
 					aria-pressed={o === sel}
 				>
-					<img src={buildingImage(o.icon)} alt="" />
+					{#if o.emoji}<span class="emoji">{o.emoji}</span>{:else}<img src={buildingImage(o.icon)} alt="" />{/if}
 					<b>{o.title}</b>
 					<span class="price">${num(o.price)}</span>
 				</button>
@@ -196,6 +205,13 @@
 	.card img {
 		width: 40px;
 		height: 40px;
+	}
+	.card .emoji {
+		width: 40px;
+		height: 40px;
+		font-size: 30px;
+		line-height: 40px;
+		text-align: center;
 	}
 	.card b {
 		font-size: 12px;

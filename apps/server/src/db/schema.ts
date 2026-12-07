@@ -78,7 +78,7 @@ export const booster = pgTable(
   (t) => [uniqueIndex("booster_player_type_idx").on(t.playerId, t.type)],
 ).enableRLS();
 
-export const STATIC_KINDS = ["business", "factory", "storage", "satellite", "market", "workshop"] as const;
+export const STATIC_KINDS = ["business", "factory", "storage", "satellite", "market", "workshop", "gas_station"] as const;
 /** The partial-index predicate for one-building-per-cell; ON CONFLICT clauses must repeat it. */
 export const STATIC_KINDS_SQL = sql.raw(`kind in (${STATIC_KINDS.map((k) => `'${k}'`).join(", ")})`);
 /** "taxi": one you ordered, driving to pick you up (see travel.ts). "squad": fighters on their way to a fight (fights.ts). */

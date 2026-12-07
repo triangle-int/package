@@ -17,6 +17,11 @@ import {
   sample,
   sampleSize,
   WORKSHOP_COST,
+  GAS_STATION_COST,
+  GAS_ROAD_M,
+  GAS_REACH_M,
+  cellCenter,
+  cellOf,
   type Coords,
 } from "@package/game";
 import type { Q, Tx } from "../db";
@@ -42,6 +47,7 @@ import type { Effects } from "./tx";
 import { playerNow } from "./travel";
 import { live } from "./live";
 import { rebuildRuin } from "./ruins";
+import { roadNear } from "./router";
 export { lockBuilding, type Building };
 
 const countOwned = async (q: Q, ownerId: string, kind: BuildingKind) =>
@@ -86,7 +92,7 @@ async function place(
   await charge(tx, p, boostedCost(await activeBoosters(tx, p.id), cost));
   const b = (await insertBuilding(tx, at, { ...e, ownerId: p.id }, details)) ?? fail("cellTaken");
   fx.push(() => toAreas([b], "buildingsChanged", { ids: [b.id] }));
-  if (e.kind !== "workshop") fx.push(() => live.built(b, p.nickname));
+  if (e.kind !== "workshop" && e.kind !== "gas_station") fx.push(() => live.built(b, p.nickname));
   return b;
 }
 
@@ -127,6 +133,31 @@ export async function buildWorkshop(tx: Tx, fx: Effects, playerId: string, at: C
   const p = await lockPlayer(tx, playerId);
   if ((await countOwned(tx, p.id, "workshop")) >= 1) fail("tooManyWorkshops");
   return place(tx, fx, p, at, WORKSHOP_COST, { kind: "workshop" });
+}
+
+/** A gas station speeds up every truck whose road passes it (+5% each, stacking). It has to stand by a road. */
+export async function buildGasStation(tx: Tx, fx: Effects, playerId: string, at: Coords) {
+  const p = await lockPlayer(tx, playerId);
+  // Buildings sit at their cell's centre, so that is the point that has to be by the road.
+  if ((await roadNear(cellCenter(cellOf(at)), GAS_ROAD_M)) === false) fail("notNearRoad");
+  return place(tx, fx, p, at, GAS_STATION_COST, { kind: "gas_station" });
+}
+
+/** A gas station and the trucks on the road right now that it speeds up (the ones whose road passes it). */
+export async function getGasStation(q: Q, id: number) {
+  const [b] = (await selectBuildings(q).where(and(eq(entity.id, id), eq(entity.kind, "gas_station")))) as Building[];
+  if (!b) fail("buildingNotFound", 404);
+  const [r] = await q
+    .select({ n: count() })
+    .from(entity)
+    .where(
+      and(
+        eq(entity.kind, "truck"),
+        sql`${entity.arrivesAt} > now()`,
+        sql`extensions.st_dwithin(${entity.path}, (select s.geog from entity s where s.id = ${id}), ${GAS_REACH_M})`,
+      ),
+    );
+  return { ...b, passing: r.n };
 }
 
 export async function buildSatellite(tx: Tx, fx: Effects, playerId: string, at: Coords, level: number) {

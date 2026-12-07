@@ -23,6 +23,7 @@ const messages: Record<string, string> = {
 	invalidStart: 'Trucks can leave from factories, storages and markets.',
 	invalidDestination: 'Trucks can go to storages, offices and markets.',
 	tooManyWorkshops: 'You already have an office.',
+	notNearRoad: 'A gas station has to stand by a road. Pick a spot next to one.',
 	workshopNotFound: "That office isn't yours.",
 	workshopLevelTooLow: 'Upgrade the office to hire this.',
 	craftQueueFull: 'The office is hiring as fast as it can. Wait for someone to start.',

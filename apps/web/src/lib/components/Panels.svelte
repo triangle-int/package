@@ -20,6 +20,7 @@
 	import PlayerSheet from './sheets/PlayerSheet.svelte';
 	import LettersSheet from './sheets/LettersSheet.svelte';
 	import WorkshopSheet from './sheets/WorkshopSheet.svelte';
+	import GasStationSheet from './sheets/GasStationSheet.svelte';
 	import FightersSheet from './sheets/FightersSheet.svelte';
 	import SquadSheet from './sheets/SquadSheet.svelte';
 	import FightSheet from './sheets/FightSheet.svelte';
@@ -38,6 +39,7 @@
 			{:else if p.type === 'storage'}<StorageSheet id={p.id} />
 			{:else if p.type === 'satellite'}<SatelliteSheet id={p.id} />
 			{:else if p.type === 'workshop'}<WorkshopSheet id={p.id} />
+			{:else if p.type === 'gas_station'}<GasStationSheet id={p.id} />
 			{:else}<MarketSheet id={p.id} />{/if}
 		{:else if p.kind === 'send'}
 			<SendSheet fromId={p.fromId} toId={p.toId} contractId={p.contractId} />
