@@ -1,9 +1,8 @@
-import { and, avg, count, eq, inArray } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 import {
   boostedCost,
   businessIncome,
   businessMaxLevel,
-  businessTax,
   businessUpgradeCost,
   businessUpgradeExp,
   cellsInRadius,
@@ -18,14 +17,6 @@ import { activeBoosters, charge, credit, giveExperience, lockPlayer } from "./pl
 import type { Effects } from "./tx";
 import { live } from "./live";
 
-export async function taxOf(q: Q, ownerId: string) {
-  const [r] = await q
-    .select({ n: count(), avg: avg(entity.level) })
-    .from(entity)
-    .where(and(eq(entity.ownerId, ownerId), eq(entity.kind, "business")));
-  return businessTax(r.n, Number(r.avg ?? 0));
-}
-
 export async function getBusiness(q: Q, id: number) {
   const [b] = await q
     .select({ business: buildingCols, owner: publicOwner })
@@ -34,14 +25,14 @@ export async function getBusiness(q: Q, id: number) {
     .innerJoin(player, eq(player.id, entity.ownerId))
     .where(and(eq(entity.id, id), eq(entity.kind, "business")));
   if (!b) fail("businessNotFound", 404);
-  return { ...b, tax: await taxOf(q, b.owner.id) };
+  return b;
 }
 
 /** Collects from the given (owned) businesses in one go. Returns the money earned. */
 async function collect(tx: Tx, fx: Effects, ownerId: string, ids: number[]) {
   if (ids.length === 0) return 0;
   const now = new Date();
-  const [tax, boosters] = await Promise.all([taxOf(tx, ownerId), activeBoosters(tx, ownerId)]);
+  const boosters = await activeBoosters(tx, ownerId);
   const rows = await tx
     .select({ id: entity.id, level: entity.level, lat: entity.lat, lng: entity.lng, tickedAt: building.tickedAt })
     .from(entity)
@@ -49,7 +40,7 @@ async function collect(tx: Tx, fx: Effects, ownerId: string, ids: number[]) {
     .where(and(inArray(entity.id, ids), eq(entity.ownerId, ownerId), eq(entity.kind, "business")))
     .for("update", { of: building });
   let total = 0;
-  for (const b of rows) total += businessIncome(b.level, b.tickedAt.getTime(), now.getTime(), tax, boosters);
+  for (const b of rows) total += businessIncome(b.level, b.tickedAt.getTime(), now.getTime(), boosters);
   await tx.update(building).set({ tickedAt: now }).where(inArray(building.id, rows.map((r) => r.id)));
   await credit(tx, ownerId, total);
   fx.push(() => toAreas(rows, "buildingsChanged", { ids: rows.map((r) => r.id) }));

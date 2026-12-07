@@ -73,9 +73,6 @@
     3064, 3120, 3177
   ],
   "businessFarmLimitHourds": 12,
-  "businessCountMultiplier": 0.5,
-  "businessAverageMultiplier": 2,
-  "businessTaxMultiplier": 0.01,
   "expreienceForLevel": [
     296, 1623, 3333, 3522, 388, 7390, 15343, 19646, 15985, 3089, 23425, 41929,
     48970, 38193, 10398, 49641, 82299, 92434, 71816, 24602, 87768, 137970,
