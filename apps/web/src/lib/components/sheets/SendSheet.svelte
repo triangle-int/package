@@ -214,10 +214,19 @@
 	}
 </script>
 
+<!-- Building art; caves and gas stations have none, so they show their emoji at the same size. -->
+{#snippet art(b: Building)}
+	{#if b.kind === 'cave' || b.kind === 'gas_station'}
+		<span class="art" aria-hidden="true">{b.kind === 'cave' ? '⛏️' : '⛽'}</span>
+	{:else}
+		<img src={buildingImage(buildingIcon({ ...b, mine: true }))} alt="" />
+	{/if}
+{/snippet}
+
 {#snippet end(role: 'from' | 'to', b: Building | undefined, other: Building | undefined)}
 	<button class="end" class:on={slot === role} onclick={() => (slot = slot === role && fromId && toId ? null : role)} aria-pressed={slot === role}>
 		{#if b}
-			<img src={buildingImage(buildingIcon({ ...b, mine: true }))} alt="" />
+			{@render art(b)}
 		{:else}
 			<span class="empty"></span>
 		{/if}
@@ -301,7 +310,7 @@
 					{#each options as b (b.id)}
 						{@const other = slot === 'from' ? to : from}
 						<button class="card" class:on={b.id === (slot === 'from' ? fromId : toId)} onclick={() => pick(b.id)}>
-							<img src={buildingImage(buildingIcon({ ...b, mine: true }))} alt="" />
+							{@render art(b)}
 							<b>{name(b)} {icon(b)}</b>
 							<small>{cityOf.get(b.id) || ' '}</small>
 							<small class="dist">{away(b, other)}</small>
@@ -423,6 +432,7 @@
 			var(--tile-shadow);
 	}
 	.end img,
+	.end .art,
 	.empty {
 		flex: none;
 		width: 36px;
@@ -496,9 +506,16 @@
 			inset 0 0 0 1.5px var(--c-amber),
 			var(--tile-shadow);
 	}
-	.card img {
+	.card img,
+	.card .art {
 		width: 40px;
 		height: 40px;
+	}
+	.art {
+		display: grid;
+		place-items: center;
+		font-size: 28px;
+		line-height: 1;
 	}
 	.card b {
 		font-size: 12px;
