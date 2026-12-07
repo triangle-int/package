@@ -16,6 +16,7 @@
 	import ItemRow from '../ItemRow.svelte';
 	import Demolish from './Demolish.svelte';
 	import { tutorial } from '#lib/tutorial.svelte.ts';
+	import DefenseCard from '../fights/DefenseCard.svelte';
 
 	let { id }: { id: number } = $props();
 	let data = $state<{ business: Building; owner: Owner; tax: number } | null>(null);
@@ -57,6 +58,7 @@
 		</div>
 		{#if !mine}
 			<p class="muted">Owned by {data.owner.avatar} {data.owner.nickname}</p>
+			{#if game.fights}<DefenseCard {id} mine={false} />{/if}
 		{:else}
 			<div class="card">
 				<div class="row">
@@ -79,6 +81,7 @@
 					{#if have < need}<p class="muted">Bring the resource to any of your storages.</p>{/if}
 				</div>
 			{/if}
+			{#if game.fights}<DefenseCard {id} mine={true} />{/if}
 			<Demolish onConfirm={() => game.act(del(`/api/buildings/${id}`), 'Demolished').then((r) => r && game.close())} />
 		{/if}
 	{/if}

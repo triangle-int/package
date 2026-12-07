@@ -16,10 +16,11 @@ import {
   resourcesOfLevel,
   sample,
   sampleSize,
+  WORKSHOP_COST,
   type Coords,
 } from "@package/game";
 import type { Q, Tx } from "../db";
-import { building, entity, player, STATIC_KINDS, truck } from "../db/schema";
+import { building, entity, player, STATIC_KINDS, STATIC_KINDS_SQL, truck } from "../db/schema";
 import { fail } from "../http";
 import {
   buildingCols,
@@ -58,7 +59,7 @@ async function insertBuilding(
     .values({ ...e, ...placeAt(at) })
     .onConflictDoNothing({
       target: entity.cell,
-      where: sql`kind in ('business', 'factory', 'storage', 'satellite', 'market')`,
+      where: STATIC_KINDS_SQL,
     })
     .returning({ id: entity.id });
   if (!row) return null;
@@ -85,7 +86,7 @@ async function place(
   await charge(tx, p, boostedCost(await activeBoosters(tx, p.id), cost));
   const b = (await insertBuilding(tx, at, { ...e, ownerId: p.id }, details)) ?? fail("cellTaken");
   fx.push(() => toAreas([b], "buildingsChanged", { ids: [b.id] }));
-  fx.push(() => live.built(b, p.nickname));
+  if (e.kind !== "workshop") fx.push(() => live.built(b, p.nickname));
   return b;
 }
 
@@ -119,6 +120,13 @@ export async function buildFactory(tx: Tx, fx: Effects, playerId: string, at: Co
   const f = await place(tx, fx, p, at, config.factoryCost, { kind: "factory" }, { upgrade1, upgrade2, upgrade3 });
   await giveExperience(tx, p, config.expForFactory, fx);
   return f;
+}
+
+/** A workshop turns resources into fighters (fights.ts). One per player. */
+export async function buildWorkshop(tx: Tx, fx: Effects, playerId: string, at: Coords) {
+  const p = await lockPlayer(tx, playerId);
+  if ((await countOwned(tx, p.id, "workshop")) >= 1) fail("tooManyWorkshops");
+  return place(tx, fx, p, at, WORKSHOP_COST, { kind: "workshop" });
 }
 
 export async function buildSatellite(tx: Tx, fx: Effects, playerId: string, at: Coords, level: number) {

@@ -140,7 +140,8 @@ export async function buildSnapshot() {
     db
       .select({ id: entity.id, kind: entity.kind, level: entity.level, lat: entity.lat, lng: entity.lng })
       .from(entity)
-      .where(inArray(entity.kind, [...STATIC_KINDS]))
+      // The landing's live map shows the classic buildings (no workshops yet: it has no art for them).
+      .where(inArray(entity.kind, STATIC_KINDS.filter((k) => k !== "workshop")))
       .limit(MAX_BUILDINGS),
     db
       .select({

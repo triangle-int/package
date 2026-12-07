@@ -120,6 +120,13 @@
       "when": 1796609069015,
       "tag": "20261207020429_city_orders",
       "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "7",
+      "when": 1796611709118,
+      "tag": "20261207024829_fights",
+      "breakpoints": true
     }
   ]
 }

@@ -2,7 +2,8 @@ import { areasForView, BOOSTER, BUBBLE_MS, itemByName, inPlayArea, type QuickLin
 import { supabase } from './auth';
 import { ApiError, get, post } from './api';
 import { errorText } from './errors';
-import type { Building, Contract, Kind, Letter, Me, OnlinePlayer, Ruin, Said, SatelliteNode, Truck } from './types';
+import type { Building, Contract, Kind, Letter, Me, OnlinePlayer, Ruin, Said, SatelliteNode, Squad, Truck } from './types';
+import { onFlag } from './analytics';
 import { sfx, type Sound } from './sfx';
 import { setPlayer } from './analytics';
 
@@ -25,6 +26,9 @@ export type Panel =
 	| { kind: 'profile' }
 	| { kind: 'player'; id: string }
 	| { kind: 'letters'; id?: string }
+	| { kind: 'fighters'; tab?: 'roster' | 'fights' }
+	| { kind: 'squad'; targetId: number }
+	| { kind: 'fight'; id: number }
 	| { kind: 'orders'; tab?: 'orders' | 'board' };
 
 export type SendPoint = { id: number; lat: number; lng: number; name: string; role: 'from' | 'to' | 'option' };
@@ -37,6 +41,11 @@ class Game {
 	banned = $state(false);
 	buildings = $state<Building[]>([]);
 	trucks = $state<Truck[]>([]);
+	squads = $state<Squad[]>([]);
+	/** The last fight that ended for me, offered as a replay. */
+	fightDone = $state<{ id: number; text: string; at: number } | null>(null);
+	/** Takeovers (workshops, fighters, squads) are on for this player: PostHog flag `fights`. */
+	fights = $state(false);
 	players = $state<OnlinePlayer[]>([]);
 	ruins = $state<Ruin[]>([]);
 	/** Bubbles over players: the latest thing each one said, until it fades. */
@@ -141,6 +150,7 @@ class Game {
 	);
 
 	constructor() {
+		onFlag('fights', (on) => (this.fights = on));
 		// While a trip is on, move the character and pick up the arrival a moment after it lands.
 		setInterval(() => {
 			if (this.me?.taxi) {
@@ -313,7 +323,8 @@ class Game {
 		const ctl = (this.mapLoad = new AbortController());
 		try {
 			const q = new URLSearchParams(Object.entries(b).map(([k, v]) => [k, v.toFixed(5)]));
-			const data = await get<{ buildings: Building[]; trucks: Truck[]; players: OnlinePlayer[]; ruins?: Ruin[] }>(`/api/map?${q}`, ctl.signal);
+			const data = await get<{ buildings: Building[]; trucks: Truck[]; players: OnlinePlayer[]; ruins?: Ruin[]; squads?: Squad[] }>(`/api/map?${q}`, ctl.signal);
+			this.squads = data.squads ?? [];
 			this.buildings = data.buildings;
 			this.ruins = data.ruins ?? [];
 			this.trucks = data.trucks;
@@ -436,6 +447,27 @@ class Game {
 				this.trucks = this.trucks.filter((t) => t.id !== data.id);
 				this.version++;
 				break;
+			case 'squadCreated':
+				if (!this.squads.some((t) => t.id === data.id)) this.squads.push(data);
+				break;
+			case 'squadArrived':
+				this.squads = this.squads.filter((t) => t.id !== data.id);
+				break;
+			case 'fighterReady':
+				this.version++;
+				break;
+			case 'fightDone': {
+				const won = (data.winner === data.side) as boolean;
+				const text =
+					data.side === 'attacker'
+						? data.takeover ? '🏴 Your squad took the business!' : won ? `⚔️ Your squad won. ${data.control} control left` : '💀 Your squad lost'
+						: data.takeover ? '🏴 You lost a business' : won ? '🛡️ Your guards held' : `⚔️ Your business was hit. ${data.control} control left`;
+				this.toast(text, won ? 'good' : 'error');
+				this.fightDone = { id: data.id, text, at: Date.now() };
+				this.version++;
+				this.reloadSoon();
+				break;
+			}
 			case 'buildingsChanged':
 			case 'buildingRemoved':
 				this.reloadSoon();
