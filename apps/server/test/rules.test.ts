@@ -10,6 +10,8 @@ import {
   inPlayArea,
   isArea,
   MOSCOW,
+  nextStreak,
+  streakBonus,
   parsePlayAreas,
   soloBuyPrice,
   soloSellPrice,
@@ -129,4 +131,14 @@ test("an order on its way loads, then drives, then flies", async () => {
   expect(end.lat).toBeCloseTo(59);
   expect(end.lng).toBeCloseTo(30);
   expect(deliveryPosition([], 0, 0)).toBeNull();
+});
+
+test("delivery streak: quick sales build it, a long gap resets it, the bonus caps at +25%", () => {
+  const now = 1_000_000_000;
+  expect(nextStreak(0, null, now)).toBe(1);
+  expect(nextStreak(3, now - 10 * 60_000, now)).toBe(4);
+  expect(nextStreak(3, now - 20 * 60_000, now)).toBe(1);
+  expect(streakBonus(1)).toBe(0);
+  expect(streakBonus(2)).toBeCloseTo(0.05);
+  expect(streakBonus(40)).toBeCloseTo(0.25);
 });
