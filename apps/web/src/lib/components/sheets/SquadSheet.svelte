@@ -52,7 +52,7 @@
 	{:else}
 		<small class="muted">They defend with</small>
 		<div class="line">
-			{#each target.line as c (c.id)}<FighterTile emoji={c.emoji} attack={c.attack} health={c.hp} effects={c.effects} size="sm" />{/each}
+			{#each target.line as c (c.id)}<FighterTile emoji={c.emoji} name={c.name} attack={c.attack} health={c.hp} effects={c.effects} size="sm" />{/each}
 		</div>
 		<small class="muted">Your team, front first. The defenders strike first, and anyone knocked out quits for good.</small>
 		<div class="line">
