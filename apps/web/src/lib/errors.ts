@@ -22,6 +22,7 @@ const messages: Record<string, string> = {
 	invalidResource: "That resource can't be made here.",
 	invalidStart: 'Trucks can leave from factories, storages and markets.',
 	invalidDestination: 'Trucks can go to storages and markets.',
+	notNearRoad: 'A gas station has to stand by a road. Pick a spot next to one.',
 	invalidTargets: "That route isn't allowed.",
 	invalidMarketResource: 'Markets only trade goods.',
 	marketNotFound: "That market isn't on the map.",

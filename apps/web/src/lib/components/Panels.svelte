@@ -19,6 +19,7 @@
 	import TravelSheet from './sheets/TravelSheet.svelte';
 	import PlayerSheet from './sheets/PlayerSheet.svelte';
 	import LettersSheet from './sheets/LettersSheet.svelte';
+	import GasStationSheet from './sheets/GasStationSheet.svelte';
 	import OrdersSheet from './sheets/OrdersSheet.svelte';
 
 	const p = $derived(game.panel);
@@ -33,6 +34,7 @@
 			{:else if p.type === 'factory'}<FactorySheet id={p.id} />
 			{:else if p.type === 'storage'}<StorageSheet id={p.id} />
 			{:else if p.type === 'satellite'}<SatelliteSheet id={p.id} />
+			{:else if p.type === 'gas_station'}<GasStationSheet id={p.id} />
 			{:else}<MarketSheet id={p.id} />{/if}
 		{:else if p.kind === 'send'}
 			<SendSheet fromId={p.fromId} toId={p.toId} contractId={p.contractId} />

@@ -76,7 +76,7 @@ export const booster = pgTable(
   (t) => [uniqueIndex("booster_player_type_idx").on(t.playerId, t.type)],
 ).enableRLS();
 
-export const STATIC_KINDS = ["business", "factory", "storage", "satellite", "market"] as const;
+export const STATIC_KINDS = ["business", "factory", "storage", "satellite", "market", "gas_station"] as const;
 /**
  * The partial-index predicate for one-building-per-cell; ON CONFLICT clauses must repeat it.
  * It still names the removed "workshop" kind: changing the predicate would break ON CONFLICT on

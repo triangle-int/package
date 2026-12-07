@@ -14,7 +14,9 @@ test("a city-sized view maps to a few dozen live-update areas", () => {
 
 test("truck route matches the original formula", () => {
   // 1 km by truck (type 1): 1000/25 s, ceil(1000*0.25) per truck, 150 units -> 2 trucks.
-  expect(truckRoute(1000, 1, 150, new Set())).toEqual({ distance: 1000, duration: 40, costPerTruck: 250, trucks: 2, cost: 500 });
+  expect(truckRoute(1000, 1, 150, new Set())).toEqual({ distance: 1000, duration: 40, costPerTruck: 250, trucks: 2, cost: 500, stations: 0 });
+  // Gas stations on the way: +5% speed each, stacking; the price stays.
+  expect(truckRoute(1000, 1, 150, new Set(), 1000, 4)).toMatchObject({ duration: 40 / 1.2, cost: 500, stations: 4 });
 });
 
 test("new players start inside the city they picked", async () => {

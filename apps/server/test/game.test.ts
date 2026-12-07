@@ -7,7 +7,7 @@ import { building, entity, inventoryItem, job, player, trade, truck } from "../s
 import { GameError } from "../src/http";
 import { createAccount, me, setLocation } from "../src/game/account";
 import { activateBooster, buyBooster } from "../src/game/boosters";
-import { buildBusiness, buildingsInView, buildFactory, buildSatellite, buildStorage, removeBuilding } from "../src/game/buildings";
+import { buildBusiness, buildingsInView, buildFactory, buildGasStation, buildSatellite, buildStorage, getGasStation, removeBuilding } from "../src/game/buildings";
 import { collectBusiness, collectSatellite, upgradeBusiness } from "../src/game/business";
 import { getFactory, setFactoryResource, toggleFactory, upgradeFactory } from "../src/game/factory";
 import { addToBuilding } from "../src/game/inventory";
@@ -16,7 +16,7 @@ import { addToTrade, buyTrade, itemOffers, listShops, myOrders, myShop, rateOrde
 import { placeAt } from "../src/game/entities";
 import { createPost, feed, myPosts, promotePost, promoQuote } from "../src/game/social";
 import { mixFeed, type MarketRow } from "@package/game";
-import { createSchedule, deliveryTargets, sendTruck, trucksInView } from "../src/game/trucks";
+import { createSchedule, deliveryTargets, quote, sendTruck, trucksInView } from "../src/game/trucks";
 import { boardTaxi, cancelTaxi, stopWalk, travel, travelQuote, type Trip } from "../src/game/travel";
 import { inTx } from "../src/game/tx";
 import { setPlayAreasForTest } from "../src/game/area";
@@ -666,6 +666,79 @@ describe("road routes", () => {
   });
 });
 
+
+describe("gas stations", () => {
+  // A stand-in Valhalla /locate: the nearest road is right at the point, except
+  // south of NO_ROAD_LAT where it is ~500 m away.
+  const NO_ROAD_LAT = HOME.lat - 3.2;
+  const valhalla = Bun.serve({
+    port: 0,
+    async fetch(req) {
+      const b = (await req.json()) as { locations: { lat: number; lon: number }[] };
+      const [p] = b.locations;
+      const lat = p.lat < NO_ROAD_LAT ? p.lat + 0.0045 : p.lat;
+      return Response.json([{ input_lat: p.lat, input_lon: p.lon, edges: [{ correlated_lat: lat, correlated_lon: p.lon }] }]);
+    },
+  });
+  const withRouter = async <T>(f: () => Promise<T>) => {
+    process.env.ROUTER_URL = `http://localhost:${valhalla.port}/`;
+    try {
+      return await f();
+    } finally {
+      delete process.env.ROUTER_URL;
+    }
+  };
+  const station = async (id: string, at: { lat: number; lng: number }) => {
+    await go(id, at);
+    return withRouter(() => inTx((tx, fx) => buildGasStation(tx, fx, id, at)));
+  };
+
+  test("only by a road", async () => {
+    const id = await newPlayer();
+    await setMoney(id, 1_000_000);
+    const off = near(-3.25, 2.2);
+    await go(id, off);
+    expect(await code(withRouter(() => inTx((tx, fx) => buildGasStation(tx, fx, id, off))))).toBe("notNearRoad");
+    const s = await station(id, near(-3.15, 2.2));
+    expect(s.kind).toBe("gas_station");
+    const [p] = await db.select().from(player).where(eq(player.id, id));
+    expect(p.money).toBe(1_000_000n - 2_500n);
+  });
+
+  test("each station on the way makes a truck 5% faster, whoever built it", async () => {
+    const id = await newPlayer();
+    const other = await newPlayer();
+    await setMoney(id, 1_000_000);
+    await setMoney(other, 1_000_000);
+    // A straight 2.5 km road east (no router for trucks, so the line between the two).
+    const a = near(-3.1, 2.2);
+    const b = near(-3.1, 2.23);
+    const s = await go(id, b).then(() => inTx((tx, fx) => buildStorage(tx, fx, id, b)));
+    const f = await go(id, a).then(() => inTx((tx, fx) => buildFactory(tx, fx, id, a)));
+    const res = resourcesOfLevel(1)[0].name;
+    await inTx((tx, fx) => setFactoryResource(tx, fx, id, f.id, res));
+    await addToBuilding(db, f.id, res, 100);
+    const o = { fromId: f.id, toId: s.id, type: 1, resource: res, count: 5 };
+    const before = await db.transaction((tx) => quote(tx, id, o));
+    expect(before.stations).toBe(0);
+
+    // Two on the road (one of them someone else's), one 1 km off it.
+    await station(id, near(-3.1, 2.21));
+    const theirs = await station(other, near(-3.1, 2.22));
+    await station(other, near(-3.11, 2.215));
+    const after = await db.transaction((tx) => quote(tx, id, o));
+    expect(after.stations).toBe(2);
+    expect(after.duration).toBeCloseTo(before.duration / 1.1, 3);
+    expect(after.cost).toBe(before.cost);
+
+    const sent = await inTx((tx, fx) => sendTruck(tx, fx, id, o));
+    expect(sent.stations).toBe(2);
+    const secs = (sent.truck.arrivesAt.getTime() - sent.truck.startedAt.getTime()) / 1000;
+    expect(secs).toBeCloseTo(after.duration, 0);
+    // The station sees the truck going past.
+    expect((await getGasStation(db, theirs.id)).passing).toBeGreaterThanOrEqual(1);
+  });
+});
 
 describe("play area", () => {
   // A small circle around Moscow; the rest of the tests run with the whole world open.

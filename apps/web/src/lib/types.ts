@@ -1,5 +1,5 @@
 // Shapes the Bun server returns (bigints arrive as numbers, dates as ISO strings).
-export type Kind = 'business' | 'factory' | 'storage' | 'satellite' | 'market';
+export type Kind = 'business' | 'factory' | 'storage' | 'satellite' | 'market' | 'gas_station';
 export type Coords = { lat: number; lng: number };
 /** The satellites one Collect reached: the tapped one, and the lower-level ones it triggered. */
 export type SatelliteNode = { id: number; cell: string; level: number; children?: SatelliteNode[] };

@@ -87,6 +87,33 @@ async function ask(from: Coords, to: Coords): Promise<Road | null | undefined> {
 export const routerOn = () => !!base();
 
 /**
+ * Whether a drivable road passes within `metres` of a point: true or false,
+ * or null when the router is off or didn't answer (callers then let it be).
+ */
+export async function roadNear(at: Coords, metres: number): Promise<boolean | null> {
+  if (!base() || Date.now() < downUntil) return null;
+  try {
+    const res = await fetch(`${base()}/locate`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ locations: [{ lat: at.lat, lon: at.lng, radius: metres }], costing: "auto", verbose: false }),
+      signal: AbortSignal.timeout(TIMEOUT_MS),
+    });
+    if (!res.ok) {
+      if (res.status >= 500) return null;
+      // No road within the radius comes back as a 400 for some builds.
+      return false;
+    }
+    const body = (await res.json()) as { edges?: { correlated_lat: number; correlated_lon: number }[] | null }[];
+    const edges = body[0]?.edges ?? [];
+    return edges.some((e) => distance(at, { lat: e.correlated_lat, lng: e.correlated_lon }) <= metres);
+  } catch (e) {
+    console.log(`[router] locate ${(e as Error).name}: ${(e as Error).message}`);
+    return null;
+  }
+}
+
+/**
  * Keeps the play area's roads in the router's memory: one route across
  * central Moscow on start and every few minutes, so players don't pay the
  * cold read. Skips the cache on purpose.

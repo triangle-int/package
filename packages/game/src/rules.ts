@@ -1,8 +1,9 @@
 // Pure game rules ported from the original NestJS services. The server is the
 // authority; the client imports the same functions to preview costs and timers.
 import { BOOSTER, config, items, maxResourceLevel, resources, type BoosterType } from './config';
+import { gasSpeed } from './gas';
 
-export type Discriminator = 'business' | 'factory' | 'storage' | 'satellite' | 'market';
+export type Discriminator = 'business' | 'factory' | 'storage' | 'satellite' | 'market' | 'gas_station';
 
 // ---- Boosters ---------------------------------------------------------------
 
@@ -103,17 +104,17 @@ export function capFactoryStock(current: bigint, added: bigint, limit: number) {
 export const TRUCK_TYPES = [0, 1, 2] as const;
 export const scheduleIntervalMs = (interval: number) => config.scheduleInterval[interval] * 3600_000;
 
-/** Cost and duration of a delivery over `metres`. */
 /**
- * Cost is priced on the straight distance between the buildings (`metres`);
- * the drive takes as long as the road it follows (`roadMetres`, when known).
+ * Cost and duration of a delivery. Cost is priced on the straight distance
+ * between the buildings (`metres`); the drive takes as long as the road it
+ * follows (`roadMetres`, when known), sped up by the gas `stations` on the way.
  */
-export function truckRoute(metres: number, truckType: number, count: number, b: ActiveBoosters, roadMetres = metres) {
+export function truckRoute(metres: number, truckType: number, count: number, b: ActiveBoosters, roadMetres = metres, stations = 0) {
 	const road = Math.max(metres, roadMetres);
-	const duration = boostedTruckDuration(b, road / config.truckSpeed[truckType]);
+	const duration = boostedTruckDuration(b, road / (config.truckSpeed[truckType] * gasSpeed(stations)));
 	const costPerTruck = boostedCost(b, Math.ceil(metres * config.trucksCost[truckType]));
 	const trucks = Math.ceil(count / config.truckCapacity[truckType]);
-	return { distance: road, duration, costPerTruck, trucks, cost: costPerTruck * trucks };
+	return { distance: road, duration, costPerTruck, trucks, cost: costPerTruck * trucks, stations };
 }
 
 /** Which building pairs a truck can drive between. */

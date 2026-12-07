@@ -1,5 +1,5 @@
-import { and, eq, getTableColumns, sql, type SQL } from "drizzle-orm";
-import { areaOf, cellCenter, cellOf, type Coords } from "@package/game";
+import { and, count, eq, getTableColumns, sql, type SQL } from "drizzle-orm";
+import { areaOf, cellCenter, cellOf, GAS_REACH_M, type Coords } from "@package/game";
 import type { Road } from "./router";
 import type { Q, Tx } from "../db";
 import { building, entity, player, type EntityKind } from "../db/schema";
@@ -34,17 +34,31 @@ export function pointAt(c: Coords) {
  * one, else straight. Pass `null` for both to clear them on arrival.
  */
 export function routeTo(from: Coords, to: Coords, road: Road | null) {
+  return {
+    toLat: to.lat,
+    toLng: to.lng,
+    route: road?.route ?? null,
+    path: lineOf(from, to, road) as unknown as string,
+  };
+}
+
+/** The line a mover follows, as a PostGIS geography: the road, or the straight line without one. */
+export function lineOf(from: Coords, to: Coords, road: Road | null) {
   const pts = road?.path ?? [
     [from.lng, from.lat],
     [to.lng, to.lat],
   ];
   const wkt = `LINESTRING(${pts.map(([x, y]) => `${x} ${y}`).join(",")})`;
-  return {
-    toLat: to.lat,
-    toLng: to.lng,
-    route: road?.route ?? null,
-    path: sql`extensions.st_geogfromtext(${`SRID=4326;${wkt}`})` as unknown as string,
-  };
+  return sql`extensions.st_geogfromtext(${`SRID=4326;${wkt}`})`;
+}
+
+/** Gas stations (anyone's) within reach of the line a truck will drive; each one speeds it up. */
+export async function stationsAlong(q: Q, from: Coords, to: Coords, road: Road | null) {
+  const [r] = await q
+    .select({ n: count() })
+    .from(entity)
+    .where(and(eq(entity.kind, "gas_station"), sql`extensions.st_dwithin(${entity.geog}, ${lineOf(from, to, road)}, ${GAS_REACH_M})`));
+  return r.n;
 }
 export const noRoute = { toLat: null, toLng: null, route: null, path: null, departsAt: null, arrivesAt: null };
 
