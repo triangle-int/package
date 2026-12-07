@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { boostedCost, businessBuildCost, canBuildSatellite, config, maxFactories, maxStorages } from '@package/game';
+	import { boostedCost, businessBuildCost, canBuildSatellite, config, maxFactories, maxStorages, ruinCellOf } from '@package/game';
 	import { sfx } from '#lib/sfx.ts';
 	import { get, post } from '#lib/api.ts';
 	import { game } from '#lib/game.svelte.ts';
@@ -75,6 +75,12 @@
 		}))
 	]);
 
+	// Building in a ruin of 2021: the first business here gets its salvage.
+	const ruin = $derived.by(() => {
+		const cell = ruinCellOf(at);
+		return game.ruins.find((r) => r.cell === cell) ?? null;
+	});
+
 	const money = $derived(game.me?.money ?? 0);
 	const can = (o: Option) => o.ok && money >= o.price;
 	let picked = $state<string | null>(null);
@@ -82,8 +88,13 @@
 
 	async function build(o: Option) {
 		busy = true;
-		const b = await game.act(post<Building>(`/api/buildings/${o.path}`, { ...at, ...o.body }), `${o.title} built`, o.path === 'satellite' ? 'satellite' : 'cash');
+		const b = await game.act(
+			post<Building & { salvage?: number }>(`/api/buildings/${o.path}`, { ...at, ...o.body }),
+			`${o.title} built`,
+			o.path === 'satellite' ? 'satellite' : 'cash'
+		);
 		busy = false;
+		if (b?.salvage) game.toast(`🏚️ You rebuilt a ruin of 2021: +$${num(b.salvage)} salvage`, 'good');
 		if (b) {
 			game.close();
 			game.loadMap().catch(() => {});
@@ -113,6 +124,9 @@
 				</button>
 			{/each}
 		</div>
+		{#if ruin}
+			<p class="ruin">🏚️ Ruins of 2021. The first business built here salvages <b>${num(ruin.salvage)}</b>.</p>
+		{/if}
 		{#if sel}
 			<div class="detail">
 				<small>{sel.note}</small>
@@ -184,6 +198,16 @@
 		font-size: 12px;
 		color: var(--c-amber);
 		font-variant-numeric: tabular-nums;
+	}
+	.ruin {
+		margin: 0;
+		font-size: 12px;
+		line-height: 1.35;
+		color: var(--c-text-2);
+	}
+	.ruin b {
+		color: var(--c-amber);
+		font-weight: 600;
 	}
 	.detail {
 		display: flex;

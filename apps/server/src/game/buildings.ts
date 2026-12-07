@@ -40,6 +40,7 @@ import type { Effects } from "./tx";
 
 import { playerNow } from "./travel";
 import { live } from "./live";
+import { rebuildRuin } from "./ruins";
 export { lockBuilding, type Building };
 
 const countOwned = async (q: Q, ownerId: string, kind: BuildingKind) =>
@@ -92,7 +93,9 @@ export async function buildBusiness(tx: Tx, fx: Effects, playerId: string, at: C
   const p = await lockPlayer(tx, playerId);
   const b = await place(tx, fx, p, at, businessBuildCost(), { kind: "business" }, { upgrade1: sample(resourcesOfLevel(1)).name });
   await giveExperience(tx, p, config.expForBusiness, fx);
-  return b;
+  // Built in a ruin of 2021: the first one pays out its salvage.
+  const salvage = await rebuildRuin(tx, p.id, b);
+  return salvage ? { ...b, salvage } : b;
 }
 
 export async function buildStorage(tx: Tx, fx: Effects, playerId: string, at: Coords) {

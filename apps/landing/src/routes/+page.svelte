@@ -15,6 +15,8 @@
 	let focus = $state<Focus | null>(null);
 	let mapRef = $state<ReturnType<typeof LiveMap>>();
 	let now = $state(Date.now());
+	type Founder = { rank: number; nickname: string; avatar: string | null; businesses: number; bestLevel: number };
+	let founders = $state<Founder[]>([]);
 
 	// Prerendered before the release, so the HTML starts in announcement mode.
 	const released = $derived(now >= RELEASE_AT);
@@ -28,6 +30,11 @@
 		i18n.detect();
 		initAnalytics(i18n.lang).catch((e) => console.warn('[analytics]', e));
 		now = Date.now();
+		// The founders wall; the section stays hidden until it has names.
+		fetch('/api/public/founders')
+			.then((r) => (r.ok ? r.json() : []))
+			.then((f: Founder[]) => (founders = f))
+			.catch(() => {});
 		// Every second while counting down, then only for the feed's "5m ago".
 		const tick = setInterval(() => (now = Date.now()), 1000);
 		return () => clearInterval(tick);
@@ -240,6 +247,25 @@
 		{/each}
 	</ol>
 </section>
+
+{#if founders.length}
+	<section class="founders">
+		<h2>{t.foundersTitle}</h2>
+		<p class="founders-lead">{t.foundersLead}</p>
+		<ol>
+			{#each founders as f (f.rank)}
+				<li class="glass" class:podium={f.rank <= 3}>
+					<span class="rank">{f.rank}</span>
+					<span class="emoji face">{f.avatar ?? '📦'}</span>
+					<div>
+						<b>{f.nickname}</b>
+						<small>{t.foundersStats(num(f.businesses), f.bestLevel)}</small>
+					</div>
+				</li>
+			{/each}
+		</ol>
+	</section>
+{/if}
 
 <section class="cta">
 	<span class="emoji logo-big">📦</span>
@@ -725,6 +751,57 @@
 		gap: 14px;
 		padding: 18px;
 		border-radius: var(--r-lg);
+	}
+	.founders-lead {
+		max-width: 620px;
+		margin: -12px 0 24px;
+		color: var(--c-text-2);
+		font-size: var(--t-sm);
+		line-height: 1.5;
+	}
+	.founders ol {
+		display: grid;
+		grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+		gap: 10px;
+		list-style: none;
+		margin: 0;
+		padding: 0;
+	}
+	.founders li {
+		display: flex;
+		align-items: center;
+		gap: 12px;
+		padding: 12px 14px;
+		min-width: 0;
+	}
+	.founders li div {
+		display: flex;
+		flex-direction: column;
+		min-width: 0;
+	}
+	.founders b {
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+	}
+	.founders small {
+		color: var(--c-text-2);
+		font-size: 12px;
+	}
+	.founders .rank {
+		width: 22px;
+		flex: none;
+		text-align: right;
+		color: var(--c-text-3);
+		font-weight: 700;
+		font-variant-numeric: tabular-nums;
+	}
+	.founders .podium .rank {
+		color: var(--c-amber, #ffc46b);
+	}
+	.founders .face {
+		font-size: 26px;
+		flex: none;
 	}
 	.steps h3 {
 		margin-top: 2px;

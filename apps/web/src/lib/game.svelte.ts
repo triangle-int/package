@@ -2,7 +2,7 @@ import { areasForView, BOOSTER, BUBBLE_MS, inPlayArea, type QuickLine, type Play
 import { supabase } from './auth';
 import { ApiError, get, post } from './api';
 import { errorText } from './errors';
-import type { Building, Kind, Letter, Me, OnlinePlayer, Said, SatelliteNode, Truck } from './types';
+import type { Building, Kind, Letter, Me, OnlinePlayer, Ruin, Said, SatelliteNode, Truck } from './types';
 import { sfx, type Sound } from './sfx';
 import { setPlayer } from './analytics';
 
@@ -37,6 +37,7 @@ class Game {
 	buildings = $state<Building[]>([]);
 	trucks = $state<Truck[]>([]);
 	players = $state<OnlinePlayer[]>([]);
+	ruins = $state<Ruin[]>([]);
 	/** Bubbles over players: the latest thing each one said, until it fades. */
 	said = $state<Said[]>([]);
 	/** Players I blocked: their bubbles don't show. */
@@ -307,8 +308,9 @@ class Game {
 		const ctl = (this.mapLoad = new AbortController());
 		try {
 			const q = new URLSearchParams(Object.entries(b).map(([k, v]) => [k, v.toFixed(5)]));
-			const data = await get<{ buildings: Building[]; trucks: Truck[]; players: OnlinePlayer[] }>(`/api/map?${q}`, ctl.signal);
+			const data = await get<{ buildings: Building[]; trucks: Truck[]; players: OnlinePlayer[]; ruins?: Ruin[] }>(`/api/map?${q}`, ctl.signal);
 			this.buildings = data.buildings;
+			this.ruins = data.ruins ?? [];
 			this.trucks = data.trucks;
 			this.players = data.players;
 			this.version++;

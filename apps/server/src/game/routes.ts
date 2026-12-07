@@ -42,6 +42,7 @@ import { createSchedule, deliveryTargets, mySchedules, quote, removeSchedule, se
 import { boardTaxi, cancelTaxi, stopWalk, travel, travelQuote, type Trip } from "./travel";
 import { inTx, type Effects } from "./tx";
 import { live } from "./live";
+import { ruinsInView } from "./ruins";
 import { farView } from "./far";
 import { announce, playersInView } from "./presence";
 import { capture } from "../analytics";
@@ -243,12 +244,13 @@ export const gameRoutes = {
   "/api/map": {
     GET: read(async ({ user, query }) => {
       const b = bounds(query);
-      const [buildings, trucks, players] = await Promise.all([
+      const [buildings, trucks, players, ruins] = await Promise.all([
         buildingsInView(db, b),
         trucksInView(db, b),
         playersInView(db, user.id, b),
+        ruinsInView(db, b),
       ]);
-      return { buildings, trucks, players };
+      return { buildings, trucks, players, ruins };
     }),
   },
 

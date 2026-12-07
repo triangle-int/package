@@ -48,6 +48,9 @@ const en = {
 		['2', 'Build your first business', 'Tap a spot on the street and it starts earning.'],
 		['3', 'Grow', 'Factories, warehouses, trucks, markets and flights to other cities.']
 	],
+	foundersTitle: 'Founders of 2021',
+	foundersLead: 'The first Package ran in 2021. These players built the biggest empires on its map. Played back then? Your city is waiting.',
+	foundersStats: (businesses: string, level: number) => `${businesses} businesses, best level ${level}`,
 	ctaTitle: 'Your city is on the map. Is your name?',
 	news: 'News channel',
 	source: 'Open source',
@@ -106,6 +109,9 @@ const ru: typeof en = {
 		['2', 'Построй первый бизнес', 'Нажми на место на улице, и он начнет зарабатывать.'],
 		['3', 'Расти', 'Заводы, склады, грузовики, рынки и перелеты в другие города.']
 	],
+	foundersTitle: 'Основатели 2021',
+	foundersLead: 'Первый Package работал в 2021 году. Эти игроки построили на его карте самые большие империи. Играл тогда? Твой город ждет.',
+	foundersStats: (businesses: string, level: number) => `${businesses} бизнесов, лучший уровень ${level}`,
 	ctaTitle: 'Твой город уже на карте. А ты?',
 	news: 'Канал новостей',
 	source: 'Открытый код',
