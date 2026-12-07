@@ -52,6 +52,20 @@ export async function initAnalytics() {
 	});
 }
 
+/**
+ * A client crash, as a `client_error` event with its message and stack, so a player's
+ * "it broke" can be traced. The same error is sent once per page load.
+ */
+const reported = new Set<string>();
+export function reportError(error: unknown, where: string) {
+	const e = error instanceof Error ? error : new Error(String(error));
+	const key = `${where}:${e.message}`;
+	console.error(`[${where}]`, error);
+	if (reported.has(key) || reported.size > 20) return;
+	reported.add(key);
+	track('client_error', { where, message: e.message.slice(0, 500), stack: e.stack?.slice(0, 3000), url: location.pathname });
+}
+
 /** A product event from the client (things the server doesn't see). */
 export function track(event: string, props?: Record<string, unknown>) {
 	run((p) => p.capture(event, props));
