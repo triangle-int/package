@@ -1,0 +1,118 @@
+{
+  "version": "7",
+  "dialect": "postgresql",
+  "entries": [
+    {
+      "idx": 0,
+      "version": "7",
+      "when": 1796487377155,
+      "tag": "20261205161617_init",
+      "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1796569654945,
+      "tag": "20261206150734_postgis",
+      "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1796569656250,
+      "tag": "20261206150736_game",
+      "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1796570764868,
+      "tag": "20261206152604_telegram_stars",
+      "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1796584864819,
+      "tag": "20261206192104_road_routes",
+      "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1796592670650,
+      "tag": "20261206213110_cells_res10",
+      "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1796594512441,
+      "tag": "20261206220152_bazaar",
+      "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1796595177761,
+      "tag": "20261206221257_social",
+      "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1796599438531,
+      "tag": "20261206232358_telegram_notify",
+      "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1796601307819,
+      "tag": "20261206235507_player_gps",
+      "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1796601720910,
+      "tag": "20261207000200_drop_player_gps",
+      "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1796602628432,
+      "tag": "20261207001708_player_block_report",
+      "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "7",
+      "when": 1796603196150,
+      "tag": "20261207002636_letter",
+      "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "7",
+      "when": 1796603962401,
+      "tag": "20261207003922_founders_ruins",
+      "breakpoints": true
+    },
+    {
+      "idx": 14,
+      "version": "7",
+      "when": 1796604282637,
+      "tag": "20261207004442_letter_offer",
+      "breakpoints": true
+    },
+    {
+      "idx": 15,
+      "version": "7",
+      "when": 1796604523156,
+      "tag": "20261207004843_veterans",
+      "breakpoints": true
+    }
+  ]
+}
