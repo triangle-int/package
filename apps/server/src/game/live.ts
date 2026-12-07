@@ -6,6 +6,7 @@ import { entity, job, player, STATIC_KINDS, truck } from "../db/schema";
 import { mainAppLink } from "../telegram/bot";
 import { entityCols } from "./entities";
 import { jobPayload } from "./presence";
+import { farChanged } from "./far";
 import { onlinePlayers, PUBLIC_TOPIC, publicSubscribers, toPublic } from "./events";
 
 /**
@@ -62,13 +63,16 @@ async function seedFeed() {
 /** Hooks the game calls after a commit. They only publish; nothing here can fail a game action. */
 export const live = {
   built(b: { id: number; kind: string; level: number; lat: number; lng: number }, nickname: string) {
+    farChanged();
     toPublic("building", { id: b.id, kind: b.kind, level: b.level, lat: b.lat, lng: b.lng });
     pushFeed({ type: "built", at: Date.now(), kind: b.kind, level: b.level, nickname, lat: b.lat, lng: b.lng, ...placeName(b) });
   },
   changed(b: { id: number; kind: string; level: number; lat: number; lng: number }) {
+    farChanged();
     toPublic("building", { id: b.id, kind: b.kind, level: b.level, lat: b.lat, lng: b.lng });
   },
   removed(id: number) {
+    farChanged();
     toPublic("removed", { id });
   },
   joined(nickname: string, at: Coords) {
