@@ -64,6 +64,13 @@ const messages: Record<string, string> = {
 	invalid_answer: 'Something went wrong. Try again.',
 	notBooster: "That isn't a booster.",
 	viewTooLarge: 'Zoom in to see buildings.',
+	contractNotFound: 'That city order is gone.',
+	contractClosed: 'That city order is already won or closed.',
+	contractWrongMarket: 'This order wants the goods at another market.',
+	contractWrongGoods: 'This order wants different goods.',
+	contractTooFew: 'Send at least as many as the order asks for.',
+	contractTooLate: "This truck would arrive after the order closes. Pick a faster one or a closer start.",
+	contractNoRepeat: 'A race goes once. Turn off repeating.',
 	network: 'No connection to the server.'
 };
 

@@ -104,6 +104,10 @@
 		<SayBar />
 	{:else}
 		<button class="talk secondary" onclick={() => (game.chatOpen = true)} aria-label="Talk"><Icon name="chat" /></button>
+		<button class="orders secondary" onclick={() => game.open({ kind: 'orders' })} aria-label="City orders">
+			<Icon name="flag" />
+			{#if game.contracts.length}<i>{game.contracts.length}</i>{/if}
+		</button>
 		<button class="mail secondary" onclick={() => game.open({ kind: 'letters' })} aria-label="Letters">
 			<Icon name="letter" />
 			{#if game.unread}<i>{game.unread}</i>{/if}
@@ -283,6 +287,17 @@
 		place-items: center;
 		z-index: 5;
 	}
+	.orders {
+		position: fixed;
+		right: 10px;
+		bottom: calc(var(--safe-bottom) + 242px);
+		width: 44px;
+		height: 44px;
+		padding: 0;
+		display: grid;
+		place-items: center;
+		z-index: 5;
+	}
 	.mail {
 		position: fixed;
 		right: 10px;
@@ -294,6 +309,7 @@
 		place-items: center;
 		z-index: 5;
 	}
+	.orders i,
 	.mail i {
 		position: absolute;
 		top: -4px;

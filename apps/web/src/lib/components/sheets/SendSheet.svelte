@@ -5,7 +5,7 @@
 	import { get, post } from '#lib/api.ts';
 	import { game } from '#lib/game.svelte.ts';
 	import { buildingIcon, buildingImage } from '#lib/images.ts';
-	import { duration, emoji, itemLabel, metres, num, truckEmoji, truckName } from '#lib/format.ts';
+	import { duration, emoji, itemLabel, metres, num, truckEmoji, truckName, until } from '#lib/format.ts';
 	import type { Building, Stack } from '#lib/types.ts';
 	import Sheet from '../Sheet.svelte';
 	import { tutorial } from '#lib/tutorial.svelte.ts';
@@ -14,7 +14,9 @@
 	// Start and end are picked on the map (every option is marked there) or from a strip of
 	// cards that say which city each building is in and how far away it is.
 	// Cost and time are previewed with the same rules the server charges.
-	let { fromId: initialFrom, toId: initialTo }: { fromId?: number; toId?: number } = $props();
+	let { fromId: initialFrom, toId: initialTo, contractId }: { fromId?: number; toId?: number; contractId?: number } = $props();
+	/** Racing for a city order: the market is fixed, and the goods and count follow the order. */
+	const race = $derived(contractId ? game.contracts.find((c) => c.id === contractId) : undefined);
 
 	let targets = $state<{ starts: Building[]; destinations: Building[] } | null>(null);
 	let fromId = $state(untrack(() => initialFrom));
@@ -130,6 +132,13 @@
 		})
 	);
 	$effect(() => {
+		if (race && sendable.some((i) => i.name === race.resource)) {
+			if (resource !== race.resource) {
+				resource = race.resource;
+				count = race.count;
+			}
+			return;
+		}
 		if (!sendable.some((i) => i.name === resource)) resource = sendable[0]?.name ?? null;
 	});
 	const available = $derived(sendable.find((i) => i.name === resource)?.count ?? 0);
@@ -156,11 +165,29 @@
 	const quotes = $derived([0, 1, 2].map((t) => truckRoute(metresApart, t, count, game.boosters, roadMetres)));
 	const quote = $derived(quotes[type]);
 
+	/** This delivery is the race: right market, right goods. */
+	const racing = $derived(!!race && to?.id === race.marketId && resource === race.resource);
+	const raceProblem = $derived.by(() => {
+		if (!racing || !race) return null;
+		if (count < race.count) return `The order needs ${num(race.count)}. Send at least that many.`;
+		if (Date.now() + quote.duration * 1000 > new Date(race.endsAt).getTime()) return 'This truck would get there after the order closes. Try a faster one or a closer start.';
+		return null;
+	});
+
 	async function send() {
 		if (!from || !to || !resource) return;
 		busy = true;
-		const body = { fromId: from.id, toId: to.id, type, resource, count, ...(repeat >= 0 ? { interval: repeat } : {}) };
-		const r = await game.act(post('/api/trucks', body), `${truckEmoji(type)} On its way, arrives in ${duration(quote.duration)}`, 'connection');
+		const body = {
+			fromId: from.id,
+			toId: to.id,
+			type,
+			resource,
+			count,
+			...(repeat >= 0 && !racing ? { interval: repeat } : {}),
+			...(racing ? { contractId: race!.id } : {})
+		};
+		const ok = racing ? `🏁 Racing! Arrives in ${duration(quote.duration)}` : `${truckEmoji(type)} On its way, arrives in ${duration(quote.duration)}`;
+		const r = await game.act(post('/api/trucks', body), ok, 'connection');
 		busy = false;
 		if (r) {
 			tutorial.mark('sent');
@@ -188,7 +215,16 @@
 	</button>
 {/snippet}
 
-<Sheet title="Send a delivery" bind:height>
+<Sheet title={race ? 'Race for the order' : 'Send a delivery'} bind:height>
+	{#if race}
+		<p class="race">
+			🏁 Deliver <b>{num(race.count)} {emoji(race.resource)} {itemLabel(race.resource)}</b> to {race.market ?? 'the market'} first to win
+			<b>${num(race.reward)}</b>. Closes in {until(race.endsAt)}.
+		</p>
+		{#if targets && !byId.has(race.marketId)}
+			<p class="warn">This market is out of your trucks' reach. Build a storage within 30 km of it, keep the goods there, and race from it.</p>
+		{/if}
+	{/if}
 	{#if !targets}
 		<p class="muted">Loading...</p>
 	{:else}
@@ -248,6 +284,7 @@
 					{/each}
 				</div>
 
+				{#if !racing}
 				<div class="chips">
 					{#each [-1, 0, 1, 2] as r (r)}
 						<button class="chip" class:on={repeat === r} onclick={() => (repeat = r)}>
@@ -255,9 +292,12 @@
 						</button>
 					{/each}
 				</div>
+				{/if}
+				{#if raceProblem}<p class="warn">{raceProblem}</p>{/if}
+				{#if race && !racing && resource}<p class="muted">This isn't what the order wants, so it goes as a normal delivery.</p>{/if}
 
-				<button disabled={busy || !resource || count < 1 || (game.me?.money ?? 0) < quote.cost} onclick={send}>
-					Send for ${num(quote.cost)}
+				<button disabled={busy || !resource || count < 1 || !!raceProblem || (game.me?.money ?? 0) < quote.cost} onclick={send}>
+					{racing ? '🏁 Race' : 'Send'} for ${num(quote.cost)}
 				</button>
 			{/if}
 		{/if}
@@ -265,6 +305,18 @@
 </Sheet>
 
 <style>
+	.race {
+		margin: 0;
+		padding: var(--s-2) var(--s-3);
+		border-radius: var(--r-sm);
+		background: var(--c-well);
+		font-size: var(--t-sm);
+	}
+	.warn {
+		margin: 0;
+		color: var(--c-amber);
+		font-size: var(--t-sm);
+	}
 	label {
 		display: flex;
 		flex-direction: column;

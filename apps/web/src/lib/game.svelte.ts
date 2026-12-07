@@ -2,7 +2,7 @@ import { areasForView, BOOSTER, BUBBLE_MS, itemByName, inPlayArea, type QuickLin
 import { supabase } from './auth';
 import { ApiError, get, post } from './api';
 import { errorText } from './errors';
-import type { Building, Kind, Letter, Me, OnlinePlayer, Ruin, Said, SatelliteNode, Truck } from './types';
+import type { Building, Contract, Kind, Letter, Me, OnlinePlayer, Ruin, Said, SatelliteNode, Truck } from './types';
 import { sfx, type Sound } from './sfx';
 import { setPlayer } from './analytics';
 
@@ -12,7 +12,7 @@ export type Bounds = { minLat: number; minLng: number; maxLat: number; maxLng: n
 export type Panel =
 	| { kind: 'build'; at: { lat: number; lng: number } }
 	| { kind: 'building'; id: number; type: Kind }
-	| { kind: 'send'; fromId?: number; toId?: number }
+	| { kind: 'send'; fromId?: number; toId?: number; contractId?: number }
 	| { kind: 'inventory' }
 	| { kind: 'routes' }
 	| { kind: 'bazaar'; tab?: 'feed' | 'shops' | 'orders' | 'mine' }
@@ -24,7 +24,8 @@ export type Panel =
 	| { kind: 'travel'; to?: { lat: number; lng: number }; airport?: string; tab?: 'go' | 'plane' }
 	| { kind: 'profile' }
 	| { kind: 'player'; id: string }
-	| { kind: 'letters'; id?: string };
+	| { kind: 'letters'; id?: string }
+	| { kind: 'orders'; tab?: 'orders' | 'board' };
 
 export type SendPoint = { id: number; lat: number; lng: number; name: string; role: 'from' | 'to' | 'option' };
 export type SendPick = { points: SendPoint[]; focus: { lat: number; lng: number }[]; pick: (id: number) => void };
@@ -125,6 +126,8 @@ class Game {
 	/** Bumped whenever something on the map changed, so open sheets can reload. */
 	version = $state(0);
 	connected = $state(false);
+	/** Open city orders (shown on the map and in the Orders sheet). */
+	contracts = $state<Contract[]>([]);
 	/** Where the game can be played right now (a PostHog flag on the server); empty means everywhere. */
 	areas = $state<PlayArea[]>([]);
 
@@ -335,6 +338,17 @@ class Game {
 		}
 	}
 
+	async loadContracts() {
+		const d = await get<{ open: Contract[] }>('/api/contracts');
+		this.contracts = d.open;
+		// Drop each order from the map when it closes.
+		clearTimeout(this.contractTimer);
+		const next = Math.min(...d.open.map((c) => new Date(c.endsAt).getTime()));
+		if (Number.isFinite(next)) this.contractTimer = setTimeout(() => this.loadContracts().catch(() => {}), Math.max(1000, next - Date.now() + 500));
+	}
+	private contractTimer: ReturnType<typeof setTimeout> | undefined;
+	private contractsSoon = debounce(() => this.loadContracts().catch(() => {}), 300);
+
 	private reloadSoon = debounce(() => this.loadMap().catch(() => {}), 400);
 
 	// ---- Live updates ------------------------------------------------------------
@@ -388,7 +402,22 @@ class Game {
 				this.loadMe().catch(() => {});
 				this.loadBlocks().catch(() => {});
 				this.loadUnread().catch(() => {});
+				this.loadContracts().catch(() => {});
 				this.reloadSoon();
+				break;
+			case 'contractsChanged':
+				this.contractsSoon();
+				this.version++;
+				break;
+			case 'contractWon':
+				this.contracts = this.contracts.filter((c) => c.id !== data.id);
+				if (data.winnerId === this.me?.id) this.toast(`🏁 You won the city order! ${data.count} ${itemByName.get(data.resource)?.emoji ?? ''}`, 'good');
+				else this.toast(`🏁 ${data.winner} won the order for ${data.count} ${itemByName.get(data.resource)?.emoji ?? ''}`);
+				this.version++;
+				break;
+			case 'seasonEnded':
+				this.toast('🏆 The week is over. See who won in Orders.', 'good');
+				this.version++;
 				break;
 			case 'update':
 				this.me = data;

@@ -6,7 +6,7 @@
 	import 'maplibre-gl/dist/maplibre-gl.css';
 	// Bundle MapLibre's worker so it loads from our own origin.
 	import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url';
-	import { airportAt, BUILD_RADIUS_M, BUBBLE_MS, HEAR_RADIUS_M, config, cellCenter, cellOf, TAXI_CLASSES, decodePath, distance, greatCircleLine, pathStops, pointAlong, travelHeading, travelPosition, type AirportRow, type Path } from '@package/game';
+	import { airportAt, itemByName, BUILD_RADIUS_M, BUBBLE_MS, HEAR_RADIUS_M, config, cellCenter, cellOf, TAXI_CLASSES, decodePath, distance, greatCircleLine, pathStops, pointAlong, travelHeading, travelPosition, type AirportRow, type Path } from '@package/game';
 	import { game } from '#lib/game.svelte.ts';
 	import type { OnlinePlayer, SatelliteNode } from '#lib/types.ts';
 	import { midnightStyle } from '#lib/map/midnight.ts';
@@ -975,6 +975,35 @@
 		}
 	}
 
+	// Open city orders: a flag over each market that wants goods, with what it wants.
+	// Tapping it opens the race for that order.
+	const orderPins = new Map<number, maplibregl.Marker>();
+	$effect(() => {
+		const list = game.contracts;
+		if (!ready) return;
+		const ids = new Set(list.map((c) => c.id));
+		for (const [id, m] of orderPins)
+			if (!ids.has(id)) {
+				m.remove();
+				orderPins.delete(id);
+			}
+		for (const c of list) {
+			if (orderPins.has(c.id)) continue;
+			const el = document.createElement('button');
+			el.className = 'order-pin';
+			el.setAttribute('aria-label', 'City order');
+			const span = document.createElement('span');
+			span.textContent = `🏁 ${c.count} ${itemByName.get(c.resource)?.emoji ?? ''}`;
+			el.append(span);
+			el.addEventListener('click', (e) => {
+				e.stopPropagation();
+				game.open({ kind: 'send', toId: c.marketId, contractId: c.id });
+			});
+			const marker = new maplibregl.Marker({ element: el, anchor: 'bottom', offset: [0, -26] }).setLngLat([c.lng, c.lat]).addTo(map);
+			orderPins.set(c.id, marker);
+		}
+	});
+
 	// Letters in flight: an envelope hops across the map from the sender to the receiver
 	// (a letter to me lands on my character wherever I am now).
 	const envelopes = new Map<number, { marker: maplibregl.Marker; el: HTMLDivElement }>();
@@ -1215,6 +1244,28 @@
 		width: 44px;
 		height: 44px;
 		filter: drop-shadow(0 2px 4px rgba(0, 0, 0, 0.7));
+	}
+	:global(.order-pin) {
+		all: unset;
+		cursor: pointer;
+		z-index: 2;
+	}
+	:global(.order-pin > span) {
+		display: block;
+		padding: 4px 9px;
+		border-radius: 14px;
+		background: linear-gradient(180deg, rgba(40, 41, 46, 0.96), rgba(10, 10, 12, 0.96));
+		border: 1.5px solid var(--c-amber);
+		color: #fff;
+		font: 700 13px/1.2 var(--font);
+		white-space: nowrap;
+		box-shadow: 0 0 12px rgba(255, 196, 107, 0.45), 0 4px 8px rgba(0, 0, 0, 0.6);
+		animation: order-bob 2.4s ease-in-out infinite;
+	}
+	@keyframes -global-order-bob {
+		50% {
+			transform: translateY(-4px);
+		}
 	}
 	:global(.envelope) {
 		pointer-events: none;

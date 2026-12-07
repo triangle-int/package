@@ -23,7 +23,9 @@
 		news: '📣',
 		back: '⬅️',
 		chat: '💬',
-		letter: '✉️'
+		letter: '✉️',
+		flag: '🏁',
+		trophy: '🏆'
 	} as const;
 	export type IconName = keyof typeof emoji;
 	export { emoji };
