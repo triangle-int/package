@@ -14,39 +14,58 @@
 		height = $bindable(0)
 	}: { title: string; children: Snippet; closable?: boolean; bare?: boolean; more?: Snippet; height?: number } = $props();
 
-	// `more`: a compact sheet you can drag. Swipe up shows the extra part, swipe down hides it, then closes.
+	// `more`: a compact sheet you can drag. The `more` part is always there, parked below the screen
+	// edge; dragging slides the whole sheet up with the finger, and it snaps open or shut on release.
+	// Dragging down from shut closes it.
 	let open = $state(false);
-	let dy = $state(0);
-	let dragging = $state(false);
+	let drag = $state<number | null>(null);
+	let moreH = $state(0);
+	let safe = $state(0);
+	let moreEl = $state<HTMLElement>();
 	let startY = 0;
 	let pointer = -1;
+	let moved = false;
+	// The part that hangs below the screen when shut: all of `more` except a sliver under the home bar.
+	const hide = $derived(Math.max(0, moreH - safe));
+	const base = $derived(open ? 0 : hide);
+	// Above fully open it only stretches a little.
+	const offset = $derived(drag === null ? base : drag < 0 ? -Math.sqrt(-drag) * 2 : drag);
+	$effect(() => {
+		if (!more) return;
+		const probe = document.createElement('div');
+		probe.style.cssText = 'position:fixed;visibility:hidden;padding-bottom:env(safe-area-inset-bottom)';
+		document.body.append(probe);
+		safe = parseFloat(getComputedStyle(probe).paddingBottom) || 0;
+		probe.remove();
+	});
 	function down(e: PointerEvent) {
 		if (!more || (e.target as Element).closest('button, input, select, a')) return;
+		// Inside a scrolled `more`, the finger scrolls it instead.
+		if (open && moreEl?.contains(e.target as Node) && moreEl.scrollTop > 0) return;
 		pointer = e.pointerId;
 		startY = e.clientY;
+		moved = false;
 	}
 	function move(e: PointerEvent) {
 		if (e.pointerId !== pointer) return;
 		const d = e.clientY - startY;
-		if (!dragging && Math.abs(d) < 6) return;
-		if (!dragging) (e.currentTarget as Element).setPointerCapture(e.pointerId);
-		dragging = true;
-		// Up is a short rubber band; down follows the finger.
-		dy = d < 0 ? -Math.min(40, Math.sqrt(-d) * 4) : d;
+		if (!moved && Math.abs(d) < 6) return;
+		if (!moved) (e.currentTarget as Element).setPointerCapture(e.pointerId);
+		moved = true;
+		drag = base + d;
 	}
 	function up(e: PointerEvent) {
 		if (e.pointerId !== pointer) return;
 		pointer = -1;
-		const d = e.clientY - startY;
-		if (dragging) {
-			if (d < -24) open = true;
-			else if (d > 60) {
-				if (open) open = false;
-				else if (closable) game.close();
-			}
+		if (moved && drag !== null) {
+			// Snap the way the finger went; pulled well past shut, close.
+			const d = drag - base;
+			if (drag > hide + 60 && closable) game.close();
+			else if (d < -40) open = true;
+			else if (d > 40) open = false;
 		}
-		dragging = false;
-		dy = 0;
+		moved = false;
+		drag = null;
 	}
 
 	// With the keyboard open, sit on top of it: anchor to the visible area, not the layout viewport.
@@ -56,20 +75,24 @@
 
 <svelte:window onkeydown={(e) => closable && e.key === 'Escape' && game.close()} />
 
+<!-- svelte-ignore a11y_no_static_element_interactions -->
 <section
 	class="sheet glass"
 	bind:offsetHeight={height}
 	class:kb
 	class:drag={!!more}
-	class:dragging
+	class:dragging={drag !== null}
 	class:open
-	style:transform={dy ? `translateY(${dy}px)` : null}
+	style:transform={more && offset ? `translateY(${offset}px)` : null}
+	onpointerdown={down}
+	onpointermove={move}
+	onpointerup={up}
+	onpointercancel={up}
 	style:top={kb ? `${viewport.top + viewport.height - 6}px` : null}
 	style:max-height={kb ? `${viewport.height - 12}px` : null}
 >
 	{#if more}
-		<!-- svelte-ignore a11y_no_static_element_interactions -->
-		<div class="grab" onpointerdown={down} onpointermove={move} onpointerup={up} onpointercancel={up}>
+		<div class="grab">
 			<button class="handle" onclick={() => (open = !open)} aria-label={open ? 'Show less' : 'Show more'}></button>
 			<header>
 				<h2>{title}</h2>
@@ -81,11 +104,9 @@
 				{@render children()}
 			</div>
 		</div>
-		{#if open}
-			<div class="body more">
-				{@render more()}
-			</div>
-		{/if}
+		<div class="body more" bind:this={moreEl} bind:offsetHeight={moreH} inert={!open}>
+			{@render more()}
+		</div>
 	{:else if bare}
 		{#if closable}
 			<button class="icon float secondary" onclick={() => game.close()} aria-label="Close">
@@ -181,15 +202,15 @@
 		border-radius: 50%;
 	}
 	.sheet.drag {
-		transition: transform 0.2s ease-out;
+		transition: transform 0.25s cubic-bezier(0.2, 0.8, 0.2, 1);
+		touch-action: none;
+		user-select: none;
+		-webkit-user-select: none;
 	}
 	.sheet.dragging {
 		transition: none;
 	}
 	.grab {
-		touch-action: none;
-		user-select: none;
-		-webkit-user-select: none;
 		flex-shrink: 0;
 	}
 	.handle {
@@ -222,13 +243,12 @@
 		gap: var(--s-3);
 		overflow: visible;
 	}
-	.drag:not(.open) .body.compact {
-		padding-bottom: calc(var(--safe-bottom) + var(--s-4));
-	}
 	.body.more {
 		padding-top: 0;
 		gap: var(--s-3);
-		animation: rise 0.18s ease-out;
+	}
+	.open .body.more {
+		touch-action: pan-y;
 	}
 	.sheet.kb {
 		bottom: auto;
