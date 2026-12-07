@@ -6,12 +6,12 @@
 	import 'maplibre-gl/dist/maplibre-gl.css';
 	// Bundle MapLibre's worker so it loads from our own origin.
 	import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url';
-	import { airportAt, itemByName, BUILD_RADIUS_M, BUBBLE_MS, HEAR_RADIUS_M, config, cellCenter, cellOf, TAXI_CLASSES, decodePath, distance, greatCircleLine, pathStops, pointAlong, travelHeading, travelPosition, type AirportRow, type Path } from '@package/game';
+	import { airportAt, itemByName, businessMaxLevel, BUILD_RADIUS_M, BUBBLE_MS, HEAR_RADIUS_M, config, cellCenter, cellOf, TAXI_CLASSES, decodePath, distance, greatCircleLine, pathStops, pointAlong, travelHeading, travelPosition, type AirportRow, type Path } from '@package/game';
 	import { game } from '#lib/game.svelte.ts';
-	import type { OnlinePlayer, SatelliteNode } from '#lib/types.ts';
+	import type { Building, OnlinePlayer, SatelliteNode } from '#lib/types.ts';
 	import { midnightStyle } from '#lib/map/midnight.ts';
 	import { setPlacesMap } from '#lib/map/places.ts';
-	import { clock, num } from '#lib/format.ts';
+	import { clock, emoji, num } from '#lib/format.ts';
 	import { reportError } from '#lib/analytics.ts';
 	import { avatarImage, buildingIcon, buildingImage, truckImage } from '#lib/images.ts';
 
@@ -84,6 +84,27 @@
 		g.textAlign = 'center';
 		g.textBaseline = 'middle';
 		g.fillText(char, px / 2, px / 2 + px * 0.04);
+		map.addImage(name, g.getImageData(0, 0, px, px), { pixelRatio: 2 });
+	}
+
+	/** A small dark disc with an emoji on it: the resource a business needs for its next level. */
+	function needImage(name: string, char: string, px = 104) {
+		if (map.hasImage(name)) return;
+		const c = document.createElement('canvas');
+		c.width = c.height = px;
+		const g = c.getContext('2d')!;
+		const r = px / 2 - 3;
+		g.beginPath();
+		g.arc(px / 2, px / 2, r, 0, Math.PI * 2);
+		g.fillStyle = 'rgba(12, 14, 22, 0.88)';
+		g.fill();
+		g.lineWidth = 3;
+		g.strokeStyle = 'rgba(255, 255, 255, 0.55)';
+		g.stroke();
+		g.font = `${px * 0.6}px 'Apple Color Emoji', 'Segoe UI Emoji', 'Noto Color Emoji', sans-serif`;
+		g.textAlign = 'center';
+		g.textBaseline = 'middle';
+		g.fillText(char, px / 2, px / 2 + px * 0.03);
 		map.addImage(name, g.getImageData(0, 0, px, px), { pixelRatio: 2 });
 	}
 
@@ -354,6 +375,24 @@
 					'symbol-sort-key': ['get', 'sort']
 				}
 			});
+			// Your businesses wear a small badge with the resource their next level needs.
+			map.addLayer({
+				id: 'business-needs',
+				type: 'symbol',
+				source: 'buildings',
+				minzoom: 14,
+				filter: ['has', 'need'],
+				paint: { 'icon-opacity': ['interpolate', ['linear'], ['zoom'], 14, 0, 14.5, 1] },
+				layout: {
+					'icon-image': ['concat', 'need:', ['get', 'need']],
+					'icon-size': iconSize,
+					// Top-right corner of the 128 px building picture.
+					'icon-offset': [40, -40],
+					'icon-allow-overlap': true,
+					'icon-ignore-placement': true,
+					'symbol-sort-key': ['get', 'sort']
+				}
+			});
 			map.addLayer({
 				id: 'players',
 				type: 'symbol',
@@ -586,12 +625,26 @@
 			b,
 			icon: 'b:' + buildingIcon({ ...b, mine: b.owner?.id === myId }, now)
 		}));
+		// What each of your businesses needs right now to reach its next level.
+		const needOf = (b: Building) =>
+			b.kind === 'business' && b.owner?.id === myId && b.upgrade1 && b.level < businessMaxLevel ? b.upgrade1 : null;
+		for (const b of game.buildings) {
+			const n = needOf(b);
+			if (n) needImage('need:' + n, emoji(n));
+		}
 		Promise.all(list.map(({ icon }) => ensureImage(icon, buildingImage(icon.slice(2))))).then(() =>
 			source('buildings')?.setData(
 				fc(
-					list.map(({ b, icon }) =>
-						pt(b.lng, b.lat, { id: b.id, kind: b.kind, icon, sort: b.kind === 'market' ? 0 : 1 })
-					)
+					list.map(({ b, icon }) => {
+						const need = needOf(b);
+						return pt(b.lng, b.lat, {
+							id: b.id,
+							kind: b.kind,
+							icon,
+							sort: b.kind === 'market' ? 0 : 1,
+							...(need ? { need } : {})
+						});
+					})
 				)
 			)
 		);
