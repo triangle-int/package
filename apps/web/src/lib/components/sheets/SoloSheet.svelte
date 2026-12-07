@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { slidingTabs } from '#lib/tabs.ts';
 	import { soloCatalog } from '@package/game';
 	import { sfx } from '#lib/sfx.ts';
 	import { get, post } from '#lib/api.ts';
@@ -128,7 +129,7 @@
 				</button>
 				{#if c === sel}
 					<div class="trade">
-						<div class="tabs">
+						<div class="tabs" use:slidingTabs>
 							<button class:on={mode === 'sell'} onclick={() => setMode('sell')}>Sell</button>
 							<button class:on={mode === 'buy'} onclick={() => setMode('buy')}>Buy</button>
 						</div>
