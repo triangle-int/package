@@ -216,3 +216,22 @@ export type PlayerCard = {
 	dealsTogether: number;
 	blocked: boolean;
 };
+
+/** A private letter. It flies from `fromAt` to `toAt` and lands at `arrivesAt`. */
+export type Letter = {
+	id: number;
+	from: { id: string; nickname: string; avatar: string };
+	toId: string;
+	text: string;
+	fromAt: { lat: number; lng: number };
+	toAt: { lat: number; lng: number };
+	sentAt: number;
+	arrivesAt: number;
+	read: boolean;
+};
+export type LetterThread = {
+	player: { id: string; nickname: string; avatar: string };
+	online: boolean;
+	unread: number;
+	last: { text: string; mine: boolean; sentAt: number };
+};

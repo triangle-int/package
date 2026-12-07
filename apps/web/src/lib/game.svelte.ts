@@ -2,7 +2,7 @@ import { areasForView, BOOSTER, BUBBLE_MS, inPlayArea, type QuickLine, type Play
 import { supabase } from './auth';
 import { ApiError, get, post } from './api';
 import { errorText } from './errors';
-import type { Building, Kind, Me, OnlinePlayer, Said, SatelliteNode, Truck } from './types';
+import type { Building, Kind, Letter, Me, OnlinePlayer, Said, SatelliteNode, Truck } from './types';
 import { sfx, type Sound } from './sfx';
 import { setPlayer } from './analytics';
 
@@ -23,7 +23,8 @@ export type Panel =
 	| { kind: 'boosters' }
 	| { kind: 'travel'; to?: { lat: number; lng: number }; airport?: string; tab?: 'go' | 'plane' }
 	| { kind: 'profile' }
-	| { kind: 'player'; id: string };
+	| { kind: 'player'; id: string }
+	| { kind: 'letters'; id?: string };
 
 export type SendPoint = { id: number; lat: number; lng: number; name: string; role: 'from' | 'to' | 'option' };
 export type SendPick = { points: SendPoint[]; focus: { lat: number; lng: number }[]; pick: (id: number) => void };
@@ -42,6 +43,14 @@ class Game {
 	blocked = $state<string[]>([]);
 	/** The say bar (quick lines and a text field) is open. */
 	chatOpen = $state(false);
+	/** Letters in the air right now (mine going out, theirs coming in), drawn flying over the map. */
+	flying = $state<Letter[]>([]);
+	/** Letters that landed and haven't been opened. */
+	unread = $state(0);
+	/** The newest letter that landed for me, shown as a card for a few seconds. */
+	landed = $state<Letter | null>(null);
+	/** Every letter as it's sent or lands, so an open conversation can add it. */
+	lastLetter = $state<Letter | null>(null);
 	/** Zoomed out: every building in the view, merged into dots of [lng, lat, buildings, mine, markets]. */
 	far = $state<FarDot[]>([]);
 	/** Pixels at the bottom of the screen covered by UI, so the map centres above them. */
@@ -234,6 +243,30 @@ class Game {
 		this.said = [...this.said.filter((s) => s.id !== line.id && now - s.at < BUBBLE_MS), line];
 		setTimeout(() => (this.said = this.said.filter((s) => Date.now() - s.at < BUBBLE_MS)), BUBBLE_MS + 50);
 	}
+	async loadUnread() {
+		this.unread = (await get<{ unread: number }>('/api/letters')).unread;
+	}
+	/** A letter took off (mine or to me): fly it, and when one to me lands, show it. */
+	private letterSent(l: Letter) {
+		if (this.blocked.includes(l.from.id)) return;
+		const mine = l.from.id === this.me?.id;
+		this.flying = [...this.flying.filter((f) => f.id !== l.id), l];
+		const left = Math.max(0, l.arrivesAt - Date.now());
+		if (mine) this.lastLetter = l;
+		setTimeout(() => {
+			this.flying = this.flying.filter((f) => f.id !== l.id);
+			if (mine) return;
+			this.lastLetter = l;
+			sfx.playQuiet('notification');
+			// Reading their letters right now: it's read on arrival.
+			const open = this.panel?.kind === 'letters' && this.panel.id === l.from.id;
+			if (open) return;
+			this.unread++;
+			this.landed = l;
+			setTimeout(() => this.landed?.id === l.id && (this.landed = null), 7000);
+		}, left);
+	}
+
 	async loadBlocks() {
 		this.blocked = (await get<{ ids: string[] }>('/api/blocks')).ids;
 	}
@@ -350,6 +383,7 @@ class Game {
 				// Catch up on anything missed while disconnected.
 				this.loadMe().catch(() => {});
 				this.loadBlocks().catch(() => {});
+				this.loadUnread().catch(() => {});
 				this.reloadSoon();
 				break;
 			case 'update':
@@ -383,6 +417,9 @@ class Game {
 			}
 			case 'said':
 				this.heard(data);
+				break;
+			case 'letter':
+				this.letterSent(data);
 				break;
 			case 'playerLeft':
 				this.players = this.players.filter((p) => p.id !== data.id);

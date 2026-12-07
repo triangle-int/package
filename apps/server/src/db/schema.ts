@@ -408,3 +408,29 @@ export const playerReport = pgTable(
   },
   (t) => [index("player_report_target_idx").on(t.targetId, t.createdAt), uniqueIndex("player_report_once_idx").on(t.reporterId, t.targetId)],
 ).enableRLS();
+
+/**
+ * A private letter between two players. It flies across the map from where the
+ * sender was to where the receiver is, landing at `arrivesAt`.
+ */
+export const letter = pgTable(
+  "letter",
+  {
+    id: serial("id").primaryKey(),
+    fromId: uuid("from_id")
+      .notNull()
+      .references(() => player.id, { onDelete: "cascade" }),
+    toId: uuid("to_id")
+      .notNull()
+      .references(() => player.id, { onDelete: "cascade" }),
+    text: text("text").notNull(),
+    fromLat: doublePrecision("from_lat").notNull(),
+    fromLng: doublePrecision("from_lng").notNull(),
+    toLat: doublePrecision("to_lat").notNull(),
+    toLng: doublePrecision("to_lng").notNull(),
+    createdAt: ts("created_at").notNull().defaultNow(),
+    arrivesAt: ts("arrives_at").notNull(),
+    readAt: ts("read_at"),
+  },
+  (t) => [index("letter_to_idx").on(t.toId, t.createdAt), index("letter_from_idx").on(t.fromId, t.createdAt)],
+).enableRLS();

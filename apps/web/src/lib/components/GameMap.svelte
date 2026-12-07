@@ -503,6 +503,7 @@
 		movers.add(drawTrucks);
 		movers.add(drawPlayers);
 		movers.add(drawBubbles);
+		movers.add(drawLetters);
 		setPlacesMap(map);
 		return () => {
 			cancelAnimationFrame(frame);
@@ -948,6 +949,44 @@
 		}
 	}
 
+	// Letters in flight: an envelope hops across the map from the sender to the receiver
+	// (a letter to me lands on my character wherever I am now).
+	const envelopes = new Map<number, { marker: maplibregl.Marker; el: HTMLDivElement }>();
+	$effect(() => {
+		const list = game.flying;
+		if (!ready) return;
+		const ids = new Set(list.map((l) => l.id));
+		for (const [id, e] of envelopes)
+			if (!ids.has(id)) {
+				e.marker.remove();
+				envelopes.delete(id);
+			}
+		for (const l of list) {
+			if (envelopes.has(l.id)) continue;
+			const el = document.createElement('div');
+			el.className = 'envelope';
+			const span = document.createElement('span');
+			span.textContent = '✉️';
+			el.append(span);
+			const marker = new maplibregl.Marker({ element: el }).setLngLat([l.fromAt.lng, l.fromAt.lat]).addTo(map);
+			envelopes.set(l.id, { marker, el });
+		}
+	});
+	function drawLetters(now: number) {
+		if (!envelopes.size) return;
+		const myId = game.me?.id;
+		for (const l of game.flying) {
+			const e = envelopes.get(l.id);
+			if (!e) continue;
+			const to = l.toId === myId && game.position ? game.position : l.toAt;
+			const k = Math.min(1, Math.max(0, (now - l.sentAt) / Math.max(1, l.arrivesAt - l.sentAt)));
+			const s = k * k * (3 - 2 * k); // ease in and out
+			e.marker.setLngLat([l.fromAt.lng + (to.lng - l.fromAt.lng) * s, l.fromAt.lat + (to.lat - l.fromAt.lat) * s]);
+			// A hop: up in the middle of the flight, down onto the receiver.
+			(e.el.firstChild as HTMLSpanElement).style.transform = `translateY(${-Math.sin(Math.PI * k) * 70}px) rotate(${(0.5 - k) * 30}deg)`;
+		}
+	}
+
 	// The play area: the whole world with a hole for each open area.
 	$effect(() => {
 		const areas = game.areas;
@@ -1150,6 +1189,16 @@
 		width: 44px;
 		height: 44px;
 		filter: drop-shadow(0 2px 4px rgba(0, 0, 0, 0.7));
+	}
+	:global(.envelope) {
+		pointer-events: none;
+		z-index: 3;
+	}
+	:global(.envelope > span) {
+		display: block;
+		font-size: 30px;
+		line-height: 1;
+		filter: drop-shadow(0 0 10px rgba(255, 196, 107, 0.8)) drop-shadow(0 4px 6px rgba(0, 0, 0, 0.6));
 	}
 	/* Speech bubbles over players. Pop in, fade out at the end of their life. */
 	/* The marker element itself is moved by MapLibre with transform, so the look and

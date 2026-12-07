@@ -6,7 +6,10 @@ import {
   censor,
   cityAt,
   cleanChat,
+  decodePath,
   distance,
+  pathStops,
+  travelPosition,
   isQuickLine,
   type CityRow,
 } from "@package/game";
@@ -126,7 +129,11 @@ export async function playerCard(q: Q, viewerId: string, id: string) {
     viewerId === id ? null : playerNow(q, viewerId),
   ]);
   const online = onlinePlayers().has(id);
-  const at = spot ? (spot.trip ? spot.trip.to : { lat: spot.lat, lng: spot.lng }) : null;
+  // Where they are this moment (partway along a trip) and where they're going.
+  const t = spot?.trip;
+  const path = t?.route ? decodePath(t.route) : undefined;
+  const now = spot ? (t ? travelPosition({ ...t, path, stops: path ? pathStops(path) : undefined }) : { lat: spot.lat, lng: spot.lng }) : null;
+  const at = spot ? (t ? t.to : now) : null;
   const city = at ? cityAt(cities, at)?.name ?? null : null;
   return {
     id: card!.id,
@@ -139,7 +146,7 @@ export async function playerCard(q: Q, viewerId: string, id: string) {
     trip: online && spot?.trip ? { mode: spot.trip.mode, arrivesAt: spot.trip.arrivesAt, to: spot.trip.to, city } : null,
     city,
     at: online && spot && !spot.trip ? { lat: spot.lat, lng: spot.lng } : null,
-    distanceM: online && spot && me ? Math.round(distance(me.at, at!)) : null,
+    distanceM: online && now && me ? Math.round(distance(me.at, now)) : null,
     buildings: built?.n ?? 0,
     trucks: trucks?.n ?? 0,
     shop: { rating: card!.rating, ratings: card!.ratings, sales: card!.sales, listed: card!.listed, goods: card!.goods.slice(0, 3) },

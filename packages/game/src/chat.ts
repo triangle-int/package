@@ -66,3 +66,8 @@ export function cleanChat(text: string): string {
     .trim()
     .slice(0, CHAT_MAX_LENGTH);
 }
+
+/** A letter flies across the map: a short hop next door, up to 12 s across a country. */
+export const letterFlightMs = (metres: number) => Math.round(Math.min(12_000, 2_500 + (metres / 1000) * 150));
+/** Letters, like typed words, unlock at CHAT_FREE_TEXT_LEVEL. */
+export const LETTER_MAX_LENGTH = 500;

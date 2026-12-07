@@ -33,6 +33,8 @@ const messages: Record<string, string> = {
 	chatTooFast: 'Wait a moment before saying more.',
 	chatLevel: 'Type your own words from Level 3. Quick lines work now.',
 	invalid_text: 'Write something first.',
+	youBlocked: 'You blocked this player. Unblock them to write.',
+	theyBlocked: "This player doesn't take letters from you.",
 	orderNotFound: 'You already rated this order.',
 	postLimit: 'You used all your posts for today. New ones tomorrow.',
 	notListed: 'Put it on sale first, then post about it.',
