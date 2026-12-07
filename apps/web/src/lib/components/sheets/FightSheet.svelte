@@ -81,7 +81,7 @@
 			<div class="line">
 				{#each defenders as c (c.id)}
 					<div class="slot" animate:flip={{ duration: 250 }} out:knockout>
-						<FighterTile emoji={c.emoji} name={c.name} attack={c.attack} health={c.hp} maxHealth={c.maxHp} effects={c.effects} act={acts.get(c.id)?.act} pop={acts.get(c.id)?.pop} beat={step} size={defenders.length > 4 ? 'sm' : 'md'} />
+						<FighterTile emoji={c.emoji} name={c.name} attack={c.attack} health={c.hp} maxHealth={c.maxHp} effects={c.effects} act={acts.get(c.id)?.act} pop={acts.get(c.id)?.pop} beat={step} size={defenders.length > 3 ? 'sm' : 'md'} />
 					</div>
 				{/each}
 				{#if defenders.length === 0}<span class="muted">Nobody left</span>{/if}
@@ -92,7 +92,7 @@
 			<div class="line">
 				{#each attackers as c (c.id)}
 					<div class="slot" animate:flip={{ duration: 250 }} out:knockout>
-						<FighterTile emoji={c.emoji} name={c.name} attack={c.attack} health={c.hp} maxHealth={c.maxHp} effects={c.effects} act={acts.get(c.id)?.act} pop={acts.get(c.id)?.pop} beat={step} size={attackers.length > 4 ? 'sm' : 'md'} />
+						<FighterTile emoji={c.emoji} name={c.name} attack={c.attack} health={c.hp} maxHealth={c.maxHp} effects={c.effects} act={acts.get(c.id)?.act} pop={acts.get(c.id)?.pop} beat={step} size={attackers.length > 3 ? 'sm' : 'md'} />
 					</div>
 				{/each}
 				{#if attackers.length === 0}<span class="muted">Nobody left</span>{/if}
@@ -127,7 +127,7 @@
 		flex-wrap: wrap;
 		justify-content: center;
 		gap: 2px;
-		min-height: 124px;
+		min-height: 140px;
 		align-items: center;
 	}
 	.slot {

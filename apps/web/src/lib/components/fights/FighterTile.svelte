@@ -1,8 +1,8 @@
 <script lang="ts">
 	import { EFFECT_INFO, fighterByName, type Effect } from '@package/game';
 
-	// One fighter as a chunky print card: cream stock, ink outline, a band in its tier's colour,
-	// the emoji in a round portrait and attack and health chips hanging off the bottom corners.
+	// One fighter as a stock certificate: banknote paper tinted by tier, the emoji in the oval
+	// medallion, the name on the plate and attack and health seals on the bottom corners.
 	// It bobs while idle and tilts toward the finger or pointer. In a battle `act` plays a lunge,
 	// a shake or a block, and `pop` floats a damage number; `beat` replays them each round.
 	let {
@@ -37,19 +37,20 @@
 
 	const def = $derived(name ? fighterByName.get(name) : undefined);
 	const t = $derived(tier ?? def?.tier ?? (def ? 0 : -1));
-	const label = $derived(def?.kind === 'trophy' ? 'BONUS' : t > 0 ? `T${t}` : name === 'staff' ? 'TEMP' : '');
-	const shownTitle = $derived(title || def?.title || (name === 'staff' ? 'Temp' : ''));
+		const shownTitle = $derived(title || def?.title || (name === 'staff' ? 'Temp' : ''));
 	const tip = $derived([shownTitle, ...effects.map((e) => EFFECT_INFO[e.type].name)].filter(Boolean).join(', '));
-	// Band and portrait colours per tier; bonus hires are gold, temps and tokens slate.
+	// The certificate is printed green; other tiers shift its ink. Bonus hires are gold, temps grey.
 	const TIERS: Record<number, [string, string]> = {
-		1: ['#5b6475', '#dfe3ea'],
-		2: ['#2f9e5b', '#d4f0dc'],
-		3: ['#2f6fe0', '#d7e4fb'],
-		4: ['#8a4fd8', '#e8dcfa'],
-		5: ['#e08a12', '#fbe6c4'],
-		6: ['#d93a3a', '#f9d6d3']
+		1: ['grayscale(0.9) brightness(1.03)', '#3d4550'],
+		2: ['none', '#1f5a32'],
+		3: ['hue-rotate(95deg)', '#1d4a7a'],
+		4: ['hue-rotate(160deg)', '#4f2c7d'],
+		5: ['hue-rotate(-75deg) saturate(1.4)', '#7a4a0c'],
+		6: ['hue-rotate(-115deg) saturate(1.3)', '#7d1f1f']
 	};
-	const colours = $derived(def?.kind === 'trophy' ? (['#b8860b', '#fff0b8'] as [string, string]) : (TIERS[t] ?? (['#6b7280', '#e5e7eb'] as [string, string])));
+	const trophy = $derived(def?.kind === 'trophy');
+	const look = $derived(trophy ? (['hue-rotate(-65deg) saturate(1.8) brightness(1.05)', '#6b4e05'] as [string, string]) : (TIERS[t] ?? (['grayscale(1) sepia(0.25)', '#4a4a44'] as [string, string])));
+	const nameSize = $derived(shownTitle.length > 11 ? 6.5 : shownTitle.length > 8 ? 7.5 : 8.5);
 	// A different bob phase per card so a line never moves in lockstep.
 	const phase = $derived(-((emoji.codePointAt(0) ?? 0) % 17) / 6);
 
@@ -69,8 +70,7 @@
 			<span
 				class="paper"
 				class:tilted={rx || ry}
-				style:--band={colours[0]}
-				style:--halo={colours[1]}
+				style:--ink={look[1]}
 				style:transform="rotateX({rx}deg) rotateY({ry}deg)"
 				onpointermove={tilt}
 				onpointerleave={still}
@@ -78,14 +78,15 @@
 				role="img"
 				aria-label="{shownTitle || emoji}, attack {attack}, health {Math.max(0, health)}"
 			>
-				<span class="band">
-					<b>{label}</b>
-					{#if effects.length}<span class="fx">{#each effects as e, i (i)}{EFFECT_INFO[e.type].emoji}{/each}</span>{/if}
-				</span>
+				<span class="frame" style:filter={look[0]}></span>
 				<span class="face">{emoji}</span>
-				{#if size === 'md' && shownTitle}<span class="name">{shownTitle}</span>{/if}
-				<span class="stat atk">{attack}</span>
-				<span class="stat hp" class:hurt={health < maxHealth}>{Math.max(0, health)}</span>
+				<span class="plate">
+					{#if size === 'md' && shownTitle}<span class="name" style:font-size="{nameSize}px">{shownTitle}</span>{:else if size === 'sm' && effects.length}<span class="fx">{#each effects as e, i (i)}{EFFECT_INFO[e.type].emoji}{/each}</span>{/if}
+				</span>
+				{#if size === 'md' && effects.length}<span class="fx low">{#each effects as e, i (i)}{EFFECT_INFO[e.type].emoji}{/each}</span>{/if}
+				{#if trophy}<span class="stamp"></span>{/if}
+				<span class="seal atk">{attack}</span>
+				<span class="seal hp" class:hurt={health < maxHealth}>{Math.max(0, health)}</span>
 			</span>
 			{#if pop}<span class="pop" class:block={pop === 'Blocked'}>{pop}</span>{/if}
 		</span>
@@ -94,26 +95,23 @@
 
 <style>
 	.bob {
-		--w: 70px;
-		--h: 108px;
-		--face: 40px;
-		--emoji: 24px;
-		--ink: #121216;
+		--w: 80px;
+		--h: 119px;
+		--emoji: 30px;
 		position: relative;
 		display: inline-block;
 		flex: none;
-		/* Room for the chips that hang off the bottom corners. */
-		margin: 0 6px 12px;
+		/* Room for the seals that hang off the bottom corners. */
+		margin: 0 7px 12px;
 		perspective: 500px;
 		animation: bob 3s ease-in-out infinite;
 		transition: opacity 0.3s;
 	}
 	.bob.sm {
-		--w: 54px;
-		--h: 74px;
-		--face: 32px;
-		--emoji: 19px;
-		margin: 0 5px 10px;
+		--w: 56px;
+		--h: 83px;
+		--emoji: 21px;
+		margin: 0 4px 10px;
 	}
 	.act {
 		position: relative;
@@ -121,16 +119,11 @@
 	}
 	.paper {
 		position: relative;
-		display: flex;
-		flex-direction: column;
-		align-items: center;
+		display: block;
 		width: var(--w);
 		height: var(--h);
-		box-sizing: border-box;
-		border: 3px solid var(--ink);
-		border-radius: 12px;
-		background: #f4ecdc;
-		box-shadow: 0 4px 0 var(--ink);
+		border-radius: 6px;
+		box-shadow: 0 6px 14px rgba(0, 0, 0, 0.5);
 		color: var(--ink);
 		transition:
 			transform 0.12s ease-out,
@@ -138,97 +131,113 @@
 		touch-action: pan-y;
 	}
 	.paper.tilted {
-		box-shadow:
-			0 8px 0 var(--ink),
-			0 16px 22px rgba(0, 0, 0, 0.45);
+		box-shadow: 0 16px 26px rgba(0, 0, 0, 0.55);
 		transform-style: preserve-3d;
 	}
-	.band {
-		align-self: stretch;
-		display: flex;
-		align-items: center;
-		justify-content: space-between;
-		height: 18px;
-		padding: 0 4px;
-		border-radius: 8px 8px 0 0;
-		border-bottom: 2px solid var(--ink);
-		background: var(--band);
-		color: #fff;
-		font-size: 9px;
-		line-height: 1;
-	}
-	.sm .band {
-		height: 14px;
-		font-size: 8px;
-	}
-	.band b {
-		font-weight: 900;
-		letter-spacing: 0.3px;
-	}
-	.fx {
-		letter-spacing: -2px;
-		margin-left: auto;
+	.frame {
+		position: absolute;
+		inset: 0;
+		border-radius: 6px;
+		background: url('/img/cards/frame.webp') center / 100% 100% no-repeat;
 	}
 	.face {
-		display: flex;
-		align-items: center;
-		justify-content: center;
-		width: var(--face);
-		height: var(--face);
-		margin-top: 5px;
-		border: 2px solid var(--ink);
-		border-radius: 50%;
-		background: var(--halo);
+		position: absolute;
+		left: 50%;
+		top: 36%;
+		transform: translate(-50%, -50%);
 		font-size: var(--emoji);
 		line-height: 1;
+		filter: drop-shadow(0 2px 2px rgba(0, 0, 0, 0.35));
 	}
-	.name {
-		margin-top: 3px;
-		padding: 0 3px;
-		font-size: 9px;
-		font-weight: 900;
-		line-height: 1.05;
-		text-align: center;
-		overflow: hidden;
-		display: -webkit-box;
-		-webkit-line-clamp: 2;
-		line-clamp: 2;
-		-webkit-box-orient: vertical;
-	}
-	.stat {
+	.plate {
 		position: absolute;
-		bottom: -9px;
-		min-width: 24px;
-		height: 22px;
-		box-sizing: border-box;
-		padding: 0 4px;
+		left: 15%;
+		right: 15%;
+		top: 63.5%;
+		height: 8.5%;
 		display: flex;
 		align-items: center;
 		justify-content: center;
-		border: 2px solid var(--ink);
-		border-radius: 8px;
-		box-shadow: 0 2px 0 var(--ink);
-		font-size: 13px;
+		overflow: hidden;
+	}
+	.name {
+		font-weight: 900;
+		text-transform: uppercase;
+		letter-spacing: 0.2px;
+		line-height: 1;
+		white-space: nowrap;
+	}
+	.fx {
+		font-size: 8px;
+		line-height: 1;
+		letter-spacing: -1px;
+	}
+	.fx.low {
+		position: absolute;
+		left: 0;
+		right: 0;
+		top: 79%;
+		text-align: center;
+		font-size: 10px;
+	}
+	.stamp {
+		position: absolute;
+		right: -6%;
+		top: 4%;
+		width: 48%;
+		aspect-ratio: 160 / 156;
+		background: url('/img/cards/stamp-bonus.webp') center / contain no-repeat;
+		transform: rotate(8deg);
+	}
+	.seal {
+		position: absolute;
+		bottom: -9px;
+		width: 30px;
+		height: 30px;
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		z-index: 1;
+		background: center / contain no-repeat;
+		color: #fff;
+		font-size: 14px;
 		font-weight: 900;
 		font-variant-numeric: tabular-nums;
 		line-height: 1;
+		text-shadow:
+			0 1px 0 rgba(0, 0, 0, 0.7),
+			0 0 4px rgba(0, 0, 0, 0.6);
 	}
-	.sm .stat {
-		min-width: 20px;
-		height: 19px;
+	.sm .seal {
+		width: 22px;
+		height: 22px;
 		font-size: 11px;
 		bottom: -8px;
 	}
+	.sm .atk {
+		left: -5px;
+	}
+	.sm .hp {
+		right: -5px;
+	}
 	.atk {
-		left: -7px;
-		background: #ff9f1c;
+		left: -8px;
+		background-image: url('/img/cards/seal-atk.webp');
 	}
 	.hp {
-		right: -7px;
-		background: #3ddc84;
+		right: -8px;
+		background-image: url('/img/cards/seal-hp.webp');
 	}
 	.hp.hurt {
-		background: #ff6b5b;
+		background-image: none;
+	}
+	.hp.hurt::before {
+		content: '';
+		position: absolute;
+		inset: 0;
+		z-index: -1;
+		background: url('/img/cards/seal-hp.webp') center / contain no-repeat;
+		filter: hue-rotate(-120deg) saturate(1.3);
 	}
 	.pop {
 		position: absolute;
