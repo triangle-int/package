@@ -57,6 +57,8 @@ export type Trip = { mode: "walk" | "taxi"; to: Coords; class?: string } | { mod
 const arriveKey = (entityId: number) => `travel:${entityId}`;
 /** The job that holds a taxi order and sends the taxi away if you don't get in. */
 const taxiKey = (playerId: string) => `taxi:${playerId}`;
+/** Fires when the ordered taxi reaches you: "your taxi is here". */
+const taxiHereKey = (playerId: string) => `taxiHere:${playerId}`;
 type TaxiOrder = { entityId: number; to: Coords; class: string; cost: number };
 
 async function taxiOrderJob(q: Q, playerId: string) {
@@ -130,6 +132,7 @@ async function orderTaxi(tx: Tx, fx: Effects, playerId: string, here: Coords, o:
     .values({ kind: "taxi", ownerId: playerId, ...pointAt(spawn), ...routeTo(spawn, here, road), departsAt, arrivesAt })
     .returning({ id: entity.id });
   await schedule(tx, "taxiLeave", taxiKey(playerId), new Date(arrivesAt.getTime() + TAXI.waitS * 1000), { ...o, entityId: t.id });
+  await schedule(tx, "taxiHere", taxiHereKey(playerId), arrivesAt, { entityId: t.id });
   fx.push(() => refresh(playerId));
   return { mode: "taxi" as const, cost: o.cost, departsAt, arrivesAt, route: road?.route ?? null, pickup: true };
 }
@@ -180,7 +183,16 @@ export async function cancelTaxi(tx: Tx, fx: Effects, userId: string) {
 async function endTaxi(tx: Tx, playerId: string, entityId: number) {
   await tx.delete(entity).where(and(eq(entity.id, entityId), eq(entity.kind, "taxi")));
   await cancel(tx, taxiKey(playerId));
+  await cancel(tx, taxiHereKey(playerId));
 }
+
+onJob("taxiHere", async (tx, fx, { entityId }, row) => {
+  const playerId = row.key!.slice("taxiHere:".length);
+  const [t] = await tx.select({ id: entity.id }).from(entity).where(and(eq(entity.id, entityId), eq(entity.kind, "taxi")));
+  if (!t) return;
+  const mins = Math.round(TAXI.waitS / 60);
+  fx.push(() => notify(playerId, "🚕 Your taxi is here", `It waits ${mins} ${mins === 1 ? "minute" : "minutes"}. Get in before it leaves.`));
+});
 
 onJob("taxiLeave", async (tx, fx, o: TaxiOrder, row) => {
   const playerId = row.key!.slice("taxi:".length);
