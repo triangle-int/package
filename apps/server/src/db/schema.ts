@@ -325,6 +325,8 @@ export const truck = pgTable(
     scheduleId: integer("schedule_id").references(() => truckSchedule.id, { onDelete: "set null" }),
     /** Racing for this city order: the first truck in with the goods wins it. */
     contractId: integer("contract_id").references(() => contract.id, { onDelete: "set null" }),
+    /** Bound for a hub (market): the city buys the goods when the truck arrives. */
+    sell: boolean("sell").notNull().default(false),
   },
   (t) => [index("truck_to_idx").on(t.toId), index("truck_schedule_idx").on(t.scheduleId)],
 ).enableRLS();

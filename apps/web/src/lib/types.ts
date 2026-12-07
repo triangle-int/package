@@ -80,6 +80,8 @@ export type Truck = {
 	route: string | null;
 	/** Racing for this city order, if any. */
 	contractId?: number | null;
+	/** Bound for a hub: the city buys the goods on arrival. */
+	sell?: boolean;
 	startedAt: string;
 	arrivesAt: string;
 };

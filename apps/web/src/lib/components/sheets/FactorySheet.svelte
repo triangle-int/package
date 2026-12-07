@@ -6,10 +6,12 @@
 		factoryLimit,
 		factoryMaxLevel,
 		factoryPerMinute,
-		factoryUpgradeResources,
+		factoryResourceLevel,
+		factoryUpgradeCost,
+		hubPrice,
+		itemByName,
 		resourceOf,
 		resourcesOfLevel,
-		soloSellPrice,
 		maxResourceLevel
 	} from '@package/game';
 	import { del, get, post } from '#lib/api.ts';
@@ -31,13 +33,8 @@
 
 	const mine = $derived(!!f && f.ownerId === game.me?.id);
 	const stock = $derived(f?.inventory.find((i) => i.name === f?.resource)?.count ?? 0);
-	const totals = $derived.by(() => {
-		const m = new Map<string, number>();
-		for (const s of game.me?.inventory.storages ?? []) for (const i of s.items) m.set(i.name, (m.get(i.name) ?? 0) + i.count);
-		return m;
-	});
-	const need = $derived(f && f.level < factoryMaxLevel ? factoryUpgradeResources(f.level) : 0);
-	const upgrades = $derived(f ? [f.upgrade1, f.upgrade2, f.upgrade3].filter(Boolean) as string[] : []);
+	const cost = $derived(f && f.level < factoryMaxLevel ? boostedCost(game.boosters, factoryUpgradeCost(f.level)) : 0);
+	const perHour = (level: number) => Math.round(factoryPerMinute(level, game.boosters) * 60);
 	const starters = resourcesOfLevel(1);
 	// In the tutorial, start on what your first business needs.
 	let pick = $state(starters.find((r) => r.name === tutorial.suggest)?.name ?? starters[0]?.name);
@@ -45,24 +42,29 @@
 	const chain = $derived(
 		Array.from({ length: maxResourceLevel }, (_, i) => resourceOf(picked.group!, i + 1)).filter((r) => !!r)
 	);
-	const canUpgrade = $derived(upgrades.every((u) => (totals.get(u) ?? 0) >= need));
+	const canUpgrade = $derived((game.me?.money ?? 0) >= cost);
+	// Upgrades every few levels move the factory up its chain, to goods hubs pay more for.
+	const nextGood = $derived(
+		f?.resource && f.level < factoryMaxLevel && factoryResourceLevel(f.level + 1) > factoryResourceLevel(f.level)
+			? resourceOf(itemByName.get(f.resource)?.group ?? 1, factoryResourceLevel(f.level + 1))
+			: null
+	);
 </script>
 
 <Sheet title="Factory">
 	{#if !f}
-		<div class="stats"><span class="sk t">Level 1</span><span class="sk t">Goods 10/min</span><span class="sk t">Fee $1,000/day</span></div>
+		<div class="stats"><span class="sk t">Level 1</span><span class="sk t">Goods 500/h</span><span class="sk t">Fee $1,000/day</span></div>
 		<div class="card">
 			<div class="sk"><ItemRow name="wheel" count={0} /></div>
-			<p class="muted"><span class="sk t">Holds up to 1,000. Send goods out by truck.</span></p>
+			<p class="muted"><span class="sk t">Holds up to 1,000. Truck them to a hub and the city pays $40 each.</span></p>
 			<div class="row">
-				<button class="secondary sk" disabled>Send from here</button>
+				<button class="sk" disabled>Send to a hub</button>
 				<button class="secondary sk" disabled>Stop</button>
 			</div>
 		</div>
 		<div class="card">
-			<span><span class="sk t">Upgrade to level 2</span></span>
-			<div class="sk"><ItemRow name="wheel"><span>0 / 0</span></ItemRow></div>
-			<button class="sk" disabled>Upgrade</button>
+			<span><span class="sk t">Level 2: 700/h</span></span>
+			<button class="sk" disabled>Upgrade for $10,000</button>
 		</div>
 		<button class="danger sk" disabled>Demolish</button>
 	{:else if !mine}
@@ -82,7 +84,7 @@
 			{/each}
 		</div>
 		<div class="detail">
-			<small>Sells for <b>${num(soloSellPrice(picked.group!, 1))}</b> each, up to ${num(soloSellPrice(picked.group!, maxResourceLevel))} at the top of the chain.</small>
+			<small>Hubs pay <b>${num(hubPrice(1))}</b> each, up to ${num(hubPrice(maxResourceLevel))} at the top of the chain.</small>
 			<button onclick={() => game.act(post(`/api/factory/${id}/resource`, { resource: picked.name }), 'Factory started')}>
 				Make {itemLabel(picked.name)}
 			</button>
@@ -90,14 +92,14 @@
 	{:else}
 		<div class="stats">
 			<span>Level <b>{f.level}</b></span>
-			<span>{emoji(f.resource)} {num(factoryPerMinute(f.level, game.boosters))}/min</span>
+			<span>{emoji(f.resource)} {num(perHour(f.level))}/h</span>
 			<span>Fee ${num(boostedCost(game.boosters, factoryDailyFee(f.level)))}/day</span>
 		</div>
 		<div class="card">
 			<ItemRow name={f.resource} count={stock} />
-			<p class="muted">Holds up to {num(factoryLimit(game.boosters))}. Send goods out by truck.</p>
+			<p class="muted">Holds up to {num(factoryLimit(game.boosters))}. Truck them to a hub and the city pays ${num(hubPrice(factoryResourceLevel(f.level)))} each.</p>
 			<div class="row">
-				<button class="secondary" onclick={() => game.open({ kind: 'send', fromId: id })}>🚚 Send from here</button>
+				<button onclick={() => game.open({ kind: 'send', fromId: id })}>🚚 Send to a hub</button>
 				<button
 					class:secondary={f.enabled}
 					onclick={() => game.act(post(`/api/factory/${id}/toggle`, { on: !f!.enabled }), f!.enabled ? 'Stopped' : 'Started')}
@@ -109,14 +111,9 @@
 		</div>
 		{#if f.level < factoryMaxLevel}
 			<div class="card">
-				<span>Upgrade to level {f.level + 1}</span>
-				{#each upgrades as u (u)}
-					<ItemRow name={u}>
-						<span class:err={(totals.get(u) ?? 0) < need}>{num(totals.get(u) ?? 0)} / {num(need)}</span>
-					</ItemRow>
-				{/each}
+				<span>Level {f.level + 1}: {num(perHour(f.level + 1))}/h{#if nextGood}, makes {nextGood.emoji} {itemLabel(nextGood.name)}{/if}</span>
 				<button disabled={!canUpgrade} onclick={() => game.act(post(`/api/factory/${id}/upgrade`), 'Upgraded', 'upgradeFactory')}>
-					Upgrade
+					Upgrade for ${num(cost)}
 				</button>
 			</div>
 		{/if}

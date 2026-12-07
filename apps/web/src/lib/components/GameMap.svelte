@@ -6,7 +6,7 @@
 	import 'maplibre-gl/dist/maplibre-gl.css';
 	// Bundle MapLibre's worker so it loads from our own origin.
 	import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url';
-	import { airportAt, itemByName, businessMaxLevel, BUILD_RADIUS_M, BUBBLE_MS, HEAR_RADIUS_M, config, cellCenter, cellOf, TAXI_CLASSES, decodePath, deliveryPosition, distance, greatCircleLine, pathStops, pointAlong, travelHeading, travelPosition, type AirportRow, type Path } from '@package/game';
+	import { airportAt, itemByName, BUILD_RADIUS_M, BUBBLE_MS, HEAR_RADIUS_M, config, cellCenter, cellOf, TAXI_CLASSES, decodePath, deliveryPosition, distance, greatCircleLine, pathStops, pointAlong, travelHeading, travelPosition, type AirportRow, type Path } from '@package/game';
 	import { game } from '#lib/game.svelte.ts';
 	import type { Building, OnlinePlayer, SatelliteNode } from '#lib/types.ts';
 	import { midnightStyle } from '#lib/map/midnight.ts';
@@ -636,26 +636,17 @@
 			b,
 			icon: 'b:' + buildingIcon({ ...b, mine: b.owner?.id === myId }, now)
 		}));
-		// What each of your businesses needs right now to reach its next level.
-		const needOf = (b: Building) =>
-			b.kind === 'business' && b.owner?.id === myId && b.upgrade1 && b.level < businessMaxLevel ? b.upgrade1 : null;
-		for (const b of game.buildings) {
-			const n = needOf(b);
-			if (n) needImage('need:' + n, emoji(n));
-		}
 		Promise.all(list.map(({ icon }) => ensureImage(icon, buildingImage(icon.slice(2))))).then(() =>
 			source('buildings')?.setData(
 				fc(
-					list.map(({ b, icon }) => {
-						const need = needOf(b);
-						return pt(b.lng, b.lat, {
+					list.map(({ b, icon }) =>
+						pt(b.lng, b.lat, {
 							id: b.id,
 							kind: b.kind,
 							icon,
-							sort: b.kind === 'market' ? 0 : 1,
-							...(need ? { need } : {})
-						});
-					})
+							sort: b.kind === 'market' ? 0 : 1
+						})
+					)
 				)
 			)
 		);

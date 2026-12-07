@@ -1,0 +1,1 @@
+ALTER TABLE "truck" ADD COLUMN "sell" boolean DEFAULT false NOT NULL;

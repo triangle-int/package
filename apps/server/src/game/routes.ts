@@ -155,6 +155,7 @@ const order = (b: Record<string, unknown>): Order => ({
   count: int(b.count, "count", 1),
   resource: b.resource == null ? undefined : str(b.resource, "resource", 64),
   contractId: b.contractId == null ? undefined : int(b.contractId, "contractId", 1),
+  sell: b.sell == null ? undefined : b.sell === true,
 });
 
 const t = (event: string, props?: Track["props"]): { track: Track } => ({ track: { event, props } });
@@ -414,7 +415,7 @@ export const gameRoutes = {
   "/api/solo/sell": {
     POST: act(async ({ tx, user, body }) => {
       const b = await body();
-      return soloSell(tx, user.id, str(b.resource, "resource", 64), count(b.count));
+      return soloSell(tx, user.id, str(b.resource, "resource", 64), count(b.count), int(b.marketId, "marketId", 1));
     }, t("solo_sold", (b) => ({ resource: b.resource, count: b.count }))),
   },
 

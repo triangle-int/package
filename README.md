@@ -8,8 +8,9 @@ The full game from the original app, on the new stack:
 
 - **Map**: MapLibre GL JS with a free OpenFreeMap vector style. Your character, your build radius, buildings, trucks on their way and other online players.
 - **Buildings**: businesses, storages, factories, satellites and the markets that factories spawn, with the original numbers (`packages/game/src/config.json`).
-- **Trucks**: one screen to send goods between your buildings or to a market, optionally on repeat.
-- **Markets**: the player market and the fixed-price state market. **Boosters** for gems.
+- **Courier economy** (`ECONOMY` in `packages/game/src/rules.ts`): factories make goods, trucks carry them along real roads to a hub (any market), and the city buys them when the truck arrives. That is how money is made. Businesses are where it goes: upgrades cost money, and they earn while you're away.
+- **Trucks**: one screen to send goods from a factory straight to a hub (sold on arrival, or kept there for the Bazaar), or between your buildings, optionally on repeat.
+- **Markets**: the player market (Bazaar) and the fixed-price state market, which buys only at hubs. **Boosters** for gems.
 - **City orders and weekly seasons**: every hour the city asks for goods at a few markets in the play area; the first truck to arrive with them before the order closes wins the money, experience and season points. Leaderboards (🏁 orders, ⭐ experience) reset every Monday at 00:00 Moscow time, and the top 10 of each win gems. Numbers in `packages/game/src/contracts.ts`.
 - **Sign-in**: Supabase Auth with emailed codes; Sign in with Apple turns on when the provider is enabled in Supabase.
 - **Web push**: trucks arriving, sales and factory fees, from the Bun server (VAPID).

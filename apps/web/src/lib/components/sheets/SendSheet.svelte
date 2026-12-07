@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { untrack } from 'svelte';
 	import { sfx } from '#lib/sfx.ts';
-	import { cityAt, config, distance, itemByName, truckRoute, validRoute, type CityRow, type Discriminator } from '@package/game';
+	import { cityAt, config, distance, hubPrice, itemByName, truckRoute, validRoute, type CityRow, type Discriminator } from '@package/game';
 	import { get, post } from '#lib/api.ts';
 	import { game } from '#lib/game.svelte.ts';
 	import { buildingIcon, buildingImage } from '#lib/images.ts';
@@ -30,6 +30,8 @@
 	let count = $state(1);
 	let type = $state(1);
 	let repeat = $state(-1);
+	/** To a hub (market): the city buys the goods on arrival, unless you keep them there for the Bazaar. */
+	let sell = $state(true);
 	let busy = $state(false);
 	let height = $state(0);
 	let cities = $state<CityRow[] | null>(null);
@@ -74,6 +76,15 @@
 	const startList = $derived(near(targets?.starts ?? [], to ?? game.position).filter((b) => !to || (b.id !== to.id && !validRoute(b.kind as Discriminator, to.kind as Discriminator))));
 	const destList = $derived(near(targets?.destinations ?? [], from ?? game.position).filter((b) => !from || (b.id !== from.id && !validRoute(from.kind as Discriminator, b.kind as Discriminator))));
 	const options = $derived(slot === 'from' ? startList : slot === 'to' ? destList : []);
+
+	// From a factory, the obvious trip is to the nearest hub: pick it, so one tap sends.
+	let autoHub = false;
+	$effect(() => {
+		if (autoHub || !targets || !from || toId || race || from.kind !== 'factory') return;
+		const hub = destList.find((b) => b.kind === 'market');
+		autoHub = true;
+		if (hub) pick(hub.id);
+	});
 
 	function pick(id: number) {
 		if (slot === 'from') {
@@ -153,6 +164,15 @@
 		if (!sendable.some((i) => i.name === resource)) resource = sendable[0]?.name ?? null;
 	});
 	const available = $derived(sendable.find((i) => i.name === resource)?.count ?? 0);
+	// A new good starts at everything you have of it: the usual trip takes it all.
+	let countFor: string | null = null;
+	$effect(() => {
+		const r = resource;
+		const a = available;
+		if (!r || a < 1 || r === countFor || (race && r === race.resource)) return;
+		countFor = r;
+		count = a;
+	});
 	$effect(() => {
 		if (count > available) count = Math.max(1, available);
 	});
@@ -175,9 +195,14 @@
 	});
 	const quotes = $derived([0, 1, 2].map((t) => truckRoute(metresApart, t, count, game.boosters, roadMetres)));
 	const quote = $derived(quotes[type]);
+	const toHub = $derived(to?.kind === 'market');
 
 	/** This delivery is the race: right market, right goods. */
 	const racing = $derived(!!race && to?.id === race.marketId && resource === race.resource);
+	/** What the city pays when this load arrives at a hub. */
+	const payout = $derived(
+		toHub && sell && !racing && resource ? count * hubPrice(itemByName.get(resource)?.level ?? 1) : 0
+	);
 	const raceProblem = $derived.by(() => {
 		if (!racing || !race) return null;
 		if (count < race.count) return `The order needs ${num(race.count)}. Send at least that many.`;
@@ -195,7 +220,8 @@
 			resource,
 			count,
 			...(repeat >= 0 && !racing ? { interval: repeat } : {}),
-			...(racing ? { contractId: race!.id } : {})
+			...(racing ? { contractId: race!.id } : {}),
+			...(toHub ? { sell: racing ? false : sell } : {})
 		};
 		const ok = racing ? `🏁 Racing! Arrives in ${duration(quote.duration)}` : `${truckEmoji(type)} On its way, arrives in ${duration(quote.duration)}`;
 		const r = await game.act(post('/api/trucks', body), ok, 'connection');
@@ -251,7 +277,7 @@
 			<b>${num(race.reward)}</b>. Closes in {until(race.endsAt)}.
 		</p>
 		{#if targets && !byId.has(race.marketId)}
-			<p class="warn">This market is out of your trucks' reach. Build a storage within 30 km of it, keep the goods there, and race from it.</p>
+			<p class="warn">This market is out of your trucks' reach. Build a factory or a storage within 30 km of it and race from there.</p>
 		{/if}
 	{/if}
 	{#if !targets}
@@ -334,6 +360,12 @@
 					{/each}
 				</div>
 
+				{#if toHub && !racing}
+					<div class="chips">
+						<button class="chip" class:on={sell} onclick={() => (sell = true)}>💰 Sell on arrival</button>
+						<button class="chip" class:on={!sell} onclick={() => (sell = false)}>Keep it there</button>
+					</div>
+				{/if}
 				{#if !racing}
 				<div class="chips">
 					{#each [-1, 0, 1, 2] as r (r)}
@@ -347,7 +379,7 @@
 				{#if race && !racing && resource}<p class="muted">This isn't what the order wants, so it goes as a normal delivery.</p>{/if}
 
 				<button disabled={busy || !resource || count < 1 || !!raceProblem || (game.me?.money ?? 0) < quote.cost} onclick={send}>
-					{racing ? '🏁 Race' : 'Send'} for ${num(quote.cost)}
+					{racing ? '🏁 Race' : 'Send'} for ${num(quote.cost)}{payout ? `, earn $${num(payout)}` : ''}
 				</button>
 			{/if}
 		{/if}
