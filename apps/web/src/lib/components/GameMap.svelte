@@ -1427,7 +1427,6 @@
 		display: none;
 	}
 	:global(.pin) {
-		position: relative;
 		width: 36px;
 		height: 36px;
 		background: url('/img/buildings/pin.webp') center / contain no-repeat;
