@@ -140,6 +140,8 @@ class Game {
 	contracts = $state<Contract[]>([]);
 	/** Where the game can be played right now (a PostHog flag on the server); empty means everywhere. */
 	areas = $state<PlayArea[]>([]);
+	/** The play area has been fetched (before that, `areas` is empty, which would read as the whole world). */
+	areasLoaded = $state(false);
 
 	private bounds: Bounds | null = null;
 	private socket: WebSocket | null = null;
@@ -302,6 +304,7 @@ class Game {
 
 	async loadAreas() {
 		this.areas = (await get<{ areas: PlayArea[] }>('/api/play-area')).areas;
+		this.areasLoaded = true;
 	}
 	/** Inside the play area (always true when the whole world is open). */
 	playable(at: { lat: number; lng: number }) {

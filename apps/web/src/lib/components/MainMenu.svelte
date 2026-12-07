@@ -3,7 +3,7 @@
 	// cities, tilted, while the logo waits. Signed out, the card holds the sign-in options;
 	// signed in, Play or Continue hands over to player creation or the game, and the map flies down to the character.
 	import { onDestroy, onMount } from 'svelte';
-	import { config } from '@package/game';
+	import { config, inPlayArea, MOSCOW } from '@package/game';
 	import { session, supabase } from '#lib/auth.ts';
 	import { game } from '#lib/game.svelte.ts';
 	import { avatarImage } from '#lib/images.ts';
@@ -19,25 +19,41 @@
 	/** The game's Telegram news channel. */
 	const NEWS_URL = 'https://t.me/packagegame_news';
 
-	const cities = [
-		{ name: 'Moscow', local: 'Москва', lat: 55.7517, lng: 37.6178 },
+	/**
+	 * Places the camera can visit. Only the ones inside the play area are shown, so the
+	 * menu never tours a city where you can't play (with the whole world open, all of them).
+	 */
+	const places = [
+		{ name: 'Red Square', local: 'Красная площадь', lat: 55.7539, lng: 37.6208 },
+		{ name: 'Moscow City', local: 'Москва-Сити', lat: 55.7496, lng: 37.5371 },
+		{ name: 'Gorky Park', local: 'Парк Горького', lat: 55.7298, lng: 37.6011 },
+		{ name: 'VDNKh', local: 'ВДНХ', lat: 55.8263, lng: 37.6377 },
+		{ name: 'Zaryadye', local: 'Зарядье', lat: 55.7512, lng: 37.6286 },
+		{ name: 'Luzhniki', local: 'Лужники', lat: 55.7158, lng: 37.5537 },
 		{ name: 'Saint Petersburg', local: 'Санкт-Петербург', lat: 59.9358, lng: 30.3259 },
 		{ name: 'Kazan', local: 'Казань', lat: 55.7905, lng: 49.1146 },
 		{ name: 'Bishkek', local: 'Бишкек', lat: 42.8766, lng: 74.6043 },
 		{ name: 'Almaty', local: 'Алматы', lat: 43.2556, lng: 76.9453 },
 		{ name: 'London', local: '', lat: 51.5101, lng: -0.1337 }
 	];
+	// Until the server answers, assume Moscow (the launch area), so no other city flashes by.
+	const areas = $derived(game.areasLoaded ? game.areas : [MOSCOW]);
+	const cities = $derived.by(() => {
+		const inside = places.filter((p) => inPlayArea(areas, p));
+		// An area with none of the places above: tour its centre.
+		return inside.length ? inside : areas.map((a) => ({ name: a.name, local: '', lat: a.lat, lng: a.lng }));
+	});
 	/** Bars over each city (a bar is 4 beats, 3.2 s), so cuts land on a downbeat. */
 	const BARS = 2;
 
-	let index = $state(Math.floor(Math.random() * cities.length));
+	let index = $state(Math.floor(Math.random() * 1000));
 	let dark = $state(true);
 	let leaving = $state(false);
-	const city = $derived(cities[index]);
+	const city = $derived(cities[index % cities.length]);
 
 	function show(i: number) {
-		index = i;
-		const c = cities[i];
+		index = i % cities.length;
+		const c = cities[index];
 		game.showcase = { lat: c.lat, lng: c.lng, bearing: Math.round(Math.random() * 360) };
 	}
 
@@ -55,7 +71,7 @@
 		else if (scene !== lastScene) {
 			lastScene = scene;
 			dark = true;
-			show((index + 1) % cities.length);
+			show(index + 1);
 			requestAnimationFrame(() => requestAnimationFrame(() => (dark = false)));
 		}
 	}
