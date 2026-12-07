@@ -29,7 +29,15 @@ export async function call<T = unknown>(method: string, path: string, body?: unk
 		if (signal?.aborted) throw new ApiError('aborted', 0);
 		throw new ApiError('network', 0);
 	}
-	const json = await res.json().catch(() => null);
+	// Reading the body can fail too: the request was cancelled halfway (the map moved again)
+	// or the connection dropped. Treat that like a failed request, never as an empty answer.
+	let json: any = null;
+	try {
+		json = await res.json();
+	} catch {
+		if (signal?.aborted) throw new ApiError('aborted', 0);
+		if (res.ok) throw new ApiError('network', 0);
+	}
 	if (res.status === 401 && data.session) {
 		// The session's user no longer exists (or the token was revoked). Drop it so the
 		// app signs in again; in Telegram that happens on its own (see telegram.ts).

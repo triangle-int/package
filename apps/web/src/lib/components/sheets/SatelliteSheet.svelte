@@ -4,12 +4,15 @@
 	import { del, post } from '#lib/api.ts';
 	import { game } from '#lib/game.svelte.ts';
 	import { num } from '#lib/format.ts';
-	import type { SatelliteNode } from '#lib/types.ts';
+	import type { Building, SatelliteNode } from '#lib/types.ts';
 	import Sheet from '../Sheet.svelte';
 	import Demolish from './Demolish.svelte';
 
 	let { id }: { id: number } = $props();
-	const b = $derived(game.buildings.find((x) => x.id === id));
+	// Keep the last one we saw: a map reload while the sweep moves the camera can briefly
+	// leave it out of the list, and the sheet shouldn't drop back to Loading.
+	let seen: Building | undefined;
+	const b = $derived((seen = game.buildings.find((x) => x.id === id) ?? (seen?.id === id ? seen : undefined)));
 	const mine = $derived(b?.owner?.id === game.me?.id);
 	let busy = $state(false);
 
