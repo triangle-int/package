@@ -12,7 +12,7 @@
 	import Steps from './bazaar/Steps.svelte';
 	import Stars from './bazaar/Stars.svelte';
 	import PostCard from './bazaar/PostCard.svelte';
-	import { lastCount, placeholderPost, placeholderShop, sawCount } from '#lib/placeholders.ts';
+	import { lastCount, placeholderOrder, placeholderPost, placeholderShop, sawCount } from '#lib/placeholders.ts';
 
 	type Tab = 'feed' | 'shops' | 'orders' | 'mine';
 	let { tab: initial }: { tab?: Tab } = $props();
@@ -166,13 +166,16 @@
 		{/each}
 	{:else if tab === 'orders'}
 		{#if !orders}
+			{#if lastCount('bazaar-orders', 1)}<p class="muted"><span class="sk t">Tap an order to watch it on the map.</span></p>{/if}
 			{#each { length: lastCount('bazaar-orders', 1) } as _, i (i)}
-				<div class="card sk">
+				<button class="card watch sk" tabindex="-1" aria-hidden="true">
 					<div class="line">
 						<span class="e">📦</span>
 						<span class="grow"><b>10 Goods from Shop</b><small>Market to your market</small></span>
+						<span class="eta"><b>9m</b><small>by truck</small></span>
 					</div>
-				</div>
+					<Steps order={placeholderOrder} now={0} />
+				</button>
 			{/each}
 		{/if}
 		{#if onTheWay.length}<p class="muted">Tap an order to watch it on the map.</p>{/if}
@@ -330,6 +333,13 @@
 		padding: var(--s-4);
 		border-radius: var(--r-md);
 	}
+	/* Names are one line each (long market names get "..."), so every order card is as tall as
+	   the loading one. */
+	.watch .grow > * {
+		white-space: nowrap;
+		overflow: hidden;
+		text-overflow: ellipsis;
+	}
 	.eta {
 		display: flex;
 		flex-direction: column;
@@ -397,13 +407,19 @@
 		justify-content: space-between;
 		font-size: var(--t-xs);
 	}
+	/* One row, scrolling sideways if the buttons don't fit: a second row would make the card's
+	   height depend on its price, so the loading card couldn't match it. */
 	.acts {
 		display: flex;
-		flex-wrap: wrap;
+		overflow-x: auto;
+		scrollbar-width: none;
 		align-items: center;
 		gap: var(--s-2);
 	}
 	.acts .grow {
 		flex: 1;
+	}
+	.acts button {
+		flex: none;
 	}
 </style>

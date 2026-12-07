@@ -29,6 +29,20 @@ jobs:
         env:
           TEST_ADMIN_URL: postgres://postgres@localhost:5432/postgres
 
+  # Opens every sheet in a real browser with a slow fake server and fails if one jumps while
+  # its data loads (apps/web/tests/no-jump.test.ts).
+  web-e2e:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.4
+      - run: bun install --frozen-lockfile
+      - run: bunx playwright install --with-deps chromium
+        working-directory: apps/web
+      - run: bun run --cwd apps/web test:e2e
+
   # Deploys the server to Fly after the checks pass on main. Needs the repo
   # secret FLY_API_TOKEN (`fly tokens create deploy -a packagegame-api`); until
   # it exists the job is skipped, not failed. App secrets stay in Fly.
