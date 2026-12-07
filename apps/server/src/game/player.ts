@@ -5,6 +5,7 @@ import { ban, booster, player } from "../db/schema";
 import { fail } from "../http";
 import type { Effects } from "./tx";
 import { notify, toUser } from "./events";
+import { addGrowth } from "./season";
 
 export type Player = typeof player.$inferSelect;
 
@@ -55,6 +56,7 @@ export async function giveExperience(tx: Tx, p: Player, amount: number, fx: Effe
   p.level = next.level;
   p.experience = next.experience;
   await tx.update(player).set({ level: next.level, experience: next.experience }).where(eq(player.id, p.id));
+  await addGrowth(tx, p.id, amount);
   if (leveledUp) {
     fx.push(() => notify(p.id, "Congratulations 🎉", `You reached level ${next.level + 1}`));
     fx.push(() => toUser(p.id, "levelUp", { level: next.level }));

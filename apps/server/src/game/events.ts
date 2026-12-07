@@ -23,6 +23,7 @@ const watching = (userId: string) => [...(connections.get(userId) ?? [])].some((
 /** Returns true for the player's first open socket (they just came online). */
 export const socketOpened = (ws: ServerWebSocket<SocketData>) => {
   ws.subscribe(`user:${ws.data.userId}`);
+  ws.subscribe(PLAYERS_TOPIC);
   const set = connections.get(ws.data.userId) ?? new Set();
   set.add(ws);
   connections.set(ws.data.userId, set);
@@ -45,6 +46,9 @@ const send = (topic: string, channel: string, data: unknown) =>
   server?.publish(topic, JSON.stringify({ channel, data }, replacer));
 
 export const toUser = (userId: string, channel: string, data: unknown) => send(`user:${userId}`, channel, data);
+/** Every signed-in player (city orders posted and won). */
+const PLAYERS_TOPIC = "players";
+export const toPlayers = (channel: string, data: unknown) => send(PLAYERS_TOPIC, channel, data);
 /** The landing site's live map (no sign-in): see live.ts. */
 export const PUBLIC_TOPIC = "public";
 export const toPublic = (channel: string, data: unknown) => send(PUBLIC_TOPIC, channel, data);

@@ -47,6 +47,8 @@ import { farView } from "./far";
 import { announce, playersInView } from "./presence";
 import { capture } from "../analytics";
 import { blockedIds, isReason, playerCard, report, say, setBlock } from "./chat";
+import { contracts } from "./contracts";
+import { leaderboard } from "./season";
 import { answerOffer, letterbox, letters, sendLetter } from "./letters";
 
 type Ctx = {
@@ -150,6 +152,7 @@ const order = (b: Record<string, unknown>): Order => ({
   type: int(b.type, "type", 0, TRUCK_TYPES.length - 1),
   count: int(b.count, "count", 1),
   resource: b.resource == null ? undefined : str(b.resource, "resource", 64),
+  contractId: b.contractId == null ? undefined : int(b.contractId, "contractId", 1),
 });
 
 const t = (event: string, props?: Track["props"]): { track: Track } => ({ track: { event, props } });
@@ -421,10 +424,16 @@ export const gameRoutes = {
     POST: act(async ({ tx, fx, user, body }) => {
       const b = await body();
       const o = order(b);
+      if (o.contractId != null && b.interval != null) fail("contractNoRepeat", 400);
       return b.interval == null
         ? sendTruck(tx, fx, user.id, o)
         : createSchedule(tx, fx, user.id, o, int(b.interval, "interval", 0, 2));
-    }, { track: { event: "truck_sent", props: (b) => ({ type: b.type, count: b.count, resource: b.resource, scheduled: b.interval != null, interval: b.interval }) } }),
+    }, { track: { event: "truck_sent", props: (b) => ({ type: b.type, count: b.count, resource: b.resource, scheduled: b.interval != null, interval: b.interval, race: b.contractId != null }) } }),
+  },
+  // ---- City orders and weekly seasons
+  "/api/contracts": { GET: read(({ user }) => contracts(db, user.id)) },
+  "/api/season": {
+    GET: read(({ user, query }) => leaderboard(db, user.id, query.get("board") === "growth" ? "growth" : "orders")),
   },
   "/api/trucks/schedules": { GET: read(({ user }) => mySchedules(db, user.id)) },
   "/api/trucks/schedules/:id": { DELETE: act(({ tx, user, id }) => removeSchedule(tx, user.id, id()), t("truck_schedule_removed")) },

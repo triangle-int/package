@@ -19,6 +19,7 @@
 	import TravelSheet from './sheets/TravelSheet.svelte';
 	import PlayerSheet from './sheets/PlayerSheet.svelte';
 	import LettersSheet from './sheets/LettersSheet.svelte';
+	import OrdersSheet from './sheets/OrdersSheet.svelte';
 
 	const p = $derived(game.panel);
 </script>
@@ -34,7 +35,7 @@
 			{:else if p.type === 'satellite'}<SatelliteSheet id={p.id} />
 			{:else}<MarketSheet id={p.id} />{/if}
 		{:else if p.kind === 'send'}
-			<SendSheet fromId={p.fromId} toId={p.toId} />
+			<SendSheet fromId={p.fromId} toId={p.toId} contractId={p.contractId} />
 		{:else if p.kind === 'inventory'}
 			<InventorySheet />
 		{:else if p.kind === 'routes'}
@@ -59,6 +60,8 @@
 			<PlayerSheet id={p.id} />
 		{:else if p.kind === 'letters'}
 			<LettersSheet id={p.id} />
+		{:else if p.kind === 'orders'}
+			<OrdersSheet tab={p.tab} />
 		{/if}
 	{/key}
 {/if}

@@ -26,6 +26,11 @@ import { blockedIds, playerCard, report, resetChat, say, setBlock } from "../src
 import { playerReport } from "../src/db/schema";
 import { answerOffer, letterbox, letters, resetLetters, sendLetter } from "../src/game/letters";
 import { socketClosed, socketOpened } from "../src/game/events";
+import { contracts, postRound } from "../src/game/contracts";
+import { closeSeason, leaderboard } from "../src/game/season";
+import { contract } from "../src/db/schema";
+import { CONTRACT, previousSeasonId, prizeFor, seasonEnd, seasonId, seasonStart } from "@package/game";
+import type { Order } from "../src/game/trucks";
 
 const HOME = { lat: 42.8746, lng: 74.5698 }; // Bishkek
 const near = (dLat: number, dLng = 0) => ({ lat: HOME.lat + dLat, lng: HOME.lng + dLng });
@@ -827,5 +832,78 @@ describe("letters", () => {
     const l2 = await sendLetter(a, b, null, { tradeId: t.id, count: 6, price: 20 });
     expect(l2.text).toBe("");
     expect((await inTx((tx, fx) => answerOffer(tx, fx, a, l2.id, "withdraw"))).offer!.status).toBe("withdrawn");
+  });
+});
+
+describe("city orders and seasons", () => {
+  test("the city posts orders, the first truck in wins, the season pays the top", async () => {
+    await seedTestMarkets();
+    const north = (await db.select({ id: building.id }).from(building).where(eq(building.name, "North Market")))[0].id;
+    setPlayAreasForTest([{ name: "North", lat: HOME.lat + 1.03, lng: HOME.lng, radiusM: 5000 }]);
+    const [id] = await inTx((tx, fx) => postRound(tx, fx));
+    expect(await inTx((tx, fx) => postRound(tx, fx))).toEqual([]); // that market already has an open order
+    setPlayAreasForTest([]);
+    const [c] = await db.select().from(contract).where(eq(contract.id, id));
+    expect(c.marketId).toBe(north);
+    expect(c.count).toBeGreaterThanOrEqual(CONTRACT.minCount);
+
+    // Two rivals with the goods in storages near the market.
+    const racer = async (dLat: number) => {
+      const p = await newPlayer();
+      await setMoney(p, 1_000_000);
+      const s = await go(p, near(dLat)).then(() => inTx((tx, fx) => buildStorage(tx, fx, p, near(dLat))));
+      await inTx((tx) => addToBuilding(tx, s.id, c.resource, c.count + 10));
+      await inTx((tx) => addToBuilding(tx, s.id, "wheel" === c.resource ? "drum" : "wheel", 500));
+      return { p, s };
+    };
+    const a = await racer(1.012);
+    const b = await racer(1.018);
+    const race = (r: { p: string; s: { id: number } }, o: Partial<Order> = {}) =>
+      inTx((tx, fx) => sendTruck(tx, fx, r.p, { fromId: r.s.id, toId: north, type: 1, resource: c.resource, count: c.count, contractId: id, ...o }));
+    expect(await code(race(a, { count: c.count - 1 }))).toBe("contractTooFew");
+    expect(await code(race(a, { resource: "wheel" === c.resource ? "drum" : "wheel" }))).toBe("contractWrongGoods");
+    const ta = await race(a);
+    const tb = await race(b, { count: c.count + 10 });
+    expect((await contracts(db, a.p)).open.find((x) => x.id === id)).toMatchObject({ racers: 2 });
+
+    // B's truck gets there first.
+    const beforeB = await money(b.p);
+    await db.update(job).set({ runAt: new Date(0) }).where(eq(job.key, `truck:${tb.truck.id}`));
+    await db.update(entity).set({ arrivesAt: new Date(Date.now() - 1000) }).where(eq(entity.id, tb.truck.id));
+    await drain();
+    await db.update(job).set({ runAt: new Date(0) }).where(eq(job.key, `truck:${ta.truck.id}`));
+    await drain();
+    expect(await money(b.p)).toBe(beforeB + c.reward);
+    const [won] = await db.select().from(contract).where(eq(contract.id, id));
+    expect(won.winnerId).toBe(b.p);
+    // The winner's extra goods and the loser's whole load stay in the market.
+    const stock = async (p: string) => (await db.select().from(trade).where(and(eq(trade.ownerId, p), eq(trade.marketId, north))))[0]?.count;
+    expect(await stock(b.p)).toBe(10n);
+    expect(await stock(a.p)).toBe(BigInt(c.count));
+    expect(await code(race(a))).toBe("contractClosed");
+    expect((await contracts(db, b.p)).won[0]).toMatchObject({ id, mine: true, nickname: expect.any(String) });
+
+    const board = await leaderboard(db, b.p, "orders");
+    expect(board.rows[0]).toMatchObject({ id: b.p, score: c.points, wins: 1, place: 1 });
+    expect(board.me).toMatchObject({ place: 1, score: c.points });
+    expect((await leaderboard(db, a.p, "orders")).me).toBeNull();
+    expect((await leaderboard(db, b.p, "growth")).me!.score).toBeGreaterThanOrEqual(c.exp);
+
+    // The week ends: the top of each board gets gems, once.
+    const gems = (await me(db, b.p))!.gems;
+    const paid = await inTx((tx) => closeSeason(tx, board.season));
+    expect(paid.find((x) => x.board === "orders")).toMatchObject({ place: 1, playerId: b.p, gems: prizeFor(1) });
+    expect((await me(db, b.p))!.gems).toBeGreaterThanOrEqual(gems + BigInt(prizeFor(1)));
+    expect(await inTx((tx) => closeSeason(tx, board.season))).toEqual([]);
+  });
+
+  test("seasons turn over on Monday at midnight in Moscow", () => {
+    // Monday 2026-12-07 00:00 MSK is Sunday 21:00 UTC.
+    const start = Date.UTC(2026, 11, 6, 21);
+    expect(seasonStart(start)).toBe(start);
+    expect(seasonStart(start - 1)).toBe(start - 7 * 24 * 3600_000);
+    expect(seasonId(Date.UTC(2026, 11, 10, 12))).toBe("2026-12-07");
+    expect(previousSeasonId(Date.UTC(2026, 11, 10, 12))).toBe("2026-11-30");
+    expect(seasonEnd(start)).toBe(start + 7 * 24 * 3600_000);
   });
 });
