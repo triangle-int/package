@@ -2,7 +2,6 @@ import { and, asc, count, desc, eq, gt, inArray, or, sql } from "drizzle-orm";
 import {
   CRAFT_QUEUE,
   FIGHT_COOLDOWN_MS,
-  MAX_CONTROL,
   NEGLECT_MS,
   NEW_PLAYER_SHIELD_MS,
   SAME_OWNER_PER_DAY,
@@ -14,7 +13,6 @@ import {
   WORKSHOP_MAX_LEVEL,
   businessTotalExp,
   cardOf,
-  controlNow,
   craftable,
   distance,
   fight,
@@ -41,8 +39,8 @@ import type { Effects } from "./tx";
  * Takeovers. Workshops turn factory resources into fighters; owners station
  * fighters as guards in their businesses; a squad of up to 5 drives the roads
  * to a rival's business and fights its guards on arrival (fight() in
- * @package/game). Dead fighters are gone for good. A won fight takes one of
- * the business's 3 control points; at 0 the business changes hands.
+ * @package/game). Dead fighters are gone for good. If the attackers win,
+ * the business is theirs.
  */
 
 const DAY_MS = 24 * 3600_000;
@@ -155,7 +153,7 @@ async function shielded(q: Q, p: Pick<Player, "id" | "createdAt" | "attackedAt">
   return r.n < SHIELD_BUSINESSES;
 }
 
-/** What an attacker sees of a business: its line, control and whether it can be attacked now. */
+/** What an attacker sees of a business: its line and whether it can be attacked now. */
 export async function defense(q: Q, id: number, viewerId?: string) {
   const b = await getBuilding(q, id);
   if (!b || b.kind !== "business") fail("businessNotFound", 404);
@@ -174,7 +172,6 @@ export async function defense(q: Q, id: number, viewerId?: string) {
     line: defendingLine(b!, guards, now),
     guards: guards.map((g) => g.id),
     neglected: neglected(b!, now),
-    control: controlNow(b!.control, b!.controlAt.getTime(), now),
     safeUntil: b!.safeUntil && b!.safeUntil.getTime() > now ? b!.safeUntil : null,
     shielded: owner ? await shielded(q, owner, now) : false,
     incoming: incoming.map((s) => ({ id: s.id, arrivesAt: s.arrivesAt, mine: s.ownerId === viewerId })),
@@ -329,7 +326,7 @@ onJob("squadArrive", async (tx, fx, { squadId }) => {
   return void result;
 });
 
-/** Plays the fight at `target` and applies it: deaths, control, takeover, trophy, log. */
+/** Plays the fight at `target` and applies it: deaths, takeover, trophy, log. */
 async function resolveFight(tx: Tx, fx: Effects, attackerId: string, target: Building, attackers: (typeof fighter.$inferSelect)[]) {
   const now = Date.now();
   const defenderId = target.ownerId!;
@@ -343,56 +340,47 @@ async function resolveFight(tx: Tx, fx: Effects, attackerId: string, target: Bui
   const dead = [...aLine, ...dLine].filter((c) => c.id > 0 && !alive.has(c.id)).map((c) => c.id);
   if (dead.length) await tx.delete(fighter).where(inArray(fighter.id, dead));
 
-  let control = controlNow(target.control, target.controlAt.getTime(), now);
-  let takeover = false;
+  const takeover = result.winner === "attacker";
   let trophy: string | null = null;
-  if (result.winner === "attacker") {
-    control = Math.max(0, control - 1);
+  if (takeover) {
     if (Math.random() < TROPHY_CHANCE) {
       trophy = TROPHIES[Math.floor(Math.random() * TROPHIES.length)].name;
       await tx.insert(fighter).values({ ownerId: attackerId, name: trophy });
     }
-    if (control === 0) {
-      takeover = true;
-      // The old owner's surviving guards go home; the business starts over for its new owner.
-      await tx.update(fighter).set({ buildingId: null, slot: null }).where(eq(fighter.buildingId, target.id));
-      await tx.update(entity).set({ ownerId: attackerId }).where(eq(entity.id, target.id));
-      await tx.update(building).set({ tickedAt: new Date(now), control: 1, controlAt: new Date(now), safeUntil: new Date(now + FIGHT_COOLDOWN_MS) }).where(eq(building.id, target.id));
-      const exp = businessTotalExp(target.level);
-      const [winner, loser] = await Promise.all([lockPlayer(tx, attackerId), lockPlayer(tx, defenderId)]);
-      await giveExperience(tx, winner, exp, fx);
-      await giveExperience(tx, loser, -exp, fx);
-    } else {
-      await tx.update(building).set({ control, controlAt: new Date(now), safeUntil: new Date(now + FIGHT_COOLDOWN_MS) }).where(eq(building.id, target.id));
-    }
+    // The old owner's surviving guards go home; the business starts over for its new owner.
+    await tx.update(fighter).set({ buildingId: null, slot: null }).where(eq(fighter.buildingId, target.id));
+    await tx.update(entity).set({ ownerId: attackerId }).where(eq(entity.id, target.id));
+    await tx.update(building).set({ tickedAt: new Date(now), safeUntil: new Date(now + FIGHT_COOLDOWN_MS) }).where(eq(building.id, target.id));
+    const exp = businessTotalExp(target.level);
+    const [winner, loser] = await Promise.all([lockPlayer(tx, attackerId), lockPlayer(tx, defenderId)]);
+    await giveExperience(tx, winner, exp, fx);
+    await giveExperience(tx, loser, -exp, fx);
   } else {
-    control = Math.min(MAX_CONTROL, control + 1);
-    await tx.update(building).set({ control, controlAt: new Date(now) }).where(eq(building.id, target.id));
+    await tx.update(building).set({ safeUntil: new Date(now + FIGHT_COOLDOWN_MS) }).where(eq(building.id, target.id));
   }
 
   const log = { attacker: aLine, defender: dLine, rounds: result.rounds, level: target.level, at: { lat: target.lat, lng: target.lng } };
   const [f] = await tx
     .insert(fightLog)
-    .values({ attackerId, defenderId, buildingId: target.id, winner: result.winner, control: takeover ? 0 : control, takeover, trophy, log })
+    .values({ attackerId, defenderId, buildingId: target.id, winner: result.winner, takeover, trophy, log })
     .returning({ id: fightLog.id });
 
   const [a, d] = await Promise.all([getPlayer(tx, attackerId), getPlayer(tx, defenderId)]);
-  const won = result.winner === "attacker";
-  const summary = { id: f.id, buildingId: target.id, winner: result.winner, takeover, control, trophy };
+  const summary = { id: f.id, buildingId: target.id, winner: result.winner, takeover, trophy };
   fx.push(() => toUser(attackerId, "fightDone", { ...summary, side: "attacker" }));
   fx.push(() => toUser(defenderId, "fightDone", { ...summary, side: "defender" }));
   fx.push(() =>
     notify(
       attackerId,
-      takeover ? "🏴 Business taken" : won ? "⚔️ Fight won" : "💀 Fight lost",
-      takeover ? `The business of ${d?.nickname ?? "a rival"} is yours now` : won ? `${control} control left on ${d?.nickname ?? "their"} business` : `${d?.nickname ?? "Their"} guards held`,
+      takeover ? "🏴 Business taken" : "💀 Fight lost",
+      takeover ? `The business of ${d?.nickname ?? "a rival"} is yours now` : `${d?.nickname ?? "Their"} guards held`,
     ),
   );
   fx.push(() =>
     notify(
       defenderId,
-      takeover ? "🏴 Business lost" : won ? "⚔️ Your business was hit" : "🛡️ Your guards held",
-      takeover ? `${a?.nickname ?? "A rival"} took your business` : won ? `${a?.nickname ?? "A rival"} won. ${control} control left, collect and add guards` : `${a?.nickname ?? "A rival"} attacked and lost`,
+      takeover ? "🏴 Business lost" : "🛡️ Your guards held",
+      takeover ? `${a?.nickname ?? "A rival"} took your business` : `${a?.nickname ?? "A rival"} attacked and lost`,
     ),
   );
   fx.push(() => refresh(attackerId));
@@ -411,7 +399,6 @@ export async function myFights(q: Q, playerId: string) {
       defenderId: fightLog.defenderId,
       buildingId: fightLog.buildingId,
       winner: fightLog.winner,
-      control: fightLog.control,
       takeover: fightLog.takeover,
       trophy: fightLog.trophy,
       createdAt: fightLog.createdAt,

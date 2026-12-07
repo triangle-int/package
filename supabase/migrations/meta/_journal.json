@@ -127,6 +127,13 @@
       "when": 1796611709118,
       "tag": "20261207024829_fights",
       "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "7",
+      "when": 1796614190144,
+      "tag": "20261207032950_simple_takeover",
+      "breakpoints": true
     }
   ]
 }

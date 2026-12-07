@@ -152,10 +152,10 @@ export const building = pgTable("building", {
   tickedAt: ts("ticked_at").notNull().defaultNow(),
   paidAt: ts("paid_at").notNull().defaultNow(),
   turnedOffAt: ts("turned_off_at").notNull().defaultNow(),
-  /** Business: the owner's hold (0-3). Refills 1 per 8 hours from `controlAt`; at 0 an attacker takes it. */
+  /** Business: no fights until then (after a won fight). */
+  /** Unused since one win takes a business; drop in a later migration. */
   control: integer("control").notNull().default(3),
   controlAt: ts("control_at").notNull().defaultNow(),
-  /** Business: no fights until then (after a won fight). */
   safeUntil: ts("safe_until"),
 }).enableRLS();
 
@@ -565,8 +565,8 @@ export const fightLog = pgTable(
     defenderId: uuid("defender_id").references(() => player.id, { onDelete: "set null" }),
     buildingId: bigint("building_id", { mode: "number" }).references(() => entity.id, { onDelete: "set null" }),
     winner: text("winner").$type<"attacker" | "defender">().notNull(),
-    /** Control points left after the fight; 0 means the business changed hands. */
-    control: integer("control").notNull(),
+    /** Unused since one win takes a business; drop in a later migration. */
+    control: integer("control").notNull().default(0),
     takeover: boolean("takeover").notNull().default(false),
     trophy: text("trophy"),
     log: jsonb("log").notNull(),

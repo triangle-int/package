@@ -133,9 +133,7 @@ export const STAFF_EMOJI = '🧑‍💼';
 // ---- Rules --------------------------------------------------------------------------
 
 export const SQUAD_SIZE = 5;
-export const MAX_CONTROL = 3;
-export const CONTROL_REFILL_MS = 8 * 3600_000;
-/** A business can't be attacked again for this long after a won fight. */
+/** A business can't be attacked again for this long after a fight. */
 export const FIGHT_COOLDOWN_MS = 4 * 3600_000;
 /** New players can't be attacked for this long, until they own SHIELD_BUSINESSES or attack someone. */
 export const NEW_PLAYER_SHIELD_MS = 72 * 3600_000;
@@ -163,10 +161,6 @@ export function staffDef(level: number): FighterDef {
 	return special('staff', STAFF_EMOJI, 'Staff', s, s + 1, 'staff');
 }
 
-/** Control points now, from the stored value and the time it was last set. */
-export function controlNow(stored: number, since: number, now: number) {
-	return Math.min(MAX_CONTROL, stored + Math.max(0, Math.floor((now - since) / CONTROL_REFILL_MS)));
-}
 
 // ---- The fight ----------------------------------------------------------------------
 

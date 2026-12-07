@@ -460,8 +460,8 @@ class Game {
 				const won = (data.winner === data.side) as boolean;
 				const text =
 					data.side === 'attacker'
-						? data.takeover ? '🏴 Your squad took the business!' : won ? `⚔️ Your squad won. ${data.control} control left` : '💀 Your squad lost'
-						: data.takeover ? '🏴 You lost a business' : won ? '🛡️ Your guards held' : `⚔️ Your business was hit. ${data.control} control left`;
+						? data.takeover ? '🏴 Your squad took the business!' : '💀 Your squad lost'
+						: data.takeover ? '🏴 You lost a business' : '🛡️ Your guards held';
 				this.toast(text, won ? 'good' : 'error');
 				this.fightDone = { id: data.id, text, at: Date.now() };
 				this.version++;

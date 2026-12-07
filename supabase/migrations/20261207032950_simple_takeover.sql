@@ -1,0 +1,1 @@
+ALTER TABLE "fight" ALTER COLUMN "control" SET DEFAULT 0;
