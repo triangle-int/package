@@ -12,7 +12,7 @@ import { onlinePlayers, toAreaIds } from "./events";
  * only move in the game, so a spot is a game place.
  */
 export type PlayerTrip = { mode: TravelMode; from: Coords; to: Coords; route: string | null; departsAt: number; arrivesAt: number };
-export type PlayerSpot = { id: string; avatar: string; lat: number; lng: number; trip: PlayerTrip | null };
+export type PlayerSpot = { id: string; nickname: string; avatar: string; lat: number; lng: number; trip: PlayerTrip | null };
 
 /**
  * The job payload as a JSON object. The driver stores jsonb as a JSON string
@@ -24,6 +24,7 @@ async function spots(q: Q, where: SQL | undefined): Promise<PlayerSpot[]> {
   const rows = await q
     .select({
       id: player.id,
+      nickname: player.nickname,
       avatar: player.avatar,
       lat: entity.lat,
       lng: entity.lng,
@@ -53,8 +54,13 @@ async function spots(q: Q, where: SQL | undefined): Promise<PlayerSpot[]> {
             arrivesAt: r.arrivesAt!.getTime(),
           }
         : null;
-    return { id: r.id, avatar: r.avatar, lat: r.lat, lng: r.lng, trip };
+    return { id: r.id, nickname: r.nickname, avatar: r.avatar, lat: r.lat, lng: r.lng, trip };
   });
+}
+
+/** One player's spot or trip, online or not. */
+export async function playerSpot(q: Q, userId: string): Promise<PlayerSpot | null> {
+  return (await spots(q, eq(entity.ownerId, userId)))[0] ?? null;
 }
 
 /** Other online players standing in the view, or moving through it. */

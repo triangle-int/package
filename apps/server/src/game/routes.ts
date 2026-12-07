@@ -45,6 +45,7 @@ import { live } from "./live";
 import { farView } from "./far";
 import { announce, playersInView } from "./presence";
 import { capture } from "../analytics";
+import { blockedIds, isReason, playerCard, report, say, setBlock } from "./chat";
 
 type Ctx = {
   req: Request;
@@ -152,9 +153,9 @@ const order = (b: Record<string, unknown>): Order => ({
 const t = (event: string, props?: Track["props"]): { track: Track } => ({ track: { event, props } });
 
 const count = (v: unknown) => int(v, "count", 1, 1_000_000_000);
-const uuid = (v: unknown) => {
-  const s = str(v, "shop", 36);
-  return /^[0-9a-f-]{36}$/i.test(s) ? s : fail("invalid_shop", 400);
+const uuid = (v: unknown, name = "shop") => {
+  const s = str(v, name, 36);
+  return /^[0-9a-f-]{36}$/i.test(s) ? s : fail(`invalid_${name}`, 400);
 };
 
 export const gameRoutes = {
@@ -187,6 +188,38 @@ export const gameRoutes = {
   },
   "/api/me/tutorial": {
     POST: act(async ({ tx, user, body }) => setTutorial(tx, user.id, str((await body()).tutorial, "tutorial", 64)), t("tutorial_step", (b) => ({ step: b.tutorial }))),
+  },
+
+  // ---- Players and talking on the map
+  "/api/players/:pid": { GET: read(({ user, params }) => playerCard(db, user.id, uuid(params.pid, "player"))) },
+  "/api/players/:pid/block": {
+    POST: act(async ({ tx, user, params, body }) => setBlock(tx, user.id, uuid(params.pid, "player"), bool((await body()).on, "on")), t("player_blocked", (b) => ({ on: b.on }))),
+  },
+  "/api/players/:pid/report": {
+    POST: act(
+      async ({ tx, user, params, body }) => {
+        const reason = (await body()).reason;
+        if (!isReason(reason)) fail("invalid_reason", 400);
+        return report(tx, user.id, uuid(params.pid, "player"), reason as never);
+      },
+      t("player_reported", (b) => ({ reason: b.reason })),
+    ),
+  },
+  "/api/blocks": { GET: read(async ({ user }) => ({ ids: await blockedIds(db, user.id) })) },
+  /** { quick: "hi" } or { text }: a bubble over your character. */
+  "/api/say": {
+    POST: async (req: Request): Promise<Response> => {
+      try {
+        const user = await requireUser(req);
+        if (!user) return json({ error: "unauthorized" }, 401);
+        const b = await body(req);
+        const line = await say(user.id, b);
+        capture(user.id, "said", { quick: line.quick });
+        return json(line);
+      } catch (e) {
+        return errorResponse(e);
+      }
+    },
   },
 
   // ---- Map

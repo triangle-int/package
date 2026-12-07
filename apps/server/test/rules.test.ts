@@ -70,3 +70,12 @@ test("play area: inside, outside, and a broken flag payload falls back to Moscow
   expect(parsePlayAreas(null)).toEqual([MOSCOW]);
   expect(parsePlayAreas({ areas: [{ name: "x" }] })).toEqual([MOSCOW]);
 });
+
+test("chat filter stars out swearing but not ordinary words", async () => {
+  const { censor, cleanChat, CHAT_MAX_LENGTH } = await import("@package/game");
+  for (const bad of ["сука", "xуйня", "нахуй", "заебал", "пиздец", "бля", "fuck", "Shit"]) expect(censor(bad)).toBe("*".repeat(bad.length));
+  for (const ok of ["привет", "оскорблять", "употреблять", "ребаланс", "страхуется", "учебник", "мудрый", "херсон", "Hello", "hi"]) expect(censor(ok)).toBe(ok);
+  expect(censor("ты сука, привет")).toBe("ты ****, привет");
+  expect(cleanChat("  a \n​ b  ")).toBe("a b");
+  expect(cleanChat("x".repeat(500)).length).toBe(CHAT_MAX_LENGTH);
+});

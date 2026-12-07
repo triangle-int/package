@@ -22,6 +22,8 @@ import { inTx } from "../src/game/tx";
 import { setPlayAreasForTest } from "../src/game/area";
 import { buildSnapshot } from "../src/game/live";
 import { playersInView } from "../src/game/presence";
+import { blockedIds, playerCard, report, resetChat, say, setBlock } from "../src/game/chat";
+import { playerReport } from "../src/db/schema";
 import { socketClosed, socketOpened } from "../src/game/events";
 
 const HOME = { lat: 42.8746, lng: 74.5698 }; // Bishkek
@@ -706,5 +708,51 @@ describe("public world", () => {
     expect(world.feed.some((i) => i.type === "truck" && i.nickname === nick)).toBe(true);
     // Nothing in it points at an account.
     expect(JSON.stringify(world)).not.toContain(id);
+  });
+});
+
+describe("players and talking on the map", () => {
+  test("say: quick lines from the start, own words from level 3, filtered, rate limited", async () => {
+    resetChat();
+    const a = await newPlayer();
+    const line = await say(a, { quick: "hi" });
+    expect(line.text).toBe("👋 Hi");
+    expect(line.lat).toBeCloseTo(HOME.lat, 6);
+    expect(await code(say(a, { quick: "hi" }))).toBe("chatTooFast");
+    resetChat();
+    expect(await code(say(a, { text: "hello" }))).toBe("chatLevel");
+    await db.update(player).set({ level: 2 }).where(eq(player.id, a));
+    expect((await say(a, { text: "  ну ты сука  " })).text).toBe("ну ты ****");
+    resetChat();
+    expect(await code(say(a, { quick: "nope" }))).toBe("invalid_quick");
+    expect(await code(say(a, { text: "   " }))).toBe("invalid_text");
+  });
+
+  test("player card, block and report", async () => {
+    resetChat();
+    const [a, b] = [await newPlayer(), await newPlayer()];
+    await say(b, { quick: "lol" });
+    const card = await playerCard(db, a, b);
+    expect(card.nickname).toMatch(/^player/);
+    expect(card.online).toBe(false);
+    expect(card.trip).toBeNull();
+    expect(card.blocked).toBe(false);
+    expect(card.dealsTogether).toBe(0);
+    expect(await code(playerCard(db, a, "00000000-0000-0000-0000-000000000000"))).toBe("playerNotFound");
+
+    await inTx((tx) => setBlock(tx, a, b, true));
+    await inTx((tx) => setBlock(tx, a, b, true)); // twice is fine
+    expect(await blockedIds(db, a)).toEqual([b]);
+    expect((await playerCard(db, a, b)).blocked).toBe(true);
+    expect(await code(inTx((tx) => setBlock(tx, a, a, true)))).toBe("ownPlayer");
+    await inTx((tx) => setBlock(tx, a, b, false));
+    expect(await blockedIds(db, a)).toEqual([]);
+
+    await inTx((tx) => report(tx, a, b, "spam"));
+    await inTx((tx) => report(tx, a, b, "abuse")); // replaces the first
+    const rows = await db.select().from(playerReport).where(eq(playerReport.targetId, b));
+    expect(rows.length).toBe(1);
+    expect(rows[0].reason).toBe("abuse");
+    expect(rows[0].said.map((l) => l.text)).toEqual(["😂"]);
   });
 });

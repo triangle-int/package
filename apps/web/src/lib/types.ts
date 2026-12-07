@@ -85,7 +85,7 @@ export type Truck = {
 /** Another player's trip, played back on the map from its route and times (like trucks). */
 export type PlayerTrip = { mode: 'walk' | 'taxi' | 'plane'; from: Coords; to: Coords; route: string | null; departsAt: number; arrivesAt: number };
 /** Another online player: where they stand, or the trip they're on. */
-export type OnlinePlayer = { id: string; avatar: string; lat: number; lng: number; trip: PlayerTrip | null };
+export type OnlinePlayer = { id: string; nickname: string; avatar: string; lat: number; lng: number; trip: PlayerTrip | null };
 
 export type Schedule = {
 	id: number;
@@ -191,4 +191,28 @@ export type PromoQuote = {
 	city: { cost: number; running: number; name: string | null };
 	country: { cost: number; running: number; name: string | null };
 	followers: { cost: number; running: number; followers: number };
+};
+
+/** Something a player said on the map (a bubble over them). */
+export type Said = { id: string; nickname: string; avatar: string; text: string; quick: boolean; lat: number; lng: number; at: number };
+
+/** Another player, as their card shows them. */
+export type PlayerCard = {
+	id: string;
+	nickname: string;
+	avatar: string;
+	level: number;
+	since: string;
+	online: boolean;
+	trip: { mode: 'walk' | 'taxi' | 'plane'; arrivesAt: number; to: { lat: number; lng: number }; city: string | null } | null;
+	city: string | null;
+	at: { lat: number; lng: number } | null;
+	distanceM: number | null;
+	buildings: number;
+	trucks: number;
+	shop: { rating: number | null; ratings: number; sales: number; listed: number; goods: { id: number; name: string; count: number; price: number; market: string | null; city: string | null }[] };
+	followers: number;
+	following: boolean;
+	dealsTogether: number;
+	blocked: boolean;
 };
