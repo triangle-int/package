@@ -3,7 +3,6 @@ import { supabase } from './auth';
 import { ApiError, get, post } from './api';
 import { errorText } from './errors';
 import type { Building, Contract, Kind, Letter, Me, OnlinePlayer, Ruin, Said, SatelliteNode, Squad, Truck } from './types';
-import { onFlag } from './analytics';
 import { sfx, type Sound } from './sfx';
 import { setPlayer } from './analytics';
 
@@ -44,8 +43,6 @@ class Game {
 	squads = $state<Squad[]>([]);
 	/** The last fight that ended for me, offered as a replay. */
 	fightDone = $state<{ id: number; text: string; at: number } | null>(null);
-	/** Takeovers (workshops, fighters, squads) are on for this player: PostHog flag `fights`. */
-	fights = $state(false);
 	players = $state<OnlinePlayer[]>([]);
 	ruins = $state<Ruin[]>([]);
 	/** Bubbles over players: the latest thing each one said, until it fades. */
@@ -150,7 +147,6 @@ class Game {
 	);
 
 	constructor() {
-		onFlag('fights', (on) => (this.fights = on));
 		// While a trip is on, move the character and pick up the arrival a moment after it lands.
 		setInterval(() => {
 			if (this.me?.taxi) {

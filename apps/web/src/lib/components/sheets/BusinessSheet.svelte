@@ -64,7 +64,7 @@
 		{#if b.level < businessMaxLevel && b.upgrade1 && have < need}
 			<p class="muted">Bring {itemLabel(b.upgrade1)} to any of your storages to upgrade.</p>
 		{/if}
-		{#if game.fights}<DefenseCard {id} mine={true} />{/if}
+		<DefenseCard {id} mine={true} />
 		<Demolish onConfirm={() => game.act(del(`/api/buildings/${id}`), 'Demolished').then((r) => r && game.close())} />
 	{/if}
 {/snippet}
@@ -80,7 +80,7 @@
 		</div>
 		{#if !mine}
 			<p class="muted">Owned by {data.owner.avatar} {data.owner.nickname}</p>
-			{#if game.fights}<DefenseCard {id} mine={false} />{/if}
+			<DefenseCard {id} mine={false} />
 		{:else}
 			<p class="muted">
 				{capIn > 0 ? `Tap it on the map to collect. Full in ${duration(capIn)}` : 'Full: tap it on the map to collect'}
