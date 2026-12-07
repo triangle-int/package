@@ -12,7 +12,6 @@ import {
   type Coords,
   type DeliveryLeg,
   type MarketRow,
-  unlocked,
 } from "@package/game";
 import airportRows from "@package/game/airports.json";
 import cityRows from "@package/game/cities.json";
@@ -448,7 +447,6 @@ const orderKey = (id: number) => `order:${id}`;
  */
 export async function buyTrade(tx: Tx, fx: Effects, playerId: string, id: number, count: number, toMarketId?: number) {
   const p = await lockPlayer(tx, playerId);
-  if (!unlocked("bazaar", p.level)) fail("levelTooLow");
   const [t] = await tx.select().from(trade).where(eq(trade.id, id)).for("update");
   if (!t || t.price <= 0 || !t.marketId) fail("tradeNotFound", 404);
   return sellFromTrade(tx, fx, p, t!, count, t!.price, toMarketId);
@@ -611,10 +609,6 @@ export async function myShop(q: Q, playerId: string) {
 
 /** Sets a price to list your goods in that market; 0 takes them off sale. */
 export async function setTradePrice(tx: Tx, playerId: string, id: number, price: number) {
-  if (price > 0) {
-    const [me] = await tx.select({ level: player.level }).from(player).where(eq(player.id, playerId));
-    if (!me || !unlocked("bazaar", me.level)) fail("levelTooLow");
-  }
   const [t] = await tx
     .update(trade)
     .set({ price, updatedAt: new Date() })
@@ -674,15 +668,11 @@ export async function soloBuy(tx: Tx, playerId: string, name: string, count: num
   return { money: p.money, unitPrice };
 }
 
-/**
- * Sells goods to the city at a hub (market): only goods you have in that market,
- * brought there by truck or bought there. Storages can't sell from afar any more.
- */
-export async function soloSell(tx: Tx, playerId: string, name: string, count: number, marketId: number) {
+export async function soloSell(tx: Tx, playerId: string, name: string, count: number) {
   const item = soloItem(name);
   const p = await lockPlayer(tx, playerId);
   const unitPrice = soloSellPrice(item.group!, item.level!);
-  await takeFromTrade(tx, p.id, marketId, name, count);
+  await takeFromStorages(tx, p.id, name, count);
   const revenue = BigInt(unitPrice) * BigInt(count);
   await credit(tx, p.id, revenue);
   return { money: p.money + revenue, unitPrice };

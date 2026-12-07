@@ -8,11 +8,8 @@
 	import Icon, { type IconName } from './Icon.svelte';
 	import SayBar from './SayBar.svelte';
 	import { hubOf, type Hub } from '#lib/hubs.ts';
-	import { isOpen } from '#lib/unlocks.ts';
 
 	import { onMount } from 'svelte';
-	import { Tween } from 'svelte/motion';
-	import { cubicOut } from 'svelte/easing';
 	import { walk } from '#lib/walk.svelte.ts';
 	import { tutorial } from '#lib/tutorial.svelte.ts';
 
@@ -21,19 +18,6 @@
 	let { onRecenter }: { onRecenter: () => void } = $props();
 
 	const me = $derived(game.me!);
-	// Money counts up to its new value and the pill bumps when it grows, so a sale feels like one.
-	const shown = new Tween(0, { duration: 700, easing: cubicOut });
-	let bump = $state(0);
-	let lastMoney: number | null = null;
-	$effect(() => {
-		const m = me.money;
-		if (lastMoney == null || m < lastMoney) shown.set(m, { duration: 0 });
-		else if (m > lastMoney) {
-			shown.set(m);
-			bump++;
-		}
-		lastMoney = m;
-	});
 	const need = $derived(config.expreienceForLevel[me.level] ?? 0);
 	const progress = $derived(need ? Math.min(1, Math.max(0, me.experience / need)) : 1);
 
@@ -50,16 +34,14 @@
 	const isOn = (t: Tab) => (t.hub ? activeHub === t.hub : active === t.kind);
 	// The tutorial points at a sheet; light up the dock tab that leads to it.
 	const isHint = (t: Tab) => !!tutorial.hint && !isOn(t) && (t.hub ? hubOf(tutorial.hint) === t.hub : tutorial.hint === t.kind);
-	const badge = (t: Tab) =>
-		t.hub === 'market' ? (isOpen('orders') ? game.contracts.length : 0) : t.hub === 'social' ? game.unread : 0;
+	const badge = (t: Tab) => (t.hub === 'market' ? game.contracts.length : t.hub === 'social' ? game.unread : 0);
 
 	function openTab(t: Tab) {
 		// Tapping the tab of the hub you're in closes it, like the other tabs toggle their sheet.
 		if (isOn(t)) return game.close();
 		if (t.kind === 'inventory') sfx.play('inventory');
 		game.close();
-		// Before the Bazaar opens, the Market tab starts on the state market.
-		game.open({ kind: t.kind === 'bazaar' && !isOpen('bazaar') ? 'solo' : t.kind });
+		game.open({ kind: t.kind });
 	}
 </script>
 
@@ -71,7 +53,7 @@
 			<span class="bar"><span style:width="{progress * 100}%"></span></span>
 		</span>
 	</button>
-	{#key bump}<span class="money" class:up={bump > 0} aria-label="Money">${num(shown.current)}</span>{/key}
+	<span class="money" aria-label="Money">${num(me.money)}</span>
 	<button class="gems" onclick={() => game.open({ kind: 'boosters' })} aria-label="Gems, open the shop">
 		<Gem size={15} /> {num(me.gems)}
 		<b>+</b>
@@ -234,7 +216,6 @@
 	}
 	.eta {
 		color: var(--c-text-2);
-		display: inline-block;
 		font-variant-numeric: tabular-nums;
 	}
 	.bar {
@@ -259,23 +240,6 @@
 	}
 	.money {
 		color: var(--c-amber-soft);
-		display: inline-block;
-		font-variant-numeric: tabular-nums;
-	}
-	.money.up {
-		animation: money-bump 0.5s ease-out;
-	}
-	@keyframes money-bump {
-		0% {
-			transform: scale(1);
-		}
-		35% {
-			transform: scale(1.18);
-			color: #ffe1a3;
-		}
-		100% {
-			transform: scale(1);
-		}
 	}
 	.gems {
 		position: relative;

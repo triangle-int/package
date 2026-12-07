@@ -1,7 +1,6 @@
 import { areasForView, BOOSTER, BUBBLE_MS, itemByName, inPlayArea, type QuickLine, type PlayArea, decodePath, pathStops, travelPosition } from '@package/game';
 import { supabase } from './auth';
 import { ApiError, get, post } from './api';
-import { num } from './format';
 import { errorText } from './errors';
 import type { Building, Contract, Kind, Letter, MarketOrder, Me, OnlinePlayer, Ruin, Said, SatelliteNode, Squad, Truck } from './types';
 import { sfx, type Sound } from './sfx';
@@ -41,10 +40,6 @@ class Game {
 	banned = $state(false);
 	buildings = $state<Building[]>([]);
 	trucks = $state<Truck[]>([]);
-	/** Your trucks that arrived this session (the tutorial waits on one). */
-	arrivals = $state(0);
-	/** Your last hub sale, played on the map as coins and a rising +$ over the hub. */
-	payout = $state<{ id: number; lat: number; lng: number; earned: number; streak: number; bonus: number } | null>(null);
 	squads = $state<Squad[]>([]);
 	/** The last fight that ended for me, offered as a replay. */
 	fightDone = $state<{ id: number; text: string; at: number } | null>(null);
@@ -459,14 +454,6 @@ class Game {
 				break;
 			case 'truckArrived':
 				this.trucks = this.trucks.filter((t) => t.id !== data.id);
-				if (data.ownerId === this.me?.id) this.arrivals++;
-				// Your load sold at a hub: the payoff.
-				if (data.earned && data.ownerId === this.me?.id) {
-					const streak = data.streak ?? 1;
-					this.toast(`💰 +$${num(data.earned)} at the hub${streak > 1 ? `   🔥 streak ${streak}` : ''}`, 'good');
-					sfx.play('cash');
-					if (data.at) this.payout = { id: data.id, ...data.at, earned: data.earned, streak, bonus: data.bonus ?? 0 };
-				}
 				this.version++;
 				break;
 			case 'squadCreated':

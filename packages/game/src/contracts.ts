@@ -13,9 +13,9 @@ export const CONTRACT = {
 	/** Each order stays open this long; a truck must arrive before it closes. */
 	openMs: 90 * 60_000,
 	/** Goods asked for: between these counts, in steps of `step`. */
-	minCount: 50,
-	maxCount: 250,
-	step: 25,
+	minCount: 200,
+	maxCount: 600,
+	step: 50,
 	/** Resource levels the city asks for (low levels, so new players can race too). */
 	levels: [1, 2] as readonly number[],
 	/** Reward = goods' state market sell value times this. Below the state buy price, so buying to deliver doesn't pay. */

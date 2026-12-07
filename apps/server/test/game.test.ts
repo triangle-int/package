@@ -1,13 +1,13 @@
 import { describe, expect, test } from "bun:test";
 import { and, eq, inArray, sql } from "drizzle-orm";
-import { cellCenter, cellOf, cellsInRadius, config, decodePath, distance, encodePath, factoryPerMinute, factoryUpgradeCost, hubPrice, businessMoneyPerMinute, businessUpgradeCost, pathLength, PLANE, resourcesOfLevel, type Path } from "@package/game";
+import { cellCenter, cellOf, cellsInRadius, config, decodePath, distance, encodePath, factoryUpgradeResources, pathLength, PLANE, resourcesOfLevel, type Path } from "@package/game";
 import { makeUser } from "./db";
 import { db } from "../src/db";
 import { building, entity, inventoryItem, job, player, trade, truck } from "../src/db/schema";
 import { GameError } from "../src/http";
 import { createAccount, me, setLocation } from "../src/game/account";
 import { activateBooster, buyBooster } from "../src/game/boosters";
-import { buildBusiness, buildingsInView, buildFactory, buildSatellite, buildStorage, buildWorkshop, removeBuilding } from "../src/game/buildings";
+import { buildBusiness, buildingsInView, buildFactory, buildSatellite, buildStorage, removeBuilding } from "../src/game/buildings";
 import { collectBusiness, collectSatellite, upgradeBusiness } from "../src/game/business";
 import { getFactory, setFactoryResource, toggleFactory, upgradeFactory } from "../src/game/factory";
 import { addToBuilding } from "../src/game/inventory";
@@ -58,14 +58,11 @@ const seedTestMarkets = async () => {
   seeded = true;
 };
 let n = 0;
-/** A new player; `level` (stored, 0-based) above 0 skips ahead, e.g. 9 has everything unlocked. */
-async function newPlayer(level = 0) {
+async function newPlayer() {
   const id = await makeUser();
   await inTx((tx) => createAccount(tx, id, `player${++n}`, config.avatars[0], HOME));
-  if (level) await db.update(player).set({ level }).where(eq(player.id, id));
   return id;
 }
-const VETERAN = 9;
 
 /** The ordered taxi has driven up to the player. */
 const taxiHere = (id: string) =>
@@ -148,25 +145,25 @@ describe("businesses and satellites", () => {
     await db.update(building).set({ tickedAt: new Date(Date.now() - 24 * 3600_000) }).where(eq(building.id, b.id));
     const before = await money(id);
     const { money: earned } = await inTx((tx, fx) => collectBusiness(tx, fx, id, b.id));
-    // Level 1 income per minute, 12h cap, tax for one level-1 business (0.5 - 2) clamps to 0.
-    expect(earned).toBe(businessMoneyPerMinute(1) * 12 * 60);
+    // 1/min at level 1, 12h cap, tax 0.005 for one level-1 business... (0.5 - 2) clamps to 0.
+    expect(earned).toBe(config.businessMoneyPerMinute[0] * 12 * 60);
     expect(await money(id)).toBe(before + BigInt(earned));
   });
 
-  test("upgrade costs money, not goods", async () => {
+  test("upgrade takes the requested resource from storages", async () => {
     const id = await newPlayer();
     const b = await go(id, near(0.05)).then(() => inTx((tx, fx) => buildBusiness(tx, fx, id, near(0.05))));
-    const cost = BigInt(businessUpgradeCost(1));
-    await setMoney(id, Number(cost) - 1);
-    expect(await code(inTx((tx, fx) => upgradeBusiness(tx, fx, id, b.id)))).toBe("notEnoughMoney");
-    await setMoney(id, Number(cost) + 5);
+    const s = await go(id, near(0.07)).then(() => inTx((tx, fx) => buildStorage(tx, fx, id, near(0.07))));
+    expect(await code(inTx((tx, fx) => upgradeBusiness(tx, fx, id, b.id)))).toBe("notEnoughResources");
+    await inTx((tx) => addToBuilding(tx, s.id, b.upgrade1!, 10));
     const u = await inTx((tx, fx) => upgradeBusiness(tx, fx, id, b.id));
     expect(u.level).toBe(2);
-    expect(await money(id)).toBe(5n);
+    const left = await db.select().from(inventoryItem).where(eq(inventoryItem.entityId, s.id));
+    expect(left[0].count).toBe(BigInt(10 - config.businessCosts[1]));
   });
 
   test("satellite collects businesses in its radius", async () => {
-    const id = await newPlayer(VETERAN);
+    const id = await newPlayer();
     await setMoney(id, 1_000_000);
     const ids = [];
     const [center, ...ring] = cellsInRadius(cellOf(near(0.3)), 1);
@@ -189,7 +186,7 @@ describe("factories, trucks and jobs", () => {
     await db.update(building).set({ tickedAt: new Date(Date.now() - 10 * 60_000) }).where(eq(building.id, f.id));
     const read = await db.transaction((tx) => getFactory(tx, f.id));
     const stock = read.inventory.find((i) => i.name === res)!.count;
-    expect(stock).toBeGreaterThanOrEqual(BigInt(Math.floor(config.factoryStartResrources + factoryPerMinute(1, new Set()) * 10 - 1)));
+    expect(stock).toBeGreaterThanOrEqual(BigInt(config.factoryStartResrources + config.factoryResourcesPerMinute[0] * 10 - 1));
 
     const fee = await db.select().from(job).where(eq(job.key, `factory:${f.id}`));
     expect(fee.length).toBe(1);
@@ -200,18 +197,19 @@ describe("factories, trucks and jobs", () => {
     const [rescheduled] = await db.select().from(job).where(eq(job.key, `factory:${f.id}`));
     expect(rescheduled.runAt.getTime()).toBeGreaterThan(Date.now() + 23 * 3600_000);
 
-    // Upgrades cost money.
-    const beforeUp = await money(id);
+    // Upgrade with the three requested resources.
+    const s = await go(id, near(-0.55)).then(() => inTx((tx, fx) => buildStorage(tx, fx, id, near(-0.55))));
+    const need = factoryUpgradeResources(1);
+    for (const r of [f.upgrade1!, f.upgrade2!, f.upgrade3!]) await inTx((tx) => addToBuilding(tx, s.id, r, need));
     const up = await inTx((tx, fx) => upgradeFactory(tx, fx, id, f.id));
     expect(up.level).toBe(2);
-    expect(await money(id)).toBe(beforeUp - BigInt(factoryUpgradeCost(1)));
 
     await inTx((tx, fx) => toggleFactory(tx, fx, id, f.id, false));
     expect((await db.select().from(job).where(eq(job.key, `factory:${f.id}`))).length).toBe(0);
   });
 
   test("truck delivers to storage; to market it becomes a trade another player can buy", async () => {
-    const seller = await newPlayer(VETERAN);
+    const seller = await newPlayer();
     await setMoney(seller, 1_000_000);
     const f = await go(seller, near(1)).then(() => inTx((tx, fx) => buildFactory(tx, fx, seller, near(1))));
     const res = resourcesOfLevel(1)[0];
@@ -235,24 +233,8 @@ describe("factories, trucks and jobs", () => {
     const { destinations } = await deliveryTargets(db, seller);
     const market = destinations.find((d) => d.kind === "market" && d.name === "North Market")!;
     expect(market).toBeDefined();
-    // A factory ships straight to a hub, and the city buys the goods on arrival.
-    const run = await inTx((tx, fx) => sendTruck(tx, fx, seller, { fromId: f.id, toId: market.id, type: 1, resource: res.name, count: 10 }));
-    expect(run.truck.sell).toBe(true);
-    const beforeRun = await money(seller);
-    await db.update(job).set({ runAt: new Date(0) }).where(eq(job.key, `truck:${run.truck.id}`));
-    await drain();
-    expect(await money(seller)).toBe(beforeRun + BigInt(10 * hubPrice(res.level!)));
-    expect((await db.select().from(trade).where(eq(trade.ownerId, seller))).length).toBe(0);
-    // Another sale soon after builds a streak: the second pays 5% more.
-    const run2 = await inTx((tx, fx) => sendTruck(tx, fx, seller, { fromId: f.id, toId: market.id, type: 1, resource: res.name, count: 10 }));
-    const beforeAgain = await money(seller);
-    await db.update(job).set({ runAt: new Date(0) }).where(eq(job.key, `truck:${run2.truck.id}`));
-    await drain();
-    const base = 10 * hubPrice(res.level!);
-    expect(await money(seller)).toBe(beforeAgain + BigInt(base + Math.floor(base * 0.05)));
-    expect((await db.select({ streak: player.streak }).from(player).where(eq(player.id, seller)))[0].streak).toBe(2);
-    // Or keeps them there for the Bazaar.
-    const toMarket = await inTx((tx, fx) => sendTruck(tx, fx, seller, { fromId: s.id, toId: market.id, type: 1, resource: res.name, count: 20, sell: false }));
+    expect(await code(inTx((tx, fx) => sendTruck(tx, fx, seller, { fromId: f.id, toId: market.id, type: 1, resource: res.name, count: 1 })))).toBe("invalidTargets");
+    const toMarket = await inTx((tx, fx) => sendTruck(tx, fx, seller, { fromId: s.id, toId: market.id, type: 1, resource: res.name, count: 20 }));
     await db.update(job).set({ runAt: new Date(0) }).where(eq(job.key, `truck:${toMarket.truck.id}`));
     await drain();
     const [t] = await db.select().from(trade).where(eq(trade.ownerId, seller));
@@ -261,7 +243,7 @@ describe("factories, trucks and jobs", () => {
     await inTx((tx) => setTradePrice(tx, seller, t.id, 7));
 
     // The buyer is in Bishkek: a truck brings the goods from the town up north (same airport, no flight).
-    const buyer = await newPlayer(VETERAN);
+    const buyer = await newPlayer();
     expect(await code(inTx((tx, fx) => buyTrade(tx, fx, seller, t.id, 1)))).toBe("ownTrade");
     const offers = await itemOffers(db, buyer, res.name);
     expect(offers.to.name).toBe("Bishkek Bazaar");
@@ -288,7 +270,7 @@ describe("factories, trucks and jobs", () => {
 
     // Resold in Bishkek, a local buyer gets it at once.
     await inTx((tx) => setTradePrice(tx, buyer, got.id, 9));
-    const local = await newPlayer(VETERAN);
+    const local = await newPlayer();
     const again = await inTx((tx, fx) => buyTrade(tx, fx, local, got.id, 2));
     expect(again.order.mode).toBe("here");
     expect((await me(db, local))!.inventory.market[0]).toMatchObject({ name: res.name, count: 2n });
@@ -348,7 +330,7 @@ describe("bazaar feed", () => {
 
   test("posts about listings, a daily limit, paid promotions priced by demand", async () => {
     await seedTestMarkets();
-    const [a, b, viewer] = [await newPlayer(VETERAN), await newPlayer(VETERAN), await newPlayer(VETERAN)];
+    const [a, b, viewer] = [await newPlayer(), await newPlayer(), await newPlayer()];
     const t = await listed(a, "wheel", 12);
     for (const tpl of ["fresh", "deal", "bulk"]) await inTx((tx) => createPost(tx, a, t, tpl));
     expect(await code(inTx((tx) => createPost(tx, a, t, "local")))).toBe("postLimit");
@@ -387,29 +369,15 @@ describe("bazaar feed", () => {
 });
 
 describe("markets and boosters", () => {
-  test("late systems open by level: a new player can't use the Bazaar, satellites or the Office yet", async () => {
-    const id = await newPlayer();
-    await setMoney(id, 1_000_000);
-    expect(await code(inTx((tx, fx) => buildSatellite(tx, fx, id, near(5.5), 1)))).toBe("levelTooLow");
-    expect(await code(inTx((tx, fx) => buildWorkshop(tx, fx, id, near(5.5))))).toBe("levelTooLow");
-    expect(await code(inTx((tx) => setTradePrice(tx, id, 1, 10)))).toBe("levelTooLow");
-    expect(await code(inTx((tx, fx) => buyTrade(tx, fx, id, 1, 1)))).toBe("levelTooLow");
-  });
-
   test("solo market buy and sell", async () => {
     const id = await newPlayer();
     expect(await code(inTx((tx) => soloBuy(tx, id, resourcesOfLevel(1)[0].name, 1)))).toBe("storageNotFound");
     await go(id, near(3)).then(() => inTx((tx, fx) => buildStorage(tx, fx, id, near(3))));
     const r = resourcesOfLevel(1)[0].name;
     const bought = await inTx((tx) => soloBuy(tx, id, r, 2));
-    expect(bought.unitPrice).toBe(hubPrice(1) * 3);
-    // The state buys only at a hub: goods in a storage can't be sold from afar.
-    await seedTestMarkets();
-    const hub = (await db.select({ id: building.id }).from(building).where(eq(building.name, "North Market")))[0].id;
-    expect(await code(inTx((tx) => soloSell(tx, id, r, 2, hub)))).toBe("notEnoughResources");
-    await inTx((tx) => addToTrade(tx, id, hub, r, 2));
-    const sold = await inTx((tx) => soloSell(tx, id, r, 2, hub));
-    expect(sold.money).toBe(bought.money + BigInt(hubPrice(1) * 2));
+    const sold = await inTx((tx) => soloSell(tx, id, r, 2));
+    expect(sold.money).toBe(bought.money + BigInt(sold.unitPrice * 2));
+    expect(await code(inTx((tx) => soloSell(tx, id, r, 1)))).toBe("notEnoughResources");
   });
 
   test("boosters stack", async () => {
@@ -881,7 +849,7 @@ describe("city orders and seasons", () => {
 
     // Two rivals with the goods in storages near the market.
     const racer = async (dLat: number) => {
-      const p = await newPlayer(VETERAN);
+      const p = await newPlayer();
       await setMoney(p, 1_000_000);
       const s = await go(p, near(dLat)).then(() => inTx((tx, fx) => buildStorage(tx, fx, p, near(dLat))));
       await inTx((tx) => addToBuilding(tx, s.id, c.resource, c.count + 10));
@@ -891,7 +859,7 @@ describe("city orders and seasons", () => {
     const a = await racer(1.012);
     const b = await racer(1.018);
     const race = (r: { p: string; s: { id: number } }, o: Partial<Order> = {}) =>
-      inTx((tx, fx) => sendTruck(tx, fx, r.p, { fromId: r.s.id, toId: north, type: 1, resource: c.resource, count: c.count, contractId: id, sell: false, ...o }));
+      inTx((tx, fx) => sendTruck(tx, fx, r.p, { fromId: r.s.id, toId: north, type: 1, resource: c.resource, count: c.count, contractId: id, ...o }));
     expect(await code(race(a, { count: c.count - 1 }))).toBe("contractTooFew");
     expect(await code(race(a, { resource: "wheel" === c.resource ? "drum" : "wheel" }))).toBe("contractWrongGoods");
     const ta = await race(a);
@@ -936,7 +904,7 @@ describe("city orders and seasons", () => {
       .insert(contract)
       .values({ marketId: bazaar, resource: "drum", count: 100, reward: 5000n, points: 20, exp: 100, endsAt: new Date(Date.now() + 3600_000) })
       .returning();
-    const p = await newPlayer(VETERAN);
+    const p = await newPlayer();
     await setMoney(p, 1_000_000);
     const s = await go(p, near(0.008)).then(() => inTx((tx, fx) => buildStorage(tx, fx, p, near(0.008))));
     await inTx((tx) => addToBuilding(tx, s.id, "drum", 100));

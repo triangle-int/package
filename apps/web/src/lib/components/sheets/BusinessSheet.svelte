@@ -4,7 +4,7 @@
 		businessIncome,
 		businessMaxLevel,
 		businessMoneyPerMinute,
-		businessUpgradeCost,
+		businessUpgradeResources,
 		config
 	} from '@package/game';
 	import { del, get, post } from '#lib/api.ts';
@@ -38,8 +38,15 @@
 	const since = $derived(b ? new Date(b.tickedAt).getTime() : 0);
 	const ready = $derived(b && data ? businessIncome(b.level, since, now, data.tax, game.boosters) : 0);
 	const capIn = $derived(config.businessFarmLimitHourds * 3600 - (now - since) / 1000);
-	const cost = $derived(b && b.level < businessMaxLevel ? boostedCost(game.boosters, businessUpgradeCost(b.level)) : 0);
-	const short = $derived((game.me?.money ?? 0) < cost);
+	const need = $derived(b ? boostedCost(game.boosters, businessUpgradeResources(b.level) ?? 0) : 0);
+	const have = $derived(
+		b?.upgrade1
+			? (game.me?.inventory.storages ?? []).reduce(
+					(s, st) => s + (st.items.find((i) => i.name === b.upgrade1)?.count ?? 0),
+					0
+				)
+			: 0
+	);
 
 	// Tapping your business collects it: there is no Collect button. Once per business opened.
 	let collectedFor = -1;
@@ -57,8 +64,8 @@
 
 {#snippet extra()}
 	{#if b && data && mine}
-		{#if b.level < businessMaxLevel && short}
-			<p class="muted">Truck goods to a hub to earn the money for the next level.</p>
+		{#if b.level < businessMaxLevel && b.upgrade1 && have < need}
+			<p class="muted">Bring {itemLabel(b.upgrade1)} to any of your storages to upgrade.</p>
 		{/if}
 		<DefenseCard {id} mine={true} />
 		<Demolish onConfirm={() => game.act(del(`/api/buildings/${id}`), 'Demolished').then((r) => r && game.close())} />
@@ -86,18 +93,18 @@
 	{:else if !b || !data}
 		<p class="muted"><span class="sk t">Tap it on the map to collect. Full in 2h</span></p>
 		<div class="up">
-			<span class="sk t grow">Level 2: $30/min</span>
-			<button class="sk" disabled>Upgrade for $1,000</button>
+			<div class="sk grow"><ItemRow name="wheel"><span>0 / 0</span></ItemRow></div>
+			<button class="sk" disabled>Level 2</button>
 		</div>
 	{:else}
 		<p class="muted">
 			{capIn > 0 ? `Tap it on the map to collect. Full in ${duration(capIn)}` : 'Full: tap it on the map to collect'}
 		</p>
-		{#if b.level < businessMaxLevel}
+		{#if b.level < businessMaxLevel && b.upgrade1}
 			<div class="up">
-				<span class="grow next">Level {b.level + 1}: <b>${num(businessMoneyPerMinute(b.level + 1))}/min</b></span>
-				<button disabled={short} onclick={() => game.act(post(`/api/business/${id}/upgrade`), 'Upgraded', 'upgradeBusiness')}>
-					Upgrade for ${num(cost)}
+				<ItemRow name={b.upgrade1}><span class:err={have < need}>{num(have)} / {num(need)}</span></ItemRow>
+				<button disabled={have < need} onclick={() => game.act(post(`/api/business/${id}/upgrade`), 'Upgraded', 'upgradeBusiness')}>
+					Level {b.level + 1}
 				</button>
 			</div>
 		{/if}
@@ -117,11 +124,6 @@
 	.up > .grow {
 		flex: 1;
 		min-width: 0;
-	}
-	.next {
-		align-self: center;
-		font-size: 13px;
-		color: var(--c-text-2);
 	}
 	.up > button {
 		min-height: 40px;
