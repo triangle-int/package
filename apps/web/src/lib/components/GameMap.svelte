@@ -403,7 +403,7 @@
 					'symbol-sort-key': ['get', 'sort']
 				}
 			});
-			// Your businesses wear a small badge with the resource their next level needs.
+			// Your businesses wear a small badge with the resource their next level needs; caves, the good they dig.
 			map.addLayer({
 				id: 'business-needs',
 				type: 'symbol',
@@ -657,15 +657,20 @@
 		if (!ready) return;
 		const myId = game.me?.id;
 		const now = Date.now();
-		// Caves show what they dig: free ones ringed white, yours amber, other players' dimmed.
+		// Caves are a ⛏️ disc: free ones ringed white, yours amber, other players' dimmed.
 		const caveState = (b: Building) => (!b.owner ? 'free' : b.owner.id === myId ? 'mine' : 'taken');
 		const list = game.buildings.map((b) => ({
 			b,
-			icon: b.kind === 'cave' ? `c:${b.resource}:${caveState(b)}` : 'b:' + buildingIcon({ ...b, mine: b.owner?.id === myId }, now)
+			icon: b.kind === 'cave' ? `c:${caveState(b)}` : 'b:' + buildingIcon({ ...b, mine: b.owner?.id === myId }, now)
 		}));
 		// What each of your businesses needs right now to reach its next level.
+		// A cave wears the same badge with the good it digs.
 		const needOf = (b: Building) =>
-			b.kind === 'business' && b.owner?.id === myId && b.upgrade1 && b.level < businessMaxLevel ? b.upgrade1 : null;
+			b.kind === 'cave'
+				? b.resource
+				: b.kind === 'business' && b.owner?.id === myId && b.upgrade1 && b.level < businessMaxLevel
+					? b.upgrade1
+					: null;
 		for (const b of game.buildings) {
 			const n = needOf(b);
 			if (n) needImage('need:' + n, emoji(n));
@@ -674,7 +679,7 @@
 		const drawn = (b: Building) => b.kind === 'gas_station' || b.kind === 'cave';
 		for (const { b, icon } of list) {
 			if (b.kind === 'gas_station') discImage(icon, '⛽', b.owner?.id === myId);
-			if (b.kind === 'cave') discImage(icon, emoji(b.resource ?? ''), caveState(b) === 'mine', caveState(b) === 'taken');
+			if (b.kind === 'cave') discImage(icon, '⛏️', caveState(b) === 'mine', caveState(b) === 'taken');
 		}
 		Promise.all(list.map(({ b, icon }) => (drawn(b) ? null : ensureImage(icon, buildingImage(icon.slice(2)))))).then(() =>
 			source('buildings')?.setData(
