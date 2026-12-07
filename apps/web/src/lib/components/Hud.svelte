@@ -8,6 +8,7 @@
 	import Icon, { type IconName } from './Icon.svelte';
 	import SayBar from './SayBar.svelte';
 	import { hubOf, type Hub } from '#lib/hubs.ts';
+	import { isOpen } from '#lib/unlocks.ts';
 
 	import { onMount } from 'svelte';
 	import { Tween } from 'svelte/motion';
@@ -49,14 +50,16 @@
 	const isOn = (t: Tab) => (t.hub ? activeHub === t.hub : active === t.kind);
 	// The tutorial points at a sheet; light up the dock tab that leads to it.
 	const isHint = (t: Tab) => !!tutorial.hint && !isOn(t) && (t.hub ? hubOf(tutorial.hint) === t.hub : tutorial.hint === t.kind);
-	const badge = (t: Tab) => (t.hub === 'market' ? game.contracts.length : t.hub === 'social' ? game.unread : 0);
+	const badge = (t: Tab) =>
+		t.hub === 'market' ? (isOpen('orders') ? game.contracts.length : 0) : t.hub === 'social' ? game.unread : 0;
 
 	function openTab(t: Tab) {
 		// Tapping the tab of the hub you're in closes it, like the other tabs toggle their sheet.
 		if (isOn(t)) return game.close();
 		if (t.kind === 'inventory') sfx.play('inventory');
 		game.close();
-		game.open({ kind: t.kind });
+		// Before the Bazaar opens, the Market tab starts on the state market.
+		game.open({ kind: t.kind === 'bazaar' && !isOpen('bazaar') ? 'solo' : t.kind });
 	}
 </script>
 

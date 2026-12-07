@@ -69,6 +69,7 @@ const messages: Record<string, string> = {
 	notAtAirport: 'Planes leave from airports. Get to one first.',
 	sameAirport: "You're already at that airport.",
 	airportNotFound: "That airport isn't on the map.",
+	levelTooLow: 'That opens at a higher level. Ship goods to hubs to level up.',
 	levelTooLowToFly: `Flying opens at level ${PLANE.minLevel}.`,
 	cityNotFound: "That city isn't on the map.",
 	invalid_nickname: 'Nicknames are 3 to 15 letters, numbers, spaces, dots or underscores.',

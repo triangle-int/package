@@ -1,5 +1,5 @@
 import { and, desc, eq, gt, gte, inArray, isNotNull, isNull, lt, lte, sql } from "drizzle-orm";
-import { CONTRACT, draftContract, itemByName, MARKET_REACH_M, seasonEnd } from "@package/game";
+import { CONTRACT, draftContract, itemByName, MARKET_REACH_M, seasonEnd, unlocked } from "@package/game";
 import type { Q, Tx } from "../db";
 import { building, contract, entity, job, player, truck } from "../db/schema";
 import { fail } from "../http";
@@ -176,7 +176,10 @@ export async function deliverContract(
   marketId: number,
 ): Promise<bigint> {
   if (!t.ownerId) return t.count;
-  const contractId = t.contractId ?? (await matchingContract(tx, marketId, t.resource, t.count, t.arrivesAt ?? new Date()));
+  // Only players who have city orders open race for one they didn't pick.
+  const [owner] = t.ownerId ? await tx.select({ level: player.level }).from(player).where(eq(player.id, t.ownerId)) : [];
+  const contractId =
+    t.contractId ?? (owner && unlocked("orders", owner.level) ? await matchingContract(tx, marketId, t.resource, t.count, t.arrivesAt ?? new Date()) : null);
   if (!contractId) return t.count;
   const [c] = await tx.select().from(contract).where(eq(contract.id, contractId)).for("update");
   const ownerId = t.ownerId;

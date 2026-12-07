@@ -131,7 +131,8 @@ let n = 0;
 async function newPlayer(veteran = true) {
   const id = await makeUser();
   await inTx((tx) => createAccount(tx, id, `fighter${++n}`, config.avatars[0], HOME));
-  await db.update(player).set({ money: 10_000_000n }).where(eq(player.id, id));
+  // Level 9 ("Lvl 10"): the Office is open.
+  await db.update(player).set({ money: 10_000_000n, level: 9 }).where(eq(player.id, id));
   // Old enough to be past the new-player shield.
   if (veteran) await db.update(player).set({ createdAt: new Date(Date.now() - 100 * 3600_000) }).where(eq(player.id, id));
   return id;
