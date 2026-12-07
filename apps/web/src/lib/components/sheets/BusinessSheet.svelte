@@ -15,7 +15,6 @@
 	import ItemRow from '../ItemRow.svelte';
 	import Demolish from './Demolish.svelte';
 	import { tutorial } from '#lib/tutorial.svelte.ts';
-	import DefenseCard from '../fights/DefenseCard.svelte';
 
 	let { id }: { id: number } = $props();
 	let data = $state<{ business: Building; owner: Owner } | null>(null);
@@ -67,7 +66,6 @@
 		{#if b.level < businessMaxLevel && b.upgrade1 && have < need}
 			<p class="muted">Bring {itemLabel(b.upgrade1)} to any of your storages to upgrade.</p>
 		{/if}
-		<DefenseCard {id} mine={true} />
 		<Demolish onConfirm={() => game.act(del(`/api/buildings/${id}`), 'Demolished').then((r) => r && game.close())} />
 	{/if}
 {/snippet}
@@ -88,7 +86,6 @@
 		{:else}
 			<p class="muted"><span class="sk t">Owned by Nickname</span></p>
 		{/if}
-		<DefenseCard {id} mine={false} />
 	{:else if !b || !data}
 		<p class="muted"><span class="sk t">Tap it on the map to collect. Full in 2h</span></p>
 		<div class="up">

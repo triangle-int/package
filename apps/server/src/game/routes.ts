@@ -11,7 +11,6 @@ import {
   buildingsInView,
   buildSatellite,
   buildStorage,
-  buildWorkshop,
   checkBounds,
   ownBuildings,
   removeBuilding,
@@ -51,7 +50,6 @@ import { blockedIds, isReason, playerCard, report, say, setBlock } from "./chat"
 import { contracts } from "./contracts";
 import { leaderboard } from "./season";
 import { answerOffer, letterbox, letters, sendLetter } from "./letters";
-import { craftFighter, defense, fightsHome, getFight, getWorkshop, sendSquad, setGuards, squadsInView, upgradeWorkshop } from "./fights";
 
 type Ctx = {
   req: Request;
@@ -160,7 +158,6 @@ const order = (b: Record<string, unknown>): Order => ({
 const t = (event: string, props?: Track["props"]): { track: Track } => ({ track: { event, props } });
 
 const count = (v: unknown) => int(v, "count", 1, 1_000_000_000);
-const ids = (v: unknown) => (Array.isArray(v) && v.length <= 10 ? v.map((x) => int(x, "fighters", 1)) : fail("invalid_fighters", 400));
 const uuid = (v: unknown, name = "shop") => {
   const s = str(v, name, 36);
   return /^[0-9a-f-]{36}$/i.test(s) ? s : fail(`invalid_${name}`, 400);
@@ -262,14 +259,13 @@ export const gameRoutes = {
   "/api/map": {
     GET: read(async ({ user, query }) => {
       const b = bounds(query);
-      const [buildings, trucks, players, ruins, squads] = await Promise.all([
+      const [buildings, trucks, players, ruins] = await Promise.all([
         buildingsInView(db, b),
         trucksInView(db, b),
         playersInView(db, user.id, b),
         ruinsInView(db, b),
-        squadsInView(db, b),
       ]);
-      return { buildings, trucks, players, ruins, squads };
+      return { buildings, trucks, players, ruins };
     }),
   },
 
@@ -301,7 +297,6 @@ export const gameRoutes = {
       return buildSatellite(tx, fx, user.id, coords(b), int(b.level, "level", 1, 3));
     }, t("building_built", (b) => ({ kind: "satellite", level: b.level }))),
   },
-  "/api/buildings/workshop": { POST: act(async ({ tx, fx, user, body }) => buildWorkshop(tx, fx, user.id, coords(await body())), t("building_built", () => ({ kind: "workshop" }))) },
   "/api/buildings/:id": { DELETE: act(({ tx, fx, user, id }) => removeBuilding(tx, fx, user.id, id()), t("building_removed")) },
 
   // ---- Businesses and satellites
@@ -309,25 +304,6 @@ export const gameRoutes = {
   "/api/business/:id/collect": { POST: act(({ tx, fx, user, id }) => collectBusiness(tx, fx, user.id, id()), t("business_collected")) },
   "/api/business/:id/upgrade": { POST: act(({ tx, fx, user, id }) => upgradeBusiness(tx, fx, user.id, id()), t("business_upgraded")) },
   "/api/satellite/:id/collect": { POST: act(({ tx, fx, user, id }) => collectSatellite(tx, fx, user.id, id()), t("satellite_collected")) },
-
-  // ---- Takeovers: workshops, fighters, guards, squads, fights
-  "/api/fights": { GET: read(({ user }) => fightsHome(db, user.id)) },
-  "/api/fights/:id": { GET: read(({ user, id }) => getFight(db, user.id, id())) },
-  "/api/workshop/:id": { GET: read(({ user, id }) => getWorkshop(db, user.id, id())) },
-  "/api/workshop/:id/upgrade": { POST: act(({ tx, fx, user, id }) => upgradeWorkshop(tx, fx, user.id, id()), t("workshop_upgraded")) },
-  "/api/workshop/:id/craft": {
-    POST: act(async ({ tx, user, id, body }) => craftFighter(tx, user.id, id(), str((await body()).name, "name", 32)), t("fighter_crafted", (b) => ({ name: b.name }))),
-  },
-  "/api/business/:id/defense": { GET: read(({ user, id }) => defense(db, id(), user.id)) },
-  "/api/business/:id/guards": {
-    POST: act(async ({ tx, fx, user, id, body }) => setGuards(tx, fx, user.id, id(), ids((await body()).fighters)), t("guards_set", (b) => ({ count: Array.isArray(b.fighters) ? b.fighters.length : 0 }))),
-  },
-  "/api/squads": {
-    POST: act(async ({ tx, fx, user, body }) => {
-      const b = await body();
-      return sendSquad(tx, fx, user.id, { fromId: int(b.fromId, "fromId", 1), targetId: int(b.targetId, "targetId", 1), fighters: ids(b.fighters) });
-    }, t("squad_sent", (b) => ({ size: Array.isArray(b.fighters) ? b.fighters.length : 0 }))),
-  },
 
   // ---- Factories and storages
   // Reading a factory ticks its production, so it runs as a transaction too (no refresh needed).

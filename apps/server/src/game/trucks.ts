@@ -219,10 +219,10 @@ export async function trucksInView(q: Q, b: Bounds) {
   return rows.map(publicTruck);
 }
 
-/** Where a player can send from and to: their factories/storages/workshops, markets within reach of one, and markets holding their goods. */
+/** Where a player can send from and to: their factories/storages, markets within reach of one, and markets holding their goods. */
 export async function deliveryTargets(q: Q, playerId: string) {
   const own = (await selectBuildings(q).where(
-    and(eq(entity.ownerId, playerId), inArray(entity.kind, ["factory", "storage", "workshop"])),
+    and(eq(entity.ownerId, playerId), inArray(entity.kind, ["factory", "storage"])),
   )) as Building[];
   const markets = (await selectBuildings(q).where(
     and(
@@ -233,7 +233,7 @@ export async function deliveryTargets(q: Q, playerId: string) {
     ),
   )) as Building[];
   return {
-    starts: [...own.filter((b) => b.kind !== "workshop"), ...markets],
-    destinations: [...own.filter((b) => b.kind === "storage" || b.kind === "workshop"), ...markets],
+    starts: [...own, ...markets],
+    destinations: [...own.filter((b) => b.kind === "storage"), ...markets],
   };
 }

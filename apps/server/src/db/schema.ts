@@ -50,7 +50,7 @@ export const player = pgTable(
     tutorial: text("tutorial"),
     /** Game notifications as Telegram bot messages (Telegram accounts only). */
     telegramNotify: boolean("telegram_notify").notNull().default(true),
-    /** First time this player sent a squad: it ends their new-player shield (fights.ts). */
+    /** Unused since takeovers were removed; drop in a later migration. */
     attackedAt: ts("attacked_at"),
     createdAt: ts("created_at").notNull().defaultNow(),
   },
@@ -78,11 +78,15 @@ export const booster = pgTable(
   (t) => [uniqueIndex("booster_player_type_idx").on(t.playerId, t.type)],
 ).enableRLS();
 
-export const STATIC_KINDS = ["business", "factory", "storage", "satellite", "market", "workshop"] as const;
-/** The partial-index predicate for one-building-per-cell; ON CONFLICT clauses must repeat it. */
-export const STATIC_KINDS_SQL = sql.raw(`kind in (${STATIC_KINDS.map((k) => `'${k}'`).join(", ")})`);
-/** "taxi": one you ordered, driving to pick you up (see travel.ts). "squad": fighters on their way to a fight (fights.ts). */
-export type EntityKind = (typeof STATIC_KINDS)[number] | "truck" | "player" | "taxi" | "squad";
+export const STATIC_KINDS = ["business", "factory", "storage", "satellite", "market"] as const;
+/**
+ * The partial-index predicate for one-building-per-cell; ON CONFLICT clauses must repeat it.
+ * It still names the removed "workshop" kind so the index stays as the running server knows it;
+ * drop it together with the unused takeover tables below.
+ */
+export const STATIC_KINDS_SQL = sql.raw(`kind in (${[...STATIC_KINDS, "workshop"].map((k) => `'${k}'`).join(", ")})`);
+/** "taxi": one you ordered, driving to pick you up (see travel.ts). */
+export type EntityKind = (typeof STATIC_KINDS)[number] | "truck" | "player" | "taxi";
 
 /**
  * Everything on the map, in one table: buildings, markets, trucks, players
@@ -152,8 +156,7 @@ export const building = pgTable("building", {
   tickedAt: ts("ticked_at").notNull().defaultNow(),
   paidAt: ts("paid_at").notNull().defaultNow(),
   turnedOffAt: ts("turned_off_at").notNull().defaultNow(),
-  /** Business: no fights until then (after a won fight). */
-  /** Unused since one win takes a business; drop in a later migration. */
+  /** Unused since takeovers were removed; drop in a later migration. */
   control: integer("control").notNull().default(3),
   controlAt: ts("control_at").notNull().defaultNow(),
   safeUntil: ts("safe_until"),
@@ -506,7 +509,7 @@ export const veteran = pgTable("veteran", {
   nickname: text("nickname").primaryKey(),
 }).enableRLS();
 
-// ---- Takeovers (fights.ts) ----------------------------------------------------------
+// ---- Takeovers (removed 2026-12-07): unused tables, drop them in a later migration ----
 
 /**
  * A player's fighter. In the roster when `buildingId` and `squadId` are null;

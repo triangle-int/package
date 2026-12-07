@@ -20,7 +20,6 @@ export const hubs: Record<Hub, HubTab[]> = {
 	],
 	social: [
 		{ kind: 'letters', label: 'Letters' },
-		{ kind: 'fighters', label: 'Team' },
 		{ kind: 'talk', label: 'Talk' }
 	]
 };
