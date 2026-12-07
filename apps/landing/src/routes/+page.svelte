@@ -120,7 +120,7 @@
 
 <header class="top">
 	<a class="brand" href="/" aria-label="Package">
-		<span class="emoji logo">📦</span>
+		<img class="logo" src="/logo.png" alt="" width="28" height="28" />
 		<span>Package</span>
 	</a>
 	<nav>
@@ -279,7 +279,7 @@
 {/if}
 
 <section class="cta">
-	<span class="emoji logo-big">📦</span>
+	<img class="logo-big" src="/logo.png" alt="" width="72" height="72" />
 	{#if released}
 		<h2>{t.ctaTitle}</h2>
 		<div class="actions center">
@@ -305,7 +305,7 @@
 </section>
 
 <footer>
-	<span class="brand small"><span class="emoji">📦</span> Package</span>
+	<span class="brand small"><img class="logo-small" src="/logo.png" alt="" width="18" height="18" /> Package</span>
 	<a href={NEWS_URL} target="_blank" rel="noopener">{t.news}</a>
 	<a href={SOURCE_URL} target="_blank" rel="noopener">{t.source}</a>
 </footer>
@@ -372,7 +372,7 @@
 		letter-spacing: -0.02em;
 	}
 	.logo {
-		font-size: 26px;
+		display: block;
 		filter: drop-shadow(0 0 14px rgba(255, 196, 107, 0.55));
 	}
 	nav {
@@ -852,9 +852,12 @@
 	}
 	.logo-big {
 		display: inline-block;
-		font-size: 64px;
 		filter: drop-shadow(0 0 30px rgba(255, 196, 107, 0.5));
 		margin-bottom: 8px;
+	}
+	.logo-small {
+		display: inline-block;
+		vertical-align: -3px;
 	}
 	footer {
 		display: flex;
