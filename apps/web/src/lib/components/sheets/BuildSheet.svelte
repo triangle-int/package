@@ -73,18 +73,14 @@
 					: `Collects through level ${l - 1} satellites around it.`,
 			ok: canBuildSatellite(count('business'), count('satellite'))
 		})),
-		...(game.fights
-			? [
-					{
-						path: 'workshop',
-						title: 'Office',
-						icon: 'workshop_friend',
-						price: WORKSHOP_COST,
-						note: 'Hires people with resources, to take over rival businesses and defend yours. One per player.',
-						ok: count('workshop') < 1
-					}
-				]
-			: [])
+		{
+			path: 'workshop',
+			title: 'Office',
+			icon: 'workshop_friend',
+			price: WORKSHOP_COST,
+			note: 'Hires people with resources, to take over rival businesses and defend yours. One per player.',
+			ok: count('workshop') < 1
+		}
 	]);
 
 	// Building in a ruin of 2021: the first business here gets its salvage.
