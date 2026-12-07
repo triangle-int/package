@@ -8,6 +8,8 @@ import {
   scheduleIntervalMs,
   truckRoute,
   validRoute,
+  soloSellPrice,
+  tradeExp,
   type Discriminator,
 } from "@package/game";
 import type { Q, Tx } from "../db";
@@ -22,12 +24,21 @@ import { tickFactory } from "./factory";
 import { addToBuilding, takeFromBuilding } from "./inventory";
 import { cancel, onJob, schedule } from "./jobs";
 import { addToTrade, takeFromTrade } from "./markets";
-import { activeBoosters, charge, lockPlayer, type Player } from "./player";
+import { activeBoosters, charge, credit, giveExperience, lockPlayer, type Player } from "./player";
 import type { Effects } from "./tx";
 import { live } from "./live";
 import { checkContract, deliverContract, matchingContract } from "./contracts";
 
-export type Order = { fromId: number; toId: number; type: number; resource?: string; count: number; contractId?: number };
+export type Order = {
+  fromId: number;
+  toId: number;
+  type: number;
+  resource?: string;
+  count: number;
+  contractId?: number;
+  /** For a market: sell the goods to the city on arrival (the default) or keep them there for the Bazaar. */
+  sell?: boolean;
+};
 
 const arriveKey = (id: number) => `truck:${id}`;
 const scheduleKey = (id: number) => `schedule:${id}`;
@@ -88,7 +99,8 @@ export async function sendTruck(tx: Tx, fx: Effects, playerId: string, o: Order,
       arrivesAt,
     })
     .returning({ id: entity.id });
-  const details = { id: e.id, type: o.type, resource, count: BigInt(o.count), fromId: from.id, toId: to.id, scheduleId, contractId };
+  const sell = to.kind === "market" && item!.type === "resource" && (o.sell ?? true);
+  const details = { id: e.id, type: o.type, resource, count: BigInt(o.count), fromId: from.id, toId: to.id, scheduleId, contractId, sell };
   await tx.insert(truck).values(details);
   await schedule(tx, "truckArrive", arriveKey(e.id), arrivesAt, { truckId: e.id });
   const t = publicTruck({ ...details, ownerId: p.id, lat: from.lat, lng: from.lng, toLat: to.lat, toLng: to.lng, route: road?.route ?? null, departsAt: now, arrivesAt });
@@ -103,19 +115,35 @@ onJob("truckArrive", async (tx, fx, { truckId }) => {
   if (!t) return;
   const dest = await getBuilding(tx, t.toId);
   // Destination gone (it can't be removed while a truck is inbound, but the owner's account can): drop the cargo.
+  let earned = 0n;
   if (dest?.kind === "market") {
     const left = await deliverContract(tx, fx, t, dest.id);
-    await addToTrade(tx, t.ownerId!, dest.id, t.resource, left);
+    if (t.sell && left > 0n) earned = await sellAtHub(tx, fx, t.ownerId!, t.resource, left);
+    else await addToTrade(tx, t.ownerId!, dest.id, t.resource, left);
   }
   else if (dest) await addToBuilding(tx, dest.id, t.resource, t.count);
   await tx.delete(entity).where(eq(entity.id, t.id));
   fx.push(() => refresh(t.ownerId!));
   const emoji = itemByName.get(t.resource)?.emoji ?? t.resource;
   const [icon, name] = truckLabel(t.type);
-  fx.push(() => notify(t.ownerId!, `${icon} The ${name} has arrived`, `The ${name} with ${t.count} ${emoji} in place`));
-  fx.push(() => toAreas([t, { lat: t.toLat!, lng: t.toLng! }], "truckArrived", { id: t.id, ownerId: t.ownerId }));
+  if (earned > 0n)
+    fx.push(() => notify(t.ownerId!, `💰 +$${earned.toLocaleString("en-US")}`, `The ${name} sold ${t.count} ${emoji} at ${dest?.name ?? "the hub"}`));
+  else fx.push(() => notify(t.ownerId!, `${icon} The ${name} has arrived`, `The ${name} with ${t.count} ${emoji} in place`));
+  const payout = earned > 0n ? Number(earned) : undefined;
+  fx.push(() => toAreas([t, { lat: t.toLat!, lng: t.toLng! }], "truckArrived", { id: t.id, ownerId: t.ownerId, earned: payout }));
   fx.push(() => live.arrived(t.id));
 });
+
+/** The city buys goods at a hub: hub price per unit, plus trade experience. */
+async function sellAtHub(tx: Tx, fx: Effects, ownerId: string, resource: string, count: bigint) {
+  const item = itemByName.get(resource);
+  if (!item || item.type !== "resource") return 0n;
+  const revenue = BigInt(soloSellPrice(item.group!, item.level!)) * count;
+  const p = await lockPlayer(tx, ownerId);
+  await credit(tx, p.id, revenue);
+  await giveExperience(tx, p, tradeExp(item.level!), fx);
+  return revenue;
+}
 
 // ---- Schedules ---------------------------------------------------------------------
 
@@ -207,6 +235,8 @@ export const publicTruck = (t: TruckRow) => ({
   route: t.route,
   /** Racing for this city order, if any. */
   contractId: t.contractId,
+  /** Bound for a hub: the city buys the goods on arrival. */
+  sell: t.sell,
   startedAt: t.departsAt!,
   arrivesAt: t.arrivesAt!,
 });

@@ -28,12 +28,17 @@
 		{ id: 5, label: 'Food' }
 	];
 
-	const totals = $derived.by(() => {
-		const m = new Map<string, number>();
-		for (const s of game.me?.inventory.storages ?? []) for (const i of s.items) m.set(i.name, (m.get(i.name) ?? 0) + i.count);
+	// The city buys only at hubs (markets): what you can sell here is what already sits in one.
+	// Each sale comes out of your biggest stack of that good.
+	const stacks = $derived.by(() => {
+		const m = new Map<string, { marketId: number; count: number }>();
+		for (const g of game.me?.inventory.market ?? []) {
+			const cur = m.get(g.name);
+			if (!cur || g.count > cur.count) m.set(g.name, { marketId: g.marketId, count: g.count });
+		}
 		return m;
 	});
-	const have = (name: string) => totals.get(name) ?? 0;
+	const have = (name: string) => stacks.get(name)?.count ?? 0;
 	const money = $derived(game.me?.money ?? 0);
 
 	// Open on the first category where you own something, with that item's row open on Sell.
@@ -81,7 +86,7 @@
 		if (!sel) return;
 		busy = true;
 		const ok = await game.act(
-			post(`/api/solo/${mode}`, { resource: sel.name, count: n }),
+			post(`/api/solo/${mode}`, { resource: sel.name, count: n, marketId: stacks.get(sel.name)?.marketId }),
 			mode === 'sell' ? `Sold ${num(n)} ${itemLabel(sel.name)} for $${num(total)}` : `Bought ${num(n)} ${itemLabel(sel.name)}`,
 			'cash'
 		);
@@ -105,7 +110,7 @@
 </script>
 
 <Sheet title="🏛️ State market">
-	<p class="muted sub">Fixed prices, always open. Tap a row to sell or buy.</p>
+	<p class="muted sub">Fixed prices. The city buys at hubs: send goods to a market by truck and they sell when it arrives.</p>
 	<div class="chips scroll">
 		{#each GROUPS as g (g.id)}
 			<button class="chip" class:on={group === g.id} onclick={() => pickGroup(g.id)}>
@@ -122,7 +127,7 @@
 					<span class="e">{emoji(c.name)}</span>
 					<span class="grow">
 						<b>{itemLabel(c.name)}</b>
-						<small class:none={have(c.name) === 0}>you have {num(have(c.name))}</small>
+						<small class:none={have(c.name) === 0}>{num(have(c.name))} at a hub</small>
 					</span>
 					<span class="p good">${num(c.sellPrice)}</span>
 					<span class="p">${num(c.buyPrice)}</span>
@@ -142,13 +147,15 @@
 						</div>
 						<button class="go" disabled={busy || short} onclick={go}>
 							{#if mode === 'sell'}
-								{have(c.name) === 0 ? `You have no ${itemLabel(c.name)}` : short ? `You have only ${num(have(c.name))}` : `Sell ${num(n)} for $${num(total)}`}
+								{have(c.name) === 0 ? `No ${itemLabel(c.name)} at a hub` : short ? `Only ${num(have(c.name))} at a hub` : `Sell ${num(n)} for $${num(total)}`}
 							{:else}
 								{short ? `Need $${num(total)}` : `Buy ${num(n)} for $${num(total)}`}
 							{/if}
 						</button>
 						{#if better}
 							<p class="tip">{better.text} <button class="link" onclick={toBazaar}>{better.action}</button></p>
+						{:else if mode === 'sell' && have(c.name) === 0}
+							<p class="tip">Goods in your storages sell when a truck brings them to a hub. <button class="link" onclick={() => game.open({ kind: 'send' })}>Send a truck</button></p>
 						{:else if mode === 'buy'}
 							<p class="tip">Bought goods go to your first storage.</p>
 						{/if}
