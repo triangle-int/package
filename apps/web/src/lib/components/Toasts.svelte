@@ -11,7 +11,7 @@
 <style>
 	.toasts {
 		position: fixed;
-		top: calc(var(--safe-top) + 76px);
+		top: calc(var(--safe-top) + 76px + var(--coach-h, 0px));
 		left: 50%;
 		transform: translateX(-50%);
 		display: flex;

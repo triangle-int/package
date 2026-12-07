@@ -12,6 +12,7 @@
 	import { track } from '#lib/analytics.ts';
 	import { post } from '#lib/api.ts';
 	import { allowBotMessages } from '#lib/telegram.ts';
+	import { tutorial } from '#lib/tutorial.svelte.ts';
 
 	let push = $state<PushState>('unsupported');
 	onMount(() => (push = pushState()));
@@ -76,6 +77,13 @@
 		<b>Walk with GPS</b>
 		<small class="muted">Your character follows your phone while this is on. Taxis and planes work either way.</small>
 		<button class={walk.on ? 'secondary' : ''} onclick={() => walk.toggle()}>{walk.on ? 'Turn off' : 'Turn on'}</button>
+	</div>
+	<div class="card">
+		<b>Tutorial</b>
+		<small class="muted">Walk through the basics again with your consultant, step by step.</small>
+		<button class={tutorial.active ? 'secondary' : ''} disabled={tutorial.active} onclick={() => (tutorial.replay(), game.close())}>
+			{tutorial.active ? 'Running now' : 'Replay tutorial'}
+		</button>
 	</div>
 	<button class="secondary" onclick={() => supabase.auth.signOut().then(() => location.reload())}>Sign out</button>
 </Sheet>

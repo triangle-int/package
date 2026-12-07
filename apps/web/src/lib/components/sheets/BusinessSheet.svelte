@@ -15,6 +15,7 @@
 	import Sheet from '../Sheet.svelte';
 	import ItemRow from '../ItemRow.svelte';
 	import Demolish from './Demolish.svelte';
+	import { tutorial } from '#lib/tutorial.svelte.ts';
 
 	let { id }: { id: number } = $props();
 	let data = $state<{ business: Building; owner: Owner; tax: number } | null>(null);
@@ -64,7 +65,7 @@
 				<p class="muted">
 					{capIn > 0 ? `Stops filling in ${duration(capIn)}` : 'Full: collect to keep earning'}
 				</p>
-				<button disabled={ready <= 0} onclick={() => game.act(post(`/api/business/${id}/collect`), `+$${num(ready)}`, 'collect')}>
+				<button disabled={ready <= 0} onclick={() => game.act(post(`/api/business/${id}/collect`), `+$${num(ready)}`, 'collect').then((r) => r && tutorial.mark('collect'))}>
 					Collect
 				</button>
 			</div>
