@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { BUILD_RADIUS_M, CAVE, boostedCost, cavePerMinute, distance } from '@package/game';
+	import { BUILD_RADIUS_M, CAVE, boostedCost, cavePerMinute, distance, type Coords } from '@package/game';
 	import { del, get, post } from '#lib/api.ts';
 	import { game } from '#lib/game.svelte.ts';
 	import { emoji, itemLabel, metres, num } from '#lib/format.ts';
@@ -40,6 +40,19 @@
 	const away = $derived(v && game.position ? distance(v, game.position) : Infinity);
 	const price = $derived(boostedCost(game.boosters, CAVE.claimCost));
 	const minutesLeft = $derived(Math.ceil(left / cavePerMinute(game.boosters)));
+
+	/**
+	 * Where "Go there" takes you: beside the cave on the side you come from, not on top of it,
+	 * so your character doesn't cover it and you can tap it to claim.
+	 */
+	const STOP_SHORT_M = 100;
+	function beside(cave: Coords, from: Coords | null): Coords {
+		const d = from ? distance(cave, from) : 0;
+		const k = Math.cos((cave.lat * Math.PI) / 180);
+		// Unit direction from the cave towards you, in metres (east if you're already on it).
+		const [dx, dy] = d > 1 ? [((from!.lng - cave.lng) * 111_320 * k) / d, ((from!.lat - cave.lat) * 111_320) / d] : [1, 0];
+		return { lat: cave.lat + (dy * STOP_SHORT_M) / 111_320, lng: cave.lng + (dx * STOP_SHORT_M) / (111_320 * k) };
+	}
 </script>
 
 <Sheet title="⛏️ Cave">
@@ -86,7 +99,7 @@
 			</p>
 			{#if away > BUILD_RADIUS_M}
 				<p class="muted"><span class:sk={!c} class:t={!c}>You're {metres(away)} away. Go there to claim it.</span></p>
-				<button class="secondary" class:sk={!c} disabled={!c} onclick={() => game.open({ kind: 'travel', to: { lat: v.lat, lng: v.lng } })}>
+				<button class="secondary" class:sk={!c} disabled={!c} onclick={() => game.open({ kind: 'travel', to: beside(v, game.position) })}>
 					🚕 Go there
 				</button>
 			{:else}
