@@ -310,7 +310,6 @@ export type FightSummary = {
 	defenderId: string | null;
 	buildingId: number | null;
 	winner: 'attacker' | 'defender';
-	control: number;
 	takeover: boolean;
 	trophy: string | null;
 	createdAt: string;

@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { MAX_CONTROL, type Card } from '@package/game';
+	import type { Card } from '@package/game';
 	import { get, post } from '#lib/api.ts';
 	import { game } from '#lib/game.svelte.ts';
 	import { until } from '#lib/format.ts';
@@ -7,7 +7,7 @@
 	import FighterTile from './FighterTile.svelte';
 	import FighterOf from './FighterOf.svelte';
 
-	// The fights side of a business: its guard line, control and incoming squads.
+	// The fights side of a business: its guard line and incoming squads.
 	// Owners set the guards; rivals see the line and can send a squad.
 	let { id, mine }: { id: number; mine: boolean } = $props();
 	type Defense = {
@@ -15,7 +15,6 @@
 		line: Card[];
 		guards: number[];
 		neglected: boolean;
-		control: number;
 		safeUntil: string | null;
 		shielded: boolean;
 		incoming: { id: number; arrivesAt: string; mine: boolean }[];
@@ -53,7 +52,6 @@
 	<div class="card">
 		<div class="row">
 			<b>{mine ? 'Guards' : 'Defense'}</b>
-			<span class="control" title="Control">{'🔒'.repeat(d.control)}{'🔓'.repeat(MAX_CONTROL - d.control)}</span>
 		</div>
 		{#if editing}
 			<div class="line">
@@ -90,14 +88,14 @@
 			{/each}
 			{#if mine}
 				<button class="secondary" onclick={() => (editing = [...d!.guards])}>🛡️ Set guards</button>
-				{#if d.control < MAX_CONTROL}<small class="muted">Control comes back 1 every 8 hours, and all of it when you collect. At 0 the attacker takes the business.</small>{/if}
+				<small class="muted">If a squad beats your guards, it takes the business.</small>
 			{:else if d.shielded}
 				<small class="muted">🐣 This player is new and protected for now.</small>
 			{:else if resting}
 				<small class="muted">Just hit. Can be attacked again in {until(d.safeUntil!, now)}.</small>
 			{:else}
 				<button onclick={() => game.open({ kind: 'squad', targetId: id })}>⚔️ Send a squad</button>
-				<small class="muted">Each win takes a 🔒. Take all {MAX_CONTROL} and the business is yours.</small>
+				<small class="muted">Beat their guards and the business is yours.</small>
 			{/if}
 		{/if}
 	</div>
@@ -122,9 +120,5 @@
 		padding: 0;
 		box-shadow: none;
 		min-width: 0;
-	}
-	.control {
-		font-size: 14px;
-		letter-spacing: 1px;
 	}
 </style>

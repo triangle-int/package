@@ -3,13 +3,10 @@ import { and, eq } from "drizzle-orm";
 import {
   cardOf,
   config,
-  controlNow,
   craftable,
-  CONTROL_REFILL_MS,
   fight,
   fighterByName,
   guardSlots,
-  MAX_CONTROL,
   staffDef,
   WORKSHOP_COST,
   type Card,
@@ -109,11 +106,9 @@ describe("fight", () => {
     }
   });
 
-  test("rules: guard slots, staff and control refill", () => {
+  test("rules: guard slots and staff", () => {
     expect([1, 4, 5, 10, 25, 100].map(guardSlots)).toEqual([1, 1, 2, 3, 5, 5]);
     expect(staffDef(8).attack).toBe(3);
-    expect(controlNow(1, 0, CONTROL_REFILL_MS * 1.5)).toBe(2);
-    expect(controlNow(0, 0, CONTROL_REFILL_MS * 10)).toBe(MAX_CONTROL);
   });
 });
 
@@ -184,7 +179,7 @@ describe("workshop", () => {
 });
 
 describe("squads and takeovers", () => {
-  test("guards defend; staff fill empty slots; a won fight takes control; three take the business", async () => {
+  test("guards defend; staff fill empty slots; one won fight takes the business", async () => {
     const owner = await newPlayer();
     const raider = await newPlayer();
     const biz = await build(owner, near(0.03), "business");
@@ -193,7 +188,6 @@ describe("squads and takeovers", () => {
     const d0 = await defense(db, biz.id);
     expect(d0.line).toHaveLength(1);
     expect(d0.line[0].name).toBe("staff");
-    expect(d0.control).toBe(3);
 
     const [guard] = await give(owner, ["thug"]);
     await inTx((tx, fx) => setGuards(tx, fx, owner, biz.id, [guard]));
@@ -214,9 +208,11 @@ describe("squads and takeovers", () => {
     await fastForward();
     const [f1] = await db.select().from(fightLog).where(eq(fightLog.buildingId, biz.id));
     expect(f1.winner).toBe("attacker");
-    expect(f1.control).toBe(2);
-    // The guard died for good; the raider's fighters came home.
+    expect(f1.takeover).toBe(true);
+    // The guard died for good; the raider's fighters came home; the business is theirs.
     expect(await db.select().from(fighter).where(eq(fighter.id, guard))).toHaveLength(0);
+    const [taken] = await db.select().from(entity).where(eq(entity.id, biz.id));
+    expect(taken.ownerId).toBe(raider);
     const home = await fightsHome(db, raider);
     expect(home.fighters.filter((f) => f.squadId == null && f.name === "godfather")).toHaveLength(3);
     expect(home.fights[0].id).toBe(f1.id);
@@ -224,38 +220,27 @@ describe("squads and takeovers", () => {
     expect((replay.log as { rounds: unknown[] }).rounds.length).toBeGreaterThan(0);
     expect(await code(getFight(db, await newPlayer(), f1.id))).toBe("fightNotFound");
 
-    // Resting after a won fight.
-    expect(await code(inTx((tx, fx) => sendSquad(tx, fx, raider, { fromId: base.id, targetId: biz.id, fighters: strong })))).toBe("businessResting");
-
-    // Two more wins (skip the rest), and the business changes hands.
-    for (const left of [1, 0]) {
-      await db.update(building).set({ safeUntil: null, controlAt: new Date() }).where(eq(building.id, biz.id));
-      await inTx((tx, fx) => sendSquad(tx, fx, raider, { fromId: base.id, targetId: biz.id, fighters: strong }));
-      await fastForward();
-      const [b] = await db.select().from(building).where(eq(building.id, biz.id));
-      if (left > 0) expect(b.control).toBe(left);
-    }
-    const [taken] = await db.select().from(entity).where(eq(entity.id, biz.id));
-    expect(taken.ownerId).toBe(raider);
-    const fights = await db.select().from(fightLog).where(and(eq(fightLog.buildingId, biz.id), eq(fightLog.takeover, true)));
-    expect(fights).toHaveLength(1);
-    const after = await defense(db, biz.id);
-    expect(after.control).toBe(1);
+    // The old owner can't strike straight back: the business rests after a fight.
+    const back = await give(owner, ["godfather"]);
+    const ownerBase = await build(owner, near(0.032), "workshop");
+    expect(await code(inTx((tx, fx) => sendSquad(tx, fx, owner, { fromId: ownerBase.id, targetId: biz.id, fighters: back })))).toBe("businessResting");
   });
 
-  test("a squad that loses dies, and the business regains control", async () => {
+  test("a squad that loses dies, and the business stays", async () => {
     const owner = await newPlayer();
     const raider = await newPlayer();
     const biz = await build(owner, near(0.04), "business");
     const base = await build(raider, near(0.041), "workshop");
-    await db.update(building).set({ control: 1, controlAt: new Date() }).where(eq(building.id, biz.id));
     const guards = await give(owner, ["godfather"]);
     await inTx((tx, fx) => setGuards(tx, fx, owner, biz.id, guards));
     const weak = await give(raider, ["pickpocket"]);
     await inTx((tx, fx) => sendSquad(tx, fx, raider, { fromId: base.id, targetId: biz.id, fighters: weak }));
     await fastForward();
     expect(await db.select().from(fighter).where(eq(fighter.id, weak[0]))).toHaveLength(0);
-    expect((await defense(db, biz.id)).control).toBe(2);
+    const [kept] = await db.select().from(entity).where(eq(entity.id, biz.id));
+    expect(kept.ownerId).toBe(owner);
+    const [lost] = await db.select().from(fightLog).where(eq(fightLog.buildingId, biz.id));
+    expect(lost.takeover).toBe(false);
   });
 
   test("new players are shielded until they attack; neglected businesses lose their staff", async () => {

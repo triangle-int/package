@@ -85,7 +85,7 @@
 		</div>
 		{#if done}
 			<p class:err={!won} class:good={won}>
-				{won ? 'You won' : 'You lost'}{f.takeover ? '' : `. Control left: ${f.control}`}{f.trophy && attacking ? `. Trophy: ${fighterByName.get(f.trophy)?.emoji} ${fighterByName.get(f.trophy)?.title}` : ''}
+				{won ? 'You won' : 'You lost'}{f.takeover ? (attacking ? '. The business is yours' : '. They took the business') : ''}{f.trophy && attacking ? `. Trophy: ${fighterByName.get(f.trophy)?.emoji} ${fighterByName.get(f.trophy)?.title}` : ''}
 			</p>
 		{/if}
 	{/if}
