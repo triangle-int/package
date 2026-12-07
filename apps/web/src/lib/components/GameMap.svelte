@@ -1069,8 +1069,11 @@
 			}
 		for (const c of list) {
 			if (orderPins.has(c.id)) continue;
-			const el = document.createElement('button');
+			// A div, not a button: the theme's button transform and transition would fight
+			// MapLibre's transform, which is what places the marker.
+			const el = document.createElement('div');
 			el.className = 'order-pin';
+			el.setAttribute('role', 'button');
 			el.setAttribute('aria-label', 'City order');
 			const span = document.createElement('span');
 			span.textContent = `🏁 ${c.count} ${itemByName.get(c.resource)?.emoji ?? ''}`;
@@ -1325,8 +1328,9 @@
 		height: 44px;
 		filter: drop-shadow(0 2px 4px rgba(0, 0, 0, 0.7));
 	}
+	/* No `all: unset` or `position` here: that would undo MapLibre's `position: absolute`
+	   on markers, and a marker in the normal flow drifts away from its point (Telegram iOS). */
 	:global(.order-pin) {
-		all: unset;
 		cursor: pointer;
 		z-index: 2;
 	}
