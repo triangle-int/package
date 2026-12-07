@@ -1427,9 +1427,10 @@
 		display: none;
 	}
 	:global(.pin) {
-		width: 36px;
+		/* The picture is cropped so the needle tip is its bottom centre: the marker's anchor. */
+		width: 19px;
 		height: 36px;
-		background: url('/img/buildings/pin.webp') center / contain no-repeat;
+		background: url('/img/buildings/pin.webp') center bottom / 100% 100% no-repeat;
 		filter: drop-shadow(0 0 10px rgba(255, 255, 255, 0.5));
 	}
 </style>
