@@ -25,8 +25,9 @@ import { addToTrade, takeFromTrade } from "./markets";
 import { activeBoosters, charge, lockPlayer, type Player } from "./player";
 import type { Effects } from "./tx";
 import { live } from "./live";
+import { checkContract, deliverContract } from "./contracts";
 
-export type Order = { fromId: number; toId: number; type: number; resource?: string; count: number };
+export type Order = { fromId: number; toId: number; type: number; resource?: string; count: number; contractId?: number };
 
 const arriveKey = (id: number) => `truck:${id}`;
 const scheduleKey = (id: number) => `schedule:${id}`;
@@ -66,13 +67,14 @@ export async function sendTruck(tx: Tx, fx: Effects, playerId: string, o: Order,
 
   const road = await roadRoute(from, to);
   const route = truckRoute(distance(from, to), o.type, o.count, await activeBoosters(tx, p.id), road?.metres);
+  const now = new Date();
+  const arrivesAt = new Date(now.getTime() + route.duration * 1000);
+  if (o.contractId != null) await checkContract(tx, o.contractId, to, resource, o.count, arrivesAt);
   await charge(tx, p, route.cost);
   if (from.kind === "factory") await tickFactory(tx, from);
   if (from.kind === "market") await takeFromTrade(tx, p.id, from.id, resource, o.count, "incorrectInventory");
   else await takeFromBuilding(tx, from.id, resource, o.count, "incorrectInventory");
 
-  const now = new Date();
-  const arrivesAt = new Date(now.getTime() + route.duration * 1000);
   const [e] = await tx
     .insert(entity)
     .values({
@@ -84,7 +86,7 @@ export async function sendTruck(tx: Tx, fx: Effects, playerId: string, o: Order,
       arrivesAt,
     })
     .returning({ id: entity.id });
-  const details = { id: e.id, type: o.type, resource, count: BigInt(o.count), fromId: from.id, toId: to.id, scheduleId };
+  const details = { id: e.id, type: o.type, resource, count: BigInt(o.count), fromId: from.id, toId: to.id, scheduleId, contractId: o.contractId ?? null };
   await tx.insert(truck).values(details);
   await schedule(tx, "truckArrive", arriveKey(e.id), arrivesAt, { truckId: e.id });
   const t = publicTruck({ ...details, ownerId: p.id, lat: from.lat, lng: from.lng, toLat: to.lat, toLng: to.lng, route: road?.route ?? null, departsAt: now, arrivesAt });
@@ -99,7 +101,10 @@ onJob("truckArrive", async (tx, fx, { truckId }) => {
   if (!t) return;
   const dest = await getBuilding(tx, t.toId);
   // Destination gone (it can't be removed while a truck is inbound, but the owner's account can): drop the cargo.
-  if (dest?.kind === "market") await addToTrade(tx, t.ownerId!, dest.id, t.resource, t.count);
+  if (dest?.kind === "market") {
+    const left = await deliverContract(tx, fx, t, dest.id);
+    await addToTrade(tx, t.ownerId!, dest.id, t.resource, left);
+  }
   else if (dest) await addToBuilding(tx, dest.id, t.resource, t.count);
   await tx.delete(entity).where(eq(entity.id, t.id));
   fx.push(() => refresh(t.ownerId!));
@@ -198,6 +203,8 @@ export const publicTruck = (t: TruckRow) => ({
   to: { lat: t.toLat!, lng: t.toLng! },
   /** Encoded polyline (precision 5) of the road it drives; null means a straight line. */
   route: t.route,
+  /** Racing for this city order, if any. */
+  contractId: t.contractId,
   startedAt: t.departsAt!,
   arrivesAt: t.arrivesAt!,
 });

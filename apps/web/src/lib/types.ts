@@ -78,8 +78,42 @@ export type Truck = {
 	to: Coords;
 	/** Encoded polyline of the road it drives; null means a straight line. */
 	route: string | null;
+	/** Racing for this city order, if any. */
+	contractId?: number | null;
 	startedAt: string;
 	arrivesAt: string;
+};
+
+/** A city order: the first truck in with the goods before it closes wins. */
+export type Contract = {
+	id: number;
+	marketId: number;
+	market: string | null;
+	lat: number;
+	lng: number;
+	resource: string;
+	count: number;
+	reward: number;
+	points: number;
+	exp: number;
+	postedAt: string;
+	endsAt: string;
+	/** Players with a truck on the way. */
+	racers: number;
+	/** When my first truck for it gets there. */
+	myEta: string | null;
+};
+export type WonContract = Omit<Contract, 'racers' | 'myEta'> & { winnerId: string; wonAt: string; nickname: string; avatar: string; mine: boolean };
+
+export type BoardRow = { id: string; nickname: string; avatar: string; level: number; score: number; wins: number; place: number };
+export type Leaderboard = {
+	season: string;
+	endsAt: string;
+	board: 'orders' | 'growth';
+	rows: BoardRow[];
+	me: { place: number; score: number; wins: number } | null;
+	prizes: number[];
+	last: { id: string; nickname: string; avatar: string; place: number; score: number; gems: number }[];
 };
 
 /** Another player's trip, played back on the map from its route and times (like trucks). */

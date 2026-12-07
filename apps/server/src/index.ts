@@ -18,6 +18,8 @@ import "./game/factory";
 import "./game/trucks";
 import "./game/travel";
 import "./game/markets";
+import { ensureContractJob } from "./game/contracts";
+import { ensureSeasonJob } from "./game/season";
 import { seedMarkets } from "./game/markets";
 import { inTx } from "./game/tx";
 
@@ -151,6 +153,11 @@ attachServer(server as any);
 if (process.env.JOBS !== "off") {
   // Markets at their real places (markets.json); old markets' goods move to the nearest one.
   await inTx((tx) => seedMarkets(tx)).catch((e) => console.error("[markets] seeding failed", e));
+  // City orders every hour, and the weekly season payout.
+  await inTx(async (tx) => {
+    await ensureContractJob(tx);
+    await ensureSeasonJob(tx);
+  }).catch((e) => console.error("[contracts] job setup failed", e));
   startWorker();
 }
 startPulse();

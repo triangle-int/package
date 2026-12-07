@@ -23,6 +23,7 @@
 	import FightersSheet from './sheets/FightersSheet.svelte';
 	import SquadSheet from './sheets/SquadSheet.svelte';
 	import FightSheet from './sheets/FightSheet.svelte';
+	import OrdersSheet from './sheets/OrdersSheet.svelte';
 
 	const p = $derived(game.panel);
 </script>
@@ -39,7 +40,7 @@
 			{:else if p.type === 'workshop'}<WorkshopSheet id={p.id} />
 			{:else}<MarketSheet id={p.id} />{/if}
 		{:else if p.kind === 'send'}
-			<SendSheet fromId={p.fromId} toId={p.toId} />
+			<SendSheet fromId={p.fromId} toId={p.toId} contractId={p.contractId} />
 		{:else if p.kind === 'inventory'}
 			<InventorySheet />
 		{:else if p.kind === 'routes'}
@@ -70,6 +71,8 @@
 			<SquadSheet targetId={p.targetId} />
 		{:else if p.kind === 'fight'}
 			<FightSheet id={p.id} />
+		{:else if p.kind === 'orders'}
+			<OrdersSheet tab={p.tab} />
 		{/if}
 	{/key}
 {/if}

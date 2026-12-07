@@ -323,6 +323,8 @@ export const truck = pgTable(
       .notNull()
       .references(() => entity.id, { onDelete: "cascade" }),
     scheduleId: integer("schedule_id").references(() => truckSchedule.id, { onDelete: "set null" }),
+    /** Racing for this city order: the first truck in with the goods wins it. */
+    contractId: integer("contract_id").references(() => contract.id, { onDelete: "set null" }),
   },
   (t) => [index("truck_to_idx").on(t.toId), index("truck_schedule_idx").on(t.scheduleId)],
 ).enableRLS();
@@ -571,4 +573,66 @@ export const fightLog = pgTable(
     createdAt: ts("created_at").notNull().defaultNow(),
   },
   (t) => [index("fight_attacker_idx").on(t.attackerId, t.createdAt), index("fight_defender_idx").on(t.defenderId, t.createdAt)],
+).enableRLS();
+
+/**
+ * City orders: the city asks for goods at a market, and the first truck to
+ * arrive with them before `endsAt` wins the reward and season points.
+ */
+export const contract = pgTable(
+  "contract",
+  {
+    id: serial("id").primaryKey(),
+    marketId: bigint("market_id", { mode: "number" })
+      .notNull()
+      .references(() => entity.id, { onDelete: "cascade" }),
+    resource: text("resource").notNull(),
+    count: integer("count").notNull(),
+    reward: money("reward").notNull(),
+    points: integer("points").notNull(),
+    exp: integer("exp").notNull(),
+    postedAt: ts("posted_at").notNull().defaultNow(),
+    endsAt: ts("ends_at").notNull(),
+    winnerId: uuid("winner_id").references(() => player.id, { onDelete: "set null" }),
+    wonAt: ts("won_at"),
+  },
+  (t) => [index("contract_ends_idx").on(t.endsAt), index("contract_winner_idx").on(t.winnerId)],
+).enableRLS();
+
+/** A player's score in one weekly season (`season` is its Monday, like "2026-12-07"). */
+export const seasonScore = pgTable(
+  "season_score",
+  {
+    season: text("season").notNull(),
+    playerId: uuid("player_id")
+      .notNull()
+      .references(() => player.id, { onDelete: "cascade" }),
+    /** Points from city orders won. */
+    points: integer("points").notNull().default(0),
+    wins: integer("wins").notNull().default(0),
+    /** Experience earned this season. */
+    growth: money("growth").notNull().default(sql`0`),
+    updatedAt: ts("updated_at").notNull().defaultNow(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.season, t.playerId] }),
+    index("season_points_idx").on(t.season, t.points),
+    index("season_growth_idx").on(t.season, t.growth),
+  ],
+).enableRLS();
+
+/** Gems paid to the top of each board when a season ends. One row per place. */
+export const seasonPrize = pgTable(
+  "season_prize",
+  {
+    season: text("season").notNull(),
+    board: text("board").notNull(),
+    place: integer("place").notNull(),
+    playerId: uuid("player_id")
+      .notNull()
+      .references(() => player.id, { onDelete: "cascade" }),
+    score: bigint("score", { mode: "number" }).notNull(),
+    gems: integer("gems").notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.season, t.board, t.place] }), index("season_prize_player_idx").on(t.playerId)],
 ).enableRLS();
