@@ -6,7 +6,7 @@ import {
   resourcesOfLevel,
   sampleSize,
   upgraderCostTier,
-  upgraderMade,
+  upgraderWork,
   upgraderMaxLevel,
   upgraderMaxTier,
   upgraderUpgradeResources,
@@ -17,7 +17,7 @@ import { building, entity, inventoryItem, player } from "../db/schema";
 import { fail } from "../http";
 import { buildingCols, lockBuilding, publicOwner, type Building } from "./entities";
 import { toAreas } from "./events";
-import { addToBuilding, buildingStock, takeFromBuilding, takeFromStorages } from "./inventory";
+import { addToBuilding, buildingStock, takeFromBuilding } from "./inventory";
 import { onJob } from "./jobs";
 import { activeBoosters, giveExperience, lockPlayer } from "./player";
 import type { Effects } from "./tx";
@@ -33,6 +33,7 @@ import { live } from "./live";
 /** Counts the work done since the last tick. The upgrader row must be locked. */
 export async function tickUpgrader(tx: Tx, u: Building, now = new Date()) {
   if (u.kind !== "upgrader") return;
+  let tickedAt = now;
   const input = u.resource ? recipeInput(u.resource) : null;
   if (input && u.ownerId) {
     const [have] = await tx
@@ -40,15 +41,16 @@ export async function tickUpgrader(tx: Tx, u: Building, now = new Date()) {
       .from(inventoryItem)
       .where(and(eq(inventoryItem.entityId, u.id), eq(inventoryItem.name, input.name)));
     const boosters = await activeBoosters(tx, u.ownerId);
-    const made = upgraderMade(u.level, u.tickedAt.getTime(), now.getTime(), have?.count ?? 0n, boosters);
-    if (made > 0) {
-      await takeFromBuilding(tx, u.id, input.name, made * UPGRADE_RATIO);
-      await addToBuilding(tx, u.id, u.resource!, made);
+    const w = upgraderWork(u.level, u.tickedAt.getTime(), now.getTime(), have?.count ?? 0n, boosters);
+    if (w.made > 0) {
+      await takeFromBuilding(tx, u.id, input.name, w.made * UPGRADE_RATIO);
+      await addToBuilding(tx, u.id, u.resource!, w.made);
     }
+    // A part-made one carries over while there are goods for it; an idle upgrader starts fresh when goods come.
+    tickedAt = new Date(w.tickedAt);
   }
-  // Idle time isn't banked: an upgrader with nothing to work on starts fresh when goods come.
-  await tx.update(building).set({ tickedAt: now }).where(eq(building.id, u.id));
-  u.tickedAt = now;
+  await tx.update(building).set({ tickedAt }).where(eq(building.id, u.id));
+  u.tickedAt = tickedAt;
 }
 
 export async function getUpgrader(tx: Tx, id: number) {
@@ -73,18 +75,21 @@ export async function setRecipe(tx: Tx, fx: Effects, playerId: string, id: numbe
   const u = await lockBuilding(tx, id, p.id, "upgrader");
   if (itemByName.get(output)!.level! > upgraderMaxTier(u.level)) fail("recipeTierLocked");
   await tickUpgrader(tx, u);
-  await tx.update(building).set({ resource: output }).where(eq(building.id, u.id));
+  // A new recipe starts from scratch.
+  const tickedAt = new Date();
+  await tx.update(building).set({ resource: output, tickedAt }).where(eq(building.id, u.id));
   fx.push(() => toAreas([u], "buildingsChanged", { ids: [u.id] }));
-  return { ...u, resource: output };
+  return { ...u, resource: output, tickedAt };
 }
 
 export async function upgradeUpgrader(tx: Tx, fx: Effects, playerId: string, id: number) {
   const p = await lockPlayer(tx, playerId);
   const u = await lockBuilding(tx, id, p.id, "upgrader");
   if (u.level >= upgraderMaxLevel) fail("maxLevelReached");
-  const need = upgraderUpgradeResources(u.level);
-  for (const r of [u.upgrade1, u.upgrade2, u.upgrade3]) if (r) await takeFromStorages(tx, p.id, r, need);
+  // The goods for an upgrade are trucked to the upgrader itself, like its work goods.
   await tickUpgrader(tx, u);
+  const need = upgraderUpgradeResources(u.level);
+  for (const r of [u.upgrade1, u.upgrade2, u.upgrade3]) if (r) await takeFromBuilding(tx, u.id, r, need);
   const newLevel = u.level + 1;
   const [u1, u2, u3] = sampleSize(resourcesOfLevel(upgraderCostTier(newLevel)), 3).map((r) => r.name);
   await tx.update(entity).set({ level: newLevel }).where(eq(entity.id, u.id));

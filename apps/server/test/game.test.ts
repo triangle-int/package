@@ -11,7 +11,7 @@ import { buildBusiness, buildingsInView, buildUpgrader, buildGasStation, buildSa
 import { collectBusiness, collectSatellite, upgradeBusiness } from "../src/game/business";
 import { getUpgrader, setRecipe, upgradeUpgrader } from "../src/game/upgrader";
 import { claimCave, getCave, spawnCaves, topUpCaves } from "../src/game/caves";
-import { addToBuilding } from "../src/game/inventory";
+import { addToBuilding, takeFromBuilding } from "../src/game/inventory";
 import { drain } from "../src/game/jobs";
 import { addToTrade, buyTrade, itemOffers, listShops, myOrders, myShop, rateOrder, seedMarkets, setFollow, setTradePrice, shopProfile, soloBuy, soloSell } from "../src/game/markets";
 import { placeAt } from "../src/game/entities";
@@ -285,10 +285,21 @@ describe("caves, upgraders, trucks and jobs", () => {
     expect(wheels).toBe(0n);
     expect(made * BigInt(UPGRADE_RATIO) + wheels).toBe(300n);
 
-    // Upgrade with the three requested goods from storages.
+    // A part-made one isn't lost when someone looks: the clock only moves by whole ones while there are goods.
+    await inTx((tx) => addToBuilding(tx, u.id, "wheel", 30));
+    const half = new Date(Date.now() - 1_000);
+    await db.update(building).set({ tickedAt: half }).where(eq(building.id, u.id));
+    await db.transaction((tx) => getUpgrader(tx, u.id));
+    const [{ tickedAt: kept }] = await db.select({ tickedAt: building.tickedAt }).from(building).where(eq(building.id, u.id));
+    expect(kept.getTime()).toBe(half.getTime());
+    await inTx((tx) => takeFromBuilding(tx, u.id, "wheel", 30));
+
+    // Upgrade with the three requested goods, which must be in the upgrader itself, not in a storage.
     const s = await go(id, near(-0.81)).then(() => inTx((tx, fx) => buildStorage(tx, fx, id, near(-0.81))));
     const need = upgraderUpgradeResources(1);
     for (const r of [u.upgrade1!, u.upgrade2!, u.upgrade3!]) await inTx((tx) => addToBuilding(tx, s.id, r, need));
+    expect(await code(inTx((tx, fx) => upgradeUpgrader(tx, fx, id, u.id)))).toBe("notEnoughResources");
+    for (const r of [u.upgrade1!, u.upgrade2!, u.upgrade3!]) await inTx((tx) => addToBuilding(tx, u.id, r, need));
     const up = await inTx((tx, fx) => upgradeUpgrader(tx, fx, id, u.id));
     expect(up.level).toBe(2);
     // Goods it made go on by truck.
