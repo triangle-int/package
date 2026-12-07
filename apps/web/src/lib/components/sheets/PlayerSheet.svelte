@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { HEAR_RADIUS_M } from '@package/game';
 	import { get, post } from '#lib/api.ts';
 	import { game } from '#lib/game.svelte.ts';
 	import { duration, emoji, itemLabel, metres, num } from '#lib/format.ts';
@@ -36,6 +37,8 @@
 		if (p.online) return p.distanceM != null ? `🟢 Here now, ${metres(p.distanceM)} from you` : '🟢 Online';
 		return p.city ? `Offline, last seen in ${p.city}` : 'Offline';
 	});
+	// A wave is a bubble over you: only players within earshot see it.
+	const canWave = $derived(!!p?.online && p.distanceM != null && p.distanceM <= HEAR_RADIUS_M);
 	const since = $derived(p ? new Date(p.since).getFullYear() : 0);
 
 	async function wave() {
@@ -97,7 +100,13 @@
 
 		<div class="actions">
 			<button class="grow" onclick={() => game.open({ kind: 'letters', id })}>✉️ Letter</button>
-			<button class="secondary sq" onclick={wave} aria-label="Wave">👋</button>
+			<button
+				class="secondary sq"
+				onclick={wave}
+				disabled={!canWave}
+				aria-label={canWave ? 'Wave' : `Wave (they only see it within ${HEAR_RADIUS_M} m)`}
+				title={canWave ? 'Wave' : `Get within ${HEAR_RADIUS_M} m to wave`}>👋</button
+			>
 			<button class="secondary sq" onclick={() => game.open({ kind: 'shop', id })} aria-label="Shop">🏪</button>
 			{#if p.at}
 				<button class="secondary sq" onclick={() => game.open({ kind: 'travel', to: p!.at! })} aria-label="Go there">🚕</button>
