@@ -74,7 +74,7 @@
 		{:else}
 			<div class="line">
 				{#each d.line as c (c.id)}
-					<FighterTile emoji={c.emoji} attack={c.attack} health={c.hp} effects={c.effects} />
+					<FighterTile emoji={c.emoji} name={c.name} attack={c.attack} health={c.hp} effects={c.effects} />
 				{/each}
 				{#if d.line.length === 0}<small class="muted">Nobody defends it.</small>{/if}
 			</div>

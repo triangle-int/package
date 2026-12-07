@@ -8,5 +8,5 @@
 </script>
 
 {#if def}
-	<FighterTile emoji={def.emoji} title={def.title} attack={def.attack} health={def.health} effects={def.effects} {size} {dim} />
+	<FighterTile emoji={def.emoji} name={def.name} title={def.title} attack={def.attack} health={def.health} effects={def.effects} {size} {dim} />
 {/if}

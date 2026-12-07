@@ -4,6 +4,7 @@
 	import { game } from '#lib/game.svelte.ts';
 	import type { FightSummary } from '#lib/types.ts';
 	import Sheet from '../Sheet.svelte';
+	import { flip } from 'svelte/animate';
 	import FighterTile from '../fights/FighterTile.svelte';
 
 	// A fight played back from its log, round by round.
@@ -26,13 +27,33 @@
 	const round = $derived(f && step > 0 ? f.log.rounds[step - 1] : null);
 	const attackers = $derived(round ? round.attacker : (f?.log.attacker ?? []));
 	const defenders = $derived(round ? round.defender : (f?.log.defender ?? []));
-	const hits = $derived(new Set(round?.actions.flatMap((a) => (a.type === 'attack' || a.type === 'thorns' || a.type === 'blocked' ? [a.to] : [])) ?? []));
+	// What each card does this round: who lunges, who takes a hit and how much.
+	const acts = $derived.by(() => {
+		const m = new Map<number, { act: 'lunge-up' | 'lunge-down' | 'hit' | 'blocked'; pop: string }>();
+		if (!round) return m;
+		const dmg = new Map<number, number>();
+		for (const a of round.actions) {
+			if (a.type === 'attack' || a.type === 'blocked') m.set(a.from, { act: round.side === 'attacker' ? 'lunge-up' : 'lunge-down', pop: '' });
+			if (a.type === 'attack' || a.type === 'thorns') dmg.set(a.to, (dmg.get(a.to) ?? 0) + a.damage);
+			if (a.type === 'blocked') m.set(a.to, { act: 'blocked', pop: 'Blocked' });
+		}
+		for (const [id, d] of dmg) m.set(id, { act: 'hit', pop: `-${d}` });
+		return m;
+	});
+	// A knocked out card spins away face down.
+	function knockout(_: Element) {
+		return {
+			delay: 250,
+			duration: 550,
+			css: (t: number, u: number) => `transform: translateY(${u * 30}px) rotateY(${u * 180}deg) rotate(${u * 25}deg) scale(${1 - u * 0.6}); opacity: ${t}`
+		};
+	}
 	const striker = $derived(round?.actions.find((a) => a.type === 'attack' || a.type === 'blocked'));
 	const done = $derived(!!f && step >= f.log.rounds.length);
 	const me = $derived(game.me?.id);
 	const attacking = $derived(f?.attackerId === me);
 	const won = $derived(f ? (f.winner === 'attacker') === attacking : false);
-	const say = (c: Card) => fighterByName.get(c.name)?.title ?? c.name;
+	const say = (c: Card) => fighterByName.get(c.name)?.title ?? (c.name === 'staff' ? 'Temp' : c.name);
 	const line = $derived.by(() => {
 		if (!round) return 'The defenders strike first.';
 		const parts: string[] = [];
@@ -59,7 +80,9 @@
 			<small class="muted">{f.defender?.avatar} {f.defender?.nickname ?? 'Defenders'}{f.defenderId === me ? ' (you)' : ''}</small>
 			<div class="line">
 				{#each defenders as c (c.id)}
-					<FighterTile emoji={c.emoji} attack={c.attack} health={c.hp} maxHealth={c.maxHp} effects={c.effects} hit={hits.has(c.id)} size="sm" />
+					<div class="slot" animate:flip={{ duration: 250 }} out:knockout>
+						<FighterTile emoji={c.emoji} name={c.name} attack={c.attack} health={c.hp} maxHealth={c.maxHp} effects={c.effects} act={acts.get(c.id)?.act} pop={acts.get(c.id)?.pop} beat={step} size={defenders.length > 4 ? 'sm' : 'md'} />
+					</div>
 				{/each}
 				{#if defenders.length === 0}<span class="muted">Nobody left</span>{/if}
 			</div>
@@ -68,7 +91,9 @@
 		<div class="side">
 			<div class="line">
 				{#each attackers as c (c.id)}
-					<FighterTile emoji={c.emoji} attack={c.attack} health={c.hp} maxHealth={c.maxHp} effects={c.effects} hit={hits.has(c.id)} size="sm" />
+					<div class="slot" animate:flip={{ duration: 250 }} out:knockout>
+						<FighterTile emoji={c.emoji} name={c.name} attack={c.attack} health={c.hp} maxHealth={c.maxHp} effects={c.effects} act={acts.get(c.id)?.act} pop={acts.get(c.id)?.pop} beat={step} size={attackers.length > 4 ? 'sm' : 'md'} />
+					</div>
 				{/each}
 				{#if attackers.length === 0}<span class="muted">Nobody left</span>{/if}
 			</div>
@@ -100,9 +125,13 @@
 	.line {
 		display: flex;
 		flex-wrap: wrap;
-		gap: 6px;
-		min-height: 54px;
+		justify-content: center;
+		gap: 2px;
+		min-height: 124px;
 		align-items: center;
+	}
+	.slot {
+		perspective: 600px;
 	}
 	.play {
 		margin: 4px 0;
