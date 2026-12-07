@@ -218,10 +218,13 @@
 		color: var(--c-text-2);
 		text-align: left;
 	}
+	/* One line whatever the numbers: a ticking timer must not wrap the row and move the sheet. */
 	.facts {
 		display: flex;
-		flex-wrap: wrap;
 		gap: 4px 10px;
+		white-space: nowrap;
+		overflow: hidden;
+		font-variant-numeric: tabular-nums;
 		font-size: var(--t-xs);
 		color: var(--c-text-2);
 	}

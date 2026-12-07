@@ -1,5 +1,5 @@
 <script lang="ts">
-	import type { Snippet } from 'svelte';
+	import { flushSync, type Snippet } from 'svelte';
 	import { game, type Panel } from '#lib/game.svelte.ts';
 	import Icon from './Icon.svelte';
 	import { viewport } from '#lib/viewport.svelte.ts';
@@ -17,9 +17,11 @@
 		height = $bindable(0)
 	}: { title: string; children: Snippet; closable?: boolean; bare?: boolean; more?: Snippet; height?: number } = $props();
 
-	// `more`: a compact sheet you can drag. The `more` part is always there, parked below the screen
-	// edge; dragging slides the whole sheet up with the finger, and it snaps open or shut on release.
-	// Dragging down from shut closes it.
+	// `more`: a compact sheet you can drag. The `more` part is always there, hanging below the
+	// compact part (out of layout, so its height never moves the sheet) and off the screen edge;
+	// dragging slides the whole sheet up with the finger, and it snaps open or shut on release.
+	// Dragging down from shut closes it. Shut needs no measuring at all: content loading into
+	// either part can't make the sheet jump.
 	let open = $state(false);
 	let drag = $state<number | null>(null);
 	let moreH = $state(0);
@@ -28,6 +30,14 @@
 	let startY = 0;
 	let pointer = -1;
 	let moved = false;
+	// The `more` height, applied before the browser paints (a ResizeObserver runs after layout and
+	// before paint, and flushSync puts the new offset on right there), so an open sheet whose
+	// content grows doesn't show a frame at the old offset.
+	function measure(el: HTMLElement) {
+		const ro = new ResizeObserver(() => flushSync(() => (moreH = el.offsetHeight)));
+		ro.observe(el);
+		return { destroy: () => ro.disconnect() };
+	}
 	// Only a release or a handle tap animates; content loading in must never move the sheet on its own.
 	let snapping = $state(false);
 	let snapTimer: ReturnType<typeof setTimeout> | undefined;
@@ -37,13 +47,13 @@
 		clearTimeout(snapTimer);
 		snapTimer = setTimeout(() => (snapping = false), 300);
 	}
-	// Hidden until `more` is measured, so it never shows fully open for a frame.
-	const ready = $derived(moreH > 0);
-	// The part that hangs below the screen when shut: all of `more` except a sliver under the home bar.
+	// How far the sheet rises to open: all of `more` except the safe area it already sits above.
 	const hide = $derived(Math.max(0, moreH - safe));
 	const base = $derived(open ? 0 : hide);
-	// Above fully open it only stretches a little.
+	// Above fully open it only stretches a little. `offset` counts from fully open; the sheet sits
+	// shut at rest, so it moves by `offset - hide`.
 	const offset = $derived(drag === null ? base : drag < 0 ? -Math.sqrt(-drag) * 2 : drag);
+	const shift = $derived(offset - hide);
 	$effect(() => {
 		if (!more) return;
 		const probe = document.createElement('div');
@@ -108,9 +118,9 @@
 	class:kb
 	class:drag={!!more}
 	class:snapping
-	class:ready
 	class:open
-	style:transform={more && offset ? `translateY(${offset}px)` : null}
+	class:moving={drag !== null || snapping}
+	style:transform={more && shift ? `translateY(${shift}px)` : null}
 	onpointerdown={down}
 	onpointermove={move}
 	onpointerup={up}
@@ -131,7 +141,7 @@
 				{@render children()}
 			</div>
 		</div>
-		<div class="body more" bind:this={moreEl} bind:offsetHeight={moreH} inert={!open}>
+		<div class="body more" bind:this={moreEl} use:measure inert={!open}>
 			{@render more()}
 		</div>
 	{:else if bare}
@@ -302,15 +312,31 @@
 		border-radius: 50%;
 	}
 	.sheet.drag {
-		/* The rise animation would fight the parked offset: fade in place instead. */
+		/* The compact part alone sets the size; it sits where the parked `more` used to leave it. */
+		bottom: calc(6px + var(--safe-bottom));
 		animation: fade 0.18s ease-out;
-		visibility: hidden;
 		touch-action: none;
 		user-select: none;
 		-webkit-user-select: none;
+		/* The glass is drawn by ::before, reaching past the screen edge to back `more` too. */
+		background: none;
+		border-color: transparent;
+		box-shadow: none;
+		-webkit-backdrop-filter: none;
+		backdrop-filter: none;
 	}
-	.sheet.drag.ready {
-		visibility: visible;
+	.sheet.drag::before {
+		content: '';
+		position: absolute;
+		inset: 0 0 -100vh;
+		z-index: -1;
+		border-radius: var(--r-lg);
+		background: linear-gradient(180deg, var(--c-surface-hi), var(--c-surface-lo) 320px);
+		border: 1px solid var(--c-line);
+		box-shadow: var(--surface-shadow);
+		-webkit-backdrop-filter: var(--blur);
+		backdrop-filter: var(--blur);
+		pointer-events: none;
 	}
 	.sheet.snapping {
 		transition: transform 0.25s cubic-bezier(0.2, 0.8, 0.2, 1);
@@ -354,8 +380,17 @@
 		overflow: visible;
 	}
 	.body.more {
+		position: absolute;
+		top: 100%;
+		left: 0;
+		right: 0;
+		max-height: 60dvh;
 		padding-top: 0;
 		gap: var(--s-3);
+	}
+	/* Shut and still, its top would peek out under the compact part. */
+	.sheet:not(.open):not(.moving) .body.more {
+		visibility: hidden;
 	}
 	.open .body.more {
 		touch-action: pan-y;
