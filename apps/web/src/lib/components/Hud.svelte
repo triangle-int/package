@@ -115,16 +115,6 @@
 	</button>
 {/if}
 
-{#if game.fightDone && !game.panel && !game.landed && Date.now() - game.fightDone.at < 10 * 60_000}
-	{@const f = game.fightDone}
-	<button class="landed glass" onclick={() => ((game.fightDone = null), game.open({ kind: 'fight', id: f.id }))}>
-		<span class="who">
-			<b>{f.text}</b>
-			<small>Tap to watch the fight</small>
-		</span>
-	</button>
-{/if}
-
 {#if !game.connected}
 	<div class="offline glass"><i></i>Reconnecting...</div>
 {/if}

@@ -769,7 +769,7 @@
 				: [];
 		source('routes')?.setData(
 			fc(
-				[...game.trucks, ...game.squads, ...(game.travel ? [{ ...game.travel, ownerId: myId }] : []), ...preview, ...pickupLine].map((t) => ({
+				[...game.trucks, ...(game.travel ? [{ ...game.travel, ownerId: myId }] : []), ...preview, ...pickupLine].map((t) => ({
 					type: 'Feature' as const,
 					properties: { mine: t.ownerId === myId },
 					geometry: {
@@ -1044,13 +1044,12 @@
 	function drawTrucks(now: number) {
 		if (!ready) return;
 		// Nothing to move: skip the GeoJSON upload, but clear the last frame once.
-		if (!game.trucks.length && !game.squads.length && !hadTrucks) return;
-		hadTrucks = game.trucks.length + game.squads.length > 0;
-		if (game.squads.length) emojiImage('squad', '🕴️');
+		if (!game.trucks.length && !hadTrucks) return;
+		hadTrucks = game.trucks.length > 0;
 		source('trucks')?.setData(
 			fc(
-				[...game.trucks, ...game.squads.map((s) => ({ ...s, type: 'squad' as const }))].map((t) => {
-					const icon = t.type === 'squad' ? 'squad' : `t:${t.type}`;
+				game.trucks.map((t) => {
+					const icon = `t:${t.type}`;
 					const start = new Date(t.startedAt).getTime();
 					const end = new Date(t.arrivesAt).getTime();
 					const k = Math.min(1, Math.max(0, (now - start) / Math.max(1, end - start)));

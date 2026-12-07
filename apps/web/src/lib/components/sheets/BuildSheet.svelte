@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { boostedCost, businessBuildCost, canBuildSatellite, config, maxFactories, maxStorages, ruinCellOf, WORKSHOP_COST, GAS_STATION_COST, GAS_REACH_M, gasPercent } from '@package/game';
+	import { boostedCost, businessBuildCost, canBuildSatellite, config, maxFactories, maxStorages, ruinCellOf, GAS_STATION_COST, GAS_REACH_M, gasPercent } from '@package/game';
 	import { sfx } from '#lib/sfx.ts';
 	import { get, post } from '#lib/api.ts';
 	import { game } from '#lib/game.svelte.ts';
@@ -81,14 +81,6 @@
 			price: cost(GAS_STATION_COST),
 			note: `Build it by a road. Every truck passing within ${GAS_REACH_M} m drives ${gasPercent(1)}% faster. Stations stack.`,
 			ok: true
-		},
-		{
-			path: 'workshop',
-			title: 'Office',
-			icon: 'workshop_friend',
-			price: WORKSHOP_COST,
-			note: 'Hires people with resources, to take over rival businesses and defend yours. One per player.',
-			ok: count('workshop') < 1
 		}
 	]);
 
@@ -116,7 +108,6 @@
 			game.close();
 			game.loadMap().catch(() => {});
 			if (b.kind === 'factory') game.open({ kind: 'building', id: b.id, type: 'factory' });
-			if (b.kind === 'workshop') game.open({ kind: 'building', id: b.id, type: 'workshop' });
 		}
 	}
 </script>

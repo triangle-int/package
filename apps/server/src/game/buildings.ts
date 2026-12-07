@@ -16,7 +16,6 @@ import {
   resourcesOfLevel,
   sample,
   sampleSize,
-  WORKSHOP_COST,
   GAS_STATION_COST,
   GAS_ROAD_M,
   GAS_REACH_M,
@@ -92,7 +91,7 @@ async function place(
   await charge(tx, p, boostedCost(await activeBoosters(tx, p.id), cost));
   const b = (await insertBuilding(tx, at, { ...e, ownerId: p.id }, details)) ?? fail("cellTaken");
   fx.push(() => toAreas([b], "buildingsChanged", { ids: [b.id] }));
-  if (e.kind !== "workshop" && e.kind !== "gas_station") fx.push(() => live.built(b, p.nickname));
+  if (e.kind !== "gas_station") fx.push(() => live.built(b, p.nickname));
   return b;
 }
 
@@ -126,13 +125,6 @@ export async function buildFactory(tx: Tx, fx: Effects, playerId: string, at: Co
   const f = await place(tx, fx, p, at, config.factoryCost, { kind: "factory" }, { upgrade1, upgrade2, upgrade3 });
   await giveExperience(tx, p, config.expForFactory, fx);
   return f;
-}
-
-/** A workshop turns resources into fighters (fights.ts). One per player. */
-export async function buildWorkshop(tx: Tx, fx: Effects, playerId: string, at: Coords) {
-  const p = await lockPlayer(tx, playerId);
-  if ((await countOwned(tx, p.id, "workshop")) >= 1) fail("tooManyWorkshops");
-  return place(tx, fx, p, at, WORKSHOP_COST, { kind: "workshop" });
 }
 
 /** A gas station speeds up every truck whose road passes it (+5% each, stacking). It has to stand by a road. */

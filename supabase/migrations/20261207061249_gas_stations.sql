@@ -1,2 +1,0 @@
-DROP INDEX "entity_static_cell_idx";--> statement-breakpoint
-CREATE UNIQUE INDEX "entity_static_cell_idx" ON "entity" USING btree ("cell") WHERE kind in ('business', 'factory', 'storage', 'satellite', 'market', 'workshop', 'gas_station');

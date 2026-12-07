@@ -1,6 +1,6 @@
 {
-  "id": "d7c86092-5def-4253-8ba9-e5886d04eee6",
-  "prevId": "338dd3db-cd14-4589-bd9f-429447cc4a32",
+  "id": "70985472-545d-4e3f-a799-f33b9f7b298e",
+  "prevId": "9356e34a-775b-487b-96e8-3a2d27e69883",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -662,7 +662,7 @@
             }
           ],
           "isUnique": true,
-          "where": "kind in ('business', 'factory', 'storage', 'satellite', 'market', 'workshop', 'gas_station')",
+          "where": "kind in ('business', 'factory', 'storage', 'satellite', 'market', 'gas_station', 'workshop')",
           "concurrently": false,
           "method": "btree",
           "with": {}

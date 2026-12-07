@@ -7,6 +7,5 @@ export * from './markets';
 export * from './area';
 export * from './chat';
 export * from './ruins';
-export * from './fight';
 export * from './contracts';
 export * from './gas';

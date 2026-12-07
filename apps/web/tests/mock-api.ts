@@ -19,8 +19,7 @@ const buildings = [
 	B(3, 'storage', [0.0016, 0.0012]),
 	B(4, 'satellite', [-0.0016, -0.0012]),
 	B(5, 'market', [0.0004, 0.0028], { ownerId: null, owner: null, name: 'Danilovsky Market', cityId: 20 }),
-	B(6, 'business', [-0.0024, 0.0004], { ownerId: 'u2', owner: other, level: 3 }),
-	B(9, 'workshop', [0.002, 0.002], { level: 2 })
+	B(6, 'business', [-0.0024, 0.0004], { ownerId: 'u2', owner: other, level: 3 })
 ];
 const inv = [{ name: 'wheel', count: 120 }, { name: 'kick_scooter', count: 30 }, { name: 'mail', count: 45 }];
 export const me = {
@@ -40,8 +39,6 @@ const post = (id: number) => ({
 	createdAt: iso(-3600e3), onSale: true, livePrice: 230, liveCount: 20, slot: 'organic', promoted: false,
 	author: { ...other, ...stats, following: false }
 });
-const fighter = (id: number, name: string, buildingId: number | null = null) => ({ id, name, buildingId, squadId: null, slot: buildingId ? 0 : null });
-const card = (id: number, name: string, emoji: string) => ({ id, name, emoji, attack: 2, hp: 3, maxHp: 3, effects: [] });
 const contract = (id: number) => ({
 	id, marketId: 5, market: 'Danilovsky Market', ...off(0.0004, 0.0028), resource: 'wheel', count: 50, reward: 12000, points: 10, exp: 10,
 	postedAt: iso(-60e3), endsAt: iso(30 * 60e3), racers: 1, myEta: null
@@ -54,7 +51,7 @@ export function api(url: string): unknown {
 	const p = u.pathname;
 	let m: RegExpMatchArray | null;
 	if (p === '/api/me') return me;
-	if (p.startsWith('/api/map')) return { buildings, trucks: [], players: [], ruins: [], squads: [], dots: [] };
+	if (p.startsWith('/api/map')) return { buildings, trucks: [], players: [], ruins: [], dots: [] };
 	if (p === '/api/buildings') return buildings.filter((b) => b.ownerId === ME);
 	if (p === '/api/blocks') return { ids: [] };
 	if (p === '/api/play-area') return { areas: [] };
@@ -74,8 +71,6 @@ export function api(url: string): unknown {
 				fromAt: C, toAt: C, sentAt: Date.now() - 3600e3, arrivesAt: Date.now() - 3500e3, read: true, offer: null
 			}))
 		};
-	if ((m = p.match(/^\/api\/business\/(\d+)\/defense$/)))
-		return { slots: 3, line: [card(1, 'security', '💂'), card(2, 'temp', '🧑‍💼'), card(3, 'temp', '🧑‍💼')], guards: [3], neglected: false, safeUntil: null, shielded: false, incoming: [] };
 	if ((m = p.match(/^\/api\/business\/(\d+)\/collect$/))) return { money: 100 };
 	if ((m = p.match(/^\/api\/business\/(\d+)$/))) {
 		const b = buildings.find((x) => x.id === +m![1])!;
@@ -87,13 +82,12 @@ export function api(url: string): unknown {
 	}
 	if ((m = p.match(/^\/api\/storage\/(\d+)$/))) return { ...buildings.find((x) => x.id === +m![1]), inventory: inv };
 	if ((m = p.match(/^\/api\/market\/(\d+)$/))) return { ...market, mine: [{ id: 41, name: 'radio', count: 12, price: 0 }], listings: 14 };
-	if ((m = p.match(/^\/api\/workshop\/(\d+)$/))) return { workshop: buildings.find((b) => b.kind === 'workshop'), stock: inv, queue: [], upgradeCost: 50000 };
 	if (p === '/api/trucks/schedules')
 		return { schedules: [], trucks: [{ id: 11, ownerId: ME, type: 1, resource: 'wheel', count: 50, from: C, to: C, route: null, startedAt: iso(-60e3), arrivesAt: iso(5 * 60e3) }] };
 	if (p === '/api/trucks/targets')
 		return {
 			starts: buildings.filter((b) => ['factory', 'storage'].includes(b.kind) && b.ownerId === ME),
-			destinations: buildings.filter((b) => ['storage', 'business', 'market', 'workshop'].includes(b.kind) && (b.ownerId === ME || b.kind === 'market'))
+			destinations: buildings.filter((b) => ['storage', 'business', 'market'].includes(b.kind) && (b.ownerId === ME || b.kind === 'market'))
 		};
 	if (p === '/api/bazaar/feed') return { city: 'Moscow', items: [post(1), post(2), post(3)] };
 	if (p === '/api/bazaar/posts') return { left: 3, perDay: 3, posts: [] };
@@ -117,13 +111,6 @@ export function api(url: string): unknown {
 			...other, level: 3, since: iso(-30 * 86400e3), online: true, trip: null, city: 'Moscow', at: off(0.001, 0.001), distanceM: 300,
 			buildings: 7, trucks: 2, shop: { rating: 4.6, ratings: 9, sales: 12, listed: 3, goods: [] }, followers: 3, following: false,
 			dealsTogether: 1, blocked: false
-		};
-	if (p === '/api/fights')
-		return {
-			fighters: [fighter(1, 'security'), fighter(2, 'intern'), fighter(3, 'clerk')],
-			workshops: buildings.filter((b) => b.kind === 'workshop'), squads: [],
-			fights: [1, 2].map((id) => ({ id, attackerId: ME, defenderId: 'u2', buildingId: 6, winner: 'attacker', takeover: false, trophy: null, createdAt: iso(-3600e3), attacker: owner, defender: other })),
-			recipes: []
 		};
 	if (p === '/api/contracts') return { open: [contract(1), contract(2), contract(3)], won: [], seasonEndsAt: iso(3 * 86400e3) };
 	if (p === '/api/season')
