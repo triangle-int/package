@@ -25,6 +25,17 @@
 	let startY = 0;
 	let pointer = -1;
 	let moved = false;
+	// Only a release or a handle tap animates; content loading in must never move the sheet on its own.
+	let snapping = $state(false);
+	let snapTimer: ReturnType<typeof setTimeout> | undefined;
+	function snap(to: boolean) {
+		snapping = true;
+		open = to;
+		clearTimeout(snapTimer);
+		snapTimer = setTimeout(() => (snapping = false), 300);
+	}
+	// Hidden until `more` is measured, so it never shows fully open for a frame.
+	const ready = $derived(moreH > 0);
 	// The part that hangs below the screen when shut: all of `more` except a sliver under the home bar.
 	const hide = $derived(Math.max(0, moreH - safe));
 	const base = $derived(open ? 0 : hide);
@@ -61,8 +72,7 @@
 			// Snap the way the finger went; pulled well past shut, close.
 			const d = drag - base;
 			if (drag > hide + 60 && closable) game.close();
-			else if (d < -40) open = true;
-			else if (d > 40) open = false;
+			else snap(d < -40 ? true : d > 40 ? false : open);
 		}
 		moved = false;
 		drag = null;
@@ -81,7 +91,8 @@
 	bind:offsetHeight={height}
 	class:kb
 	class:drag={!!more}
-	class:dragging={drag !== null}
+	class:snapping
+	class:ready
 	class:open
 	style:transform={more && offset ? `translateY(${offset}px)` : null}
 	onpointerdown={down}
@@ -93,7 +104,7 @@
 >
 	{#if more}
 		<div class="grab">
-			<button class="handle" onclick={() => (open = !open)} aria-label={open ? 'Show less' : 'Show more'}></button>
+			<button class="handle" onclick={() => snap(!open)} aria-label={open ? 'Show less' : 'Show more'}></button>
 			<header>
 				<h2>{title}</h2>
 				{#if closable}
@@ -202,13 +213,23 @@
 		border-radius: 50%;
 	}
 	.sheet.drag {
-		transition: transform 0.25s cubic-bezier(0.2, 0.8, 0.2, 1);
+		/* The rise animation would fight the parked offset: fade in place instead. */
+		animation: fade 0.18s ease-out;
+		visibility: hidden;
 		touch-action: none;
 		user-select: none;
 		-webkit-user-select: none;
 	}
-	.sheet.dragging {
-		transition: none;
+	.sheet.drag.ready {
+		visibility: visible;
+	}
+	.sheet.snapping {
+		transition: transform 0.25s cubic-bezier(0.2, 0.8, 0.2, 1);
+	}
+	@keyframes fade {
+		from {
+			opacity: 0;
+		}
 	}
 	.grab {
 		flex-shrink: 0;
