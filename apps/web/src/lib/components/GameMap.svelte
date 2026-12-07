@@ -112,24 +112,16 @@
 		map.addImage(name, g.getImageData(0, 0, px, px));
 	}
 
-	/** A small dark disc with an emoji on it: the resource a business needs for its next level. */
+	/** A bare emoji, no frame or background: the resource a business needs for its next level, or a cave digs. */
 	function needImage(name: string, char: string, px = 104) {
 		if (map.hasImage(name)) return;
 		const c = document.createElement('canvas');
 		c.width = c.height = px;
 		const g = c.getContext('2d')!;
-		const r = px / 2 - 3;
-		g.beginPath();
-		g.arc(px / 2, px / 2, r, 0, Math.PI * 2);
-		g.fillStyle = 'rgba(12, 14, 22, 0.88)';
-		g.fill();
-		g.lineWidth = 3;
-		g.strokeStyle = 'rgba(255, 255, 255, 0.55)';
-		g.stroke();
-		g.font = `${px * 0.6}px 'Apple Color Emoji', 'Segoe UI Emoji', 'Noto Color Emoji', sans-serif`;
+		g.font = `${px * 0.8}px 'Apple Color Emoji', 'Segoe UI Emoji', 'Noto Color Emoji', sans-serif`;
 		g.textAlign = 'center';
 		g.textBaseline = 'middle';
-		g.fillText(char, px / 2, px / 2 + px * 0.03);
+		g.fillText(char, px / 2, px / 2 + px * 0.04);
 		map.addImage(name, g.getImageData(0, 0, px, px), { pixelRatio: 2 });
 	}
 
