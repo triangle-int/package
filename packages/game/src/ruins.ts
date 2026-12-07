@@ -13,5 +13,9 @@ export const RUIN_RES = PUBLIC_CELL_RES;
 /** The ruin cell a point falls in. */
 export const ruinCellOf = (c: Coords) => cellToParent(cellOf(c), RUIN_RES);
 
-/** One-time money for rebuilding a ruin: more where more businesses stood, capped. */
-export const ruinSalvage = (oldBusinesses: number) => 5_000 + 500 * Math.min(Math.max(0, Math.floor(oldBusinesses)), 30);
+/**
+ * One-time money for rebuilding a ruin: more where more businesses stood,
+ * capped. $550 to $2,000, so a ruin is a nice bonus on a $1,000 business
+ * rather than a jackpot worth hunting ruins for.
+ */
+export const ruinSalvage = (oldBusinesses: number) => 500 + 50 * Math.min(Math.max(0, Math.floor(oldBusinesses)), 30);

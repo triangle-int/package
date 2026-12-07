@@ -68,6 +68,7 @@ describe("ruins of 2021", () => {
   test("salvage grows with the old businesses and is capped", () => {
     expect(ruinSalvage(2)).toBeLessThan(ruinSalvage(10));
     expect(ruinSalvage(1000)).toBe(ruinSalvage(30));
+    expect(ruinSalvage(30)).toBe(2_000);
   });
 
   test("the founders wall lists by rank and leaves out hidden players", async () => {
