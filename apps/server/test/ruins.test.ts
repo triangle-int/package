@@ -51,6 +51,20 @@ describe("ruins of 2021", () => {
     expect((await ruinsInView(db, box)).map((r) => r.cell)).not.toContain(cell);
   });
 
+  test("a ruin with a business already in its cell stays off the map", async () => {
+    // The business goes up first, before the ruin exists, so it never claims it.
+    const at = cellCenter(cellOf({ lat: HOME.lat + 0.03, lng: HOME.lng - 0.03 }));
+    const builder = await newPlayer(at);
+    await inTx((tx) => setLocation(tx, builder, at));
+    await inTx((tx, fx) => buildBusiness(tx, fx, builder, at));
+
+    const cell = ruinCellOf(at);
+    const centre = cellCenter(cell);
+    await db.insert(ruin).values({ cell: h3ToBig(cell), lat: centre.lat, lng: centre.lng, businesses: 3, bestLevel: 5 });
+    const box = { minLat: centre.lat - 0.01, maxLat: centre.lat + 0.01, minLng: centre.lng - 0.01, maxLng: centre.lng + 0.01 };
+    expect((await ruinsInView(db, box)).map((r) => r.cell)).not.toContain(cell);
+  });
+
   test("salvage grows with the old businesses and is capped", () => {
     expect(ruinSalvage(2)).toBeLessThan(ruinSalvage(10));
     expect(ruinSalvage(1000)).toBe(ruinSalvage(30));
