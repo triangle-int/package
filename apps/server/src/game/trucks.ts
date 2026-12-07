@@ -8,15 +8,10 @@ import {
   scheduleIntervalMs,
   truckRoute,
   validRoute,
-  soloSellPrice,
-  saleExp,
-  unlocked,
-  nextStreak,
-  streakBonus,
   type Discriminator,
 } from "@package/game";
 import type { Q, Tx } from "../db";
-import { entity, player, truck, truckSchedule } from "../db/schema";
+import { entity, truck, truckSchedule } from "../db/schema";
 import { fail } from "../http";
 import { buildingCols, entityCols, getBuilding, pointAt, routeInBox, routeTo, selectBuildings, type Bounds, type Building } from "./entities";
 import { roadRoute } from "./router";
@@ -27,21 +22,12 @@ import { tickFactory } from "./factory";
 import { addToBuilding, takeFromBuilding } from "./inventory";
 import { cancel, onJob, schedule } from "./jobs";
 import { addToTrade, takeFromTrade } from "./markets";
-import { activeBoosters, charge, credit, giveExperience, lockPlayer, type Player } from "./player";
+import { activeBoosters, charge, lockPlayer, type Player } from "./player";
 import type { Effects } from "./tx";
 import { live } from "./live";
 import { checkContract, deliverContract, matchingContract } from "./contracts";
 
-export type Order = {
-  fromId: number;
-  toId: number;
-  type: number;
-  resource?: string;
-  count: number;
-  contractId?: number;
-  /** For a market: sell the goods to the city on arrival (the default) or keep them there for the Bazaar. */
-  sell?: boolean;
-};
+export type Order = { fromId: number; toId: number; type: number; resource?: string; count: number; contractId?: number };
 
 const arriveKey = (id: number) => `truck:${id}`;
 const scheduleKey = (id: number) => `schedule:${id}`;
@@ -83,12 +69,9 @@ export async function sendTruck(tx: Tx, fx: Effects, playerId: string, o: Order,
   const route = truckRoute(distance(from, to), o.type, o.count, await activeBoosters(tx, p.id), road?.metres);
   const now = new Date();
   const arrivesAt = new Date(now.getTime() + route.duration * 1000);
-  const racer = unlocked("orders", p.level);
-  if (o.contractId != null && !racer) fail("levelTooLow");
   if (o.contractId != null) await checkContract(tx, o.contractId, to, resource, o.count, arrivesAt);
   // A delivery that fits an open city order races for it even if it wasn't sent from the order.
-  const contractId =
-    o.contractId ?? (to.kind === "market" && racer ? await matchingContract(tx, to.id, resource, o.count, arrivesAt) : null);
+  const contractId = o.contractId ?? (to.kind === "market" ? await matchingContract(tx, to.id, resource, o.count, arrivesAt) : null);
   await charge(tx, p, route.cost);
   if (from.kind === "factory") await tickFactory(tx, from);
   if (from.kind === "market") await takeFromTrade(tx, p.id, from.id, resource, o.count, "incorrectInventory");
@@ -105,8 +88,7 @@ export async function sendTruck(tx: Tx, fx: Effects, playerId: string, o: Order,
       arrivesAt,
     })
     .returning({ id: entity.id });
-  const sell = to.kind === "market" && item!.type === "resource" && (o.sell ?? true);
-  const details = { id: e.id, type: o.type, resource, count: BigInt(o.count), fromId: from.id, toId: to.id, scheduleId, contractId, sell };
+  const details = { id: e.id, type: o.type, resource, count: BigInt(o.count), fromId: from.id, toId: to.id, scheduleId, contractId };
   await tx.insert(truck).values(details);
   await schedule(tx, "truckArrive", arriveKey(e.id), arrivesAt, { truckId: e.id });
   const t = publicTruck({ ...details, ownerId: p.id, lat: from.lat, lng: from.lng, toLat: to.lat, toLng: to.lng, route: road?.route ?? null, departsAt: now, arrivesAt });
@@ -121,63 +103,19 @@ onJob("truckArrive", async (tx, fx, { truckId }) => {
   if (!t) return;
   const dest = await getBuilding(tx, t.toId);
   // Destination gone (it can't be removed while a truck is inbound, but the owner's account can): drop the cargo.
-  let earned = 0n;
-  let sale: Awaited<ReturnType<typeof sellAtHub>> | null = null;
   if (dest?.kind === "market") {
     const left = await deliverContract(tx, fx, t, dest.id);
-    if (t.sell && left > 0n) {
-      sale = await sellAtHub(tx, fx, t.ownerId!, t.resource, left);
-      earned = sale.earned;
-    }
-    else await addToTrade(tx, t.ownerId!, dest.id, t.resource, left);
+    await addToTrade(tx, t.ownerId!, dest.id, t.resource, left);
   }
   else if (dest) await addToBuilding(tx, dest.id, t.resource, t.count);
   await tx.delete(entity).where(eq(entity.id, t.id));
   fx.push(() => refresh(t.ownerId!));
   const emoji = itemByName.get(t.resource)?.emoji ?? t.resource;
   const [icon, name] = truckLabel(t.type);
-  if (earned > 0n)
-    fx.push(() =>
-      notify(
-        t.ownerId!,
-        `💰 +$${earned.toLocaleString("en-US")}${sale && sale.streak > 1 ? `, 🔥 streak ${sale.streak}` : ""}`,
-        `The ${name} sold ${t.count} ${emoji} at ${dest?.name ?? "the hub"}`,
-      ),
-    );
-  else fx.push(() => notify(t.ownerId!, `${icon} The ${name} has arrived`, `The ${name} with ${t.count} ${emoji} in place`));
-  const payout = earned > 0n ? Number(earned) : undefined;
-  const streak = sale?.streak;
-  const bonus = sale && sale.bonus > 0n ? Number(sale.bonus) : undefined;
-  fx.push(() =>
-    toAreas([t, { lat: t.toLat!, lng: t.toLng! }], "truckArrived", {
-      id: t.id,
-      ownerId: t.ownerId,
-      earned: payout,
-      streak,
-      bonus,
-      at: { lat: t.toLat!, lng: t.toLng! },
-    }),
-  );
+  fx.push(() => notify(t.ownerId!, `${icon} The ${name} has arrived`, `The ${name} with ${t.count} ${emoji} in place`));
+  fx.push(() => toAreas([t, { lat: t.toLat!, lng: t.toLng! }], "truckArrived", { id: t.id, ownerId: t.ownerId }));
   fx.push(() => live.arrived(t.id));
 });
-
-/**
- * The city buys goods at a hub: hub price per unit, plus trade experience. Sales in quick
- * succession build a delivery streak that pays a little more each time (STREAK in rules.ts).
- */
-async function sellAtHub(tx: Tx, fx: Effects, ownerId: string, resource: string, count: bigint) {
-  const item = itemByName.get(resource);
-  if (!item || item.type !== "resource") return { earned: 0n, bonus: 0n, streak: 0 };
-  const base = BigInt(soloSellPrice(item.group!, item.level!)) * count;
-  const p = await lockPlayer(tx, ownerId);
-  const now = new Date();
-  const streak = nextStreak(p.streak, p.streakAt?.getTime() ?? null, now.getTime());
-  const bonus = BigInt(Math.floor(Number(base) * streakBonus(streak)));
-  await tx.update(player).set({ streak, streakAt: now }).where(eq(player.id, p.id));
-  await credit(tx, p.id, base + bonus);
-  await giveExperience(tx, p, saleExp(Number(base + bonus)), fx);
-  return { earned: base + bonus, bonus, streak };
-}
 
 // ---- Schedules ---------------------------------------------------------------------
 
@@ -269,8 +207,6 @@ export const publicTruck = (t: TruckRow) => ({
   route: t.route,
   /** Racing for this city order, if any. */
   contractId: t.contractId,
-  /** Bound for a hub: the city buys the goods on arrival. */
-  sell: t.sell,
   startedAt: t.departsAt!,
   arrivesAt: t.arrivesAt!,
 });

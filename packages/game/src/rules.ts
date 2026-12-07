@@ -4,52 +4,6 @@ import { BOOSTER, config, items, maxResourceLevel, resources, type BoosterType }
 
 export type Discriminator = 'business' | 'factory' | 'storage' | 'satellite' | 'market' | 'workshop';
 
-// ---- Economy ----------------------------------------------------------------
-
-/**
- * The courier economy (2026-12-07). Money is made by trucking goods to a city
- * hub (any market), which buys them on arrival. Businesses are where that money
- * goes: they cost money to upgrade and earn while you're away. These factors
- * scale the original game's tables in `config.json`, which stay as they were.
- */
-export const ECONOMY = {
-	/** Factories make this share of the original game's output. */
-	factoryRate: 0.1,
-	/** Businesses earn this many times the original income table. */
-	businessIncome: 10,
-	/** What a hub pays for one level 1 good; level n goods pay hubBase * n^hubExponent. */
-	hubBase: 40,
-	hubExponent: 1.4,
-	/** The state sells goods for this many times what a hub pays. */
-	stateMarkup: 3,
-	/** Truck cost per metre of straight distance, by truck type. */
-	truckCostPerM: [0.02, 0.035, 0.6] as readonly number[],
-	/** Upgrades pay for themselves in this many hours, plus this much per level. */
-	paybackHours: 2,
-	paybackPerLevel: 0.25
-} as const;
-
-/** Prices rounded to 2 significant digits, so they read well: 2,700, 23,000, 290,000. */
-export const roundPrice = (n: number) => {
-	if (n < 100) return Math.max(1, Math.round(n));
-	const step = Math.pow(10, Math.floor(Math.log10(n)) - 1);
-	return Math.round(n / step) * step;
-};
-
-/**
- * Delivery streak: each hub sale within `windowMs` of the last one adds to the streak,
- * and every step past the first pays `step` more, up to `maxSteps` steps (+25%).
- */
-export const STREAK = { windowMs: 15 * 60_000, step: 0.05, maxSteps: 5 } as const;
-/** The streak after a sale at `now`, given the last sale. */
-export const nextStreak = (streak: number, lastAt: number | null, now: number) =>
-	lastAt != null && now - lastAt <= STREAK.windowMs ? streak + 1 : 1;
-/** Extra share a sale pays at this streak: 0 for the first, 0.05 for the second, up to 0.25. */
-export const streakBonus = (streak: number) => Math.min(Math.max(0, streak - 1), STREAK.maxSteps) * STREAK.step;
-
-/** What a city hub pays for one good of `level`. */
-export const hubPrice = (level: number) => Math.max(1, Math.round(ECONOMY.hubBase * Math.pow(Math.max(1, level), ECONOMY.hubExponent)));
-
 // ---- Boosters ---------------------------------------------------------------
 
 /** Active booster types for a player at `now`. */
@@ -107,15 +61,7 @@ export const businessBuildCost = () => config.businessCosts[0];
 export const businessMaxLevel = config.businessCosts.length;
 /** Resources needed to upgrade a business from `level` to `level + 1`. */
 export const businessUpgradeResources = (level: number) => config.businessCosts[level];
-/**
- * Money to upgrade a business from `level`: what the extra income makes back in a few
- * hours, longer the higher it goes (2h at level 1, about a day at level 90).
- */
-export const businessUpgradeCost = (level: number) => {
-	const gain = businessMoneyPerMinute(level + 1) - businessMoneyPerMinute(level);
-	return roundPrice(gain * 60 * (ECONOMY.paybackHours + level * ECONOMY.paybackPerLevel));
-};
-export const businessMoneyPerMinute = (level: number) => config.businessMoneyPerMinute[level - 1] * ECONOMY.businessIncome;
+export const businessMoneyPerMinute = (level: number) => config.businessMoneyPerMinute[level - 1];
 
 /** Money a business has accumulated since `since`, capped at 12 hours. */
 export function businessIncome(level: number, since: number, now: number, b: ActiveBoosters) {
@@ -131,18 +77,10 @@ export const businessNextResourceLevel = (currentLevel: number) =>
 
 export const factoryMaxLevel = config.factoryUpgradeCosts.length;
 export const factoryUpgradeResources = (level: number) => config.factoryUpgradeCosts[level - 1];
-/** What a factory's hour of goods sells for at a hub. */
-const factoryHourValue = (level: number) =>
-	config.factoryResourcesPerMinute[level - 1] * ECONOMY.factoryRate * 60 * hubPrice(factoryResourceLevel(level));
-/** Money to upgrade a factory from `level`: what the extra goods make back in a few hours, like businesses. */
-export const factoryUpgradeCost = (level: number) => {
-	const gain = Math.max(1, factoryHourValue(level + 1) - factoryHourValue(level));
-	return roundPrice(gain * (ECONOMY.paybackHours + level * ECONOMY.paybackPerLevel));
-};
 export const factoryDailyFee = (level: number) => config.factoryProductionCost[level - 1];
 export const factoryPerMinute = (level: number, b: ActiveBoosters) =>
-	boostedFactoryProduction(b, config.factoryResourcesPerMinute[level - 1]) * ECONOMY.factoryRate;
-export const factoryLimit = (b: ActiveBoosters) => boostedFactoryProduction(b, config.factoryResourcesLimit * ECONOMY.factoryRate);
+	boostedFactoryProduction(b, config.factoryResourcesPerMinute[level - 1]);
+export const factoryLimit = (b: ActiveBoosters) => boostedFactoryProduction(b, config.factoryResourcesLimit);
 export const FACTORY_FEE_INTERVAL_MS = 24 * 3600_000;
 
 /** Units produced between `since` and `now`. */
@@ -173,27 +111,25 @@ export const scheduleIntervalMs = (interval: number) => config.scheduleInterval[
 export function truckRoute(metres: number, truckType: number, count: number, b: ActiveBoosters, roadMetres = metres) {
 	const road = Math.max(metres, roadMetres);
 	const duration = boostedTruckDuration(b, road / config.truckSpeed[truckType]);
-	const costPerTruck = boostedCost(b, Math.ceil(metres * ECONOMY.truckCostPerM[truckType]));
+	const costPerTruck = boostedCost(b, Math.ceil(metres * config.trucksCost[truckType]));
 	const trucks = Math.ceil(count / config.truckCapacity[truckType]);
 	return { distance: road, duration, costPerTruck, trucks, cost: costPerTruck * trucks };
 }
 
-/** Which building pairs a truck can drive between. Factories ship straight to a hub (market). */
+/** Which building pairs a truck can drive between. */
 export function validRoute(from: Discriminator, to: Discriminator) {
 	if (!['factory', 'storage', 'market'].includes(from)) return 'invalidStart';
 	if (!['storage', 'market', 'workshop'].includes(to)) return 'invalidDestination';
-	if (from === 'market' && to === 'market') return 'invalidTargets';
+	if ((from === 'factory' && to === 'market') || (from === 'market' && to === 'market')) return 'invalidTargets';
 	return null;
 }
 
 // ---- Markets ----------------------------------------------------------------
 
-/**
- * State market: fixed prices against the game itself. The state buys only at a
- * hub (goods trucked to a market), at the hub price, and sells for more.
- */
-export const soloSellPrice = (_group: number, level: number) => hubPrice(level);
-export const soloBuyPrice = (_group: number, level: number) => hubPrice(level) * ECONOMY.stateMarkup;
+/** Solo market: fixed prices against the game itself. */
+const soloBase = (group: number, level: number) => 100 + group * level * 25;
+export const soloBuyPrice = (group: number, level: number) => Math.ceil(soloBase(group, level) * 2);
+export const soloSellPrice = (group: number, level: number) => Math.max(1, Math.floor(soloBase(group, level) * 0.7));
 export const soloCatalog = () =>
 	resources.map((r) => ({
 		name: r.name,

@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { boostedCost, businessBuildCost, canBuildSatellite, config, maxFactories, maxStorages, ruinCellOf, UNLOCK, unlocked, WORKSHOP_COST } from '@package/game';
+	import { boostedCost, businessBuildCost, canBuildSatellite, config, maxFactories, maxStorages, ruinCellOf, WORKSHOP_COST } from '@package/game';
 	import { sfx } from '#lib/sfx.ts';
 	import { get, post } from '#lib/api.ts';
 	import { game } from '#lib/game.svelte.ts';
@@ -42,7 +42,7 @@
 			title: 'Business',
 			icon: 'business0_stage1_friend',
 			price: cost(businessBuildCost()),
-			note: 'Earns money every minute, even while you are away. Upgrade it with money.',
+			note: 'Earns money every minute. Upgrade it with resources.',
 			ok: true
 		},
 		{
@@ -58,7 +58,7 @@
 			title: 'Factory',
 			icon: 'factory_friend',
 			price: cost(config.factoryCost),
-			note: `Makes goods to truck to a hub. ${count('factory')} of ${maxFactories(level)} built.`,
+			note: `Makes a resource. Markets appear nearby. ${count('factory')} of ${maxFactories(level)} built.`,
 			ok: count('factory') < maxFactories(level)
 		},
 		...[1, 2, 3].map((l) => ({
@@ -67,22 +67,19 @@
 			title: `Satellite ${'I'.repeat(l)}`,
 			icon: `satellite${l}_friend`,
 			price: cost(config.satelliteCosts[l - 1]),
-			note: !unlocked('satellite', level)
-				? `🔒 Opens at level ${UNLOCK.satellite}.`
-				: l === 1
+			note:
+				l === 1
 					? `Collects every business within ${config.satelliteRadius[0]} rings. Needs ${config.minBusinessPerSattelite} businesses per satellite.`
 					: `Collects through level ${l - 1} satellites around it.`,
-			ok: unlocked('satellite', level) && canBuildSatellite(count('business'), count('satellite'))
+			ok: canBuildSatellite(count('business'), count('satellite'))
 		})),
 		{
 			path: 'workshop',
 			title: 'Office',
 			icon: 'workshop_friend',
 			price: WORKSHOP_COST,
-			note: unlocked('office', level)
-				? 'Hires people with resources, to take over rival businesses and defend yours. One per player.'
-				: `🔒 Opens at level ${UNLOCK.office}: hire a team to take over rival businesses.`,
-			ok: unlocked('office', level) && count('workshop') < 1
+			note: 'Hires people with resources, to take over rival businesses and defend yours. One per player.',
+			ok: count('workshop') < 1
 		}
 	]);
 

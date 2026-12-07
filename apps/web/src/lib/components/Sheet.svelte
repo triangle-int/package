@@ -4,7 +4,6 @@
 	import Icon from './Icon.svelte';
 	import { viewport } from '#lib/viewport.svelte.ts';
 	import { hubs, hubTabsFor, type HubTab } from '#lib/hubs.ts';
-	import { featureOf, isOpen } from '#lib/unlocks.ts';
 	import { tutorial } from '#lib/tutorial.svelte.ts';
 	import { slidingTabs } from '#lib/tabs.ts';
 
@@ -165,8 +164,8 @@
 						aria-current={t.kind === game.panel?.kind ? 'page' : undefined}
 						onclick={() => pickTab(t)}
 					>
-						{t.label}{#if !isOpen(featureOf(t.kind))}&nbsp;🔒{/if}
-						{#if tabBadge(t) && isOpen(featureOf(t.kind))}<i>{tabBadge(t)}</i>{/if}
+						{t.label}
+						{#if tabBadge(t)}<i>{tabBadge(t)}</i>{/if}
 					</button>
 				{/each}
 			</nav>
