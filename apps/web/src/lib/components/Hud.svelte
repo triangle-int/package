@@ -7,6 +7,7 @@
 	import Gem from './Gem.svelte';
 	import Icon, { type IconName } from './Icon.svelte';
 	import SayBar from './SayBar.svelte';
+	import { hubOf, type Hub } from '#lib/hubs.ts';
 
 	import { onMount } from 'svelte';
 	import { walk } from '#lib/walk.svelte.ts';
@@ -20,20 +21,27 @@
 	const need = $derived(config.expreienceForLevel[me.level] ?? 0);
 	const progress = $derived(need ? Math.min(1, Math.max(0, me.experience / need)) : 1);
 
-	type Tab = { kind: 'travel' | 'inventory' | 'routes' | 'bazaar' | 'solo' | 'boosters'; icon: IconName; label: string };
+	// Four tabs. Cargo, Market and Social are hubs: their sheets have a row of tabs on top (hubs.ts).
+	type Tab = { kind: 'travel' | 'inventory' | 'bazaar' | 'letters'; hub: Hub | null; icon: IconName; label: string };
 	const tabs: Tab[] = [
-		{ kind: 'travel', icon: 'taxi', label: 'Travel' },
-		{ kind: 'inventory', icon: 'cargo', label: 'Cargo' },
-		{ kind: 'routes', icon: 'truck', label: 'Trucks' },
-		{ kind: 'bazaar', icon: 'market', label: 'Bazaar' },
-		{ kind: 'solo', icon: 'bank', label: 'State' },
-		{ kind: 'boosters', icon: 'bolt', label: 'Shop' }
+		{ kind: 'travel', hub: null, icon: 'taxi', label: 'Travel' },
+		{ kind: 'inventory', hub: 'cargo', icon: 'cargo', label: 'Cargo' },
+		{ kind: 'bazaar', hub: 'market', icon: 'market', label: 'Market' },
+		{ kind: 'letters', hub: 'social', icon: 'chat', label: 'Social' }
 	];
 	const active = $derived(game.panel?.kind);
+	const activeHub = $derived(hubOf(active));
+	const isOn = (t: Tab) => (t.hub ? activeHub === t.hub : active === t.kind);
+	// The tutorial points at a sheet; light up the dock tab that leads to it.
+	const isHint = (t: Tab) => !!tutorial.hint && !isOn(t) && (t.hub ? hubOf(tutorial.hint) === t.hub : tutorial.hint === t.kind);
+	const badge = (t: Tab) => (t.hub === 'market' ? game.contracts.length : t.hub === 'social' ? game.unread : 0);
 
-	function openTab(kind: Tab['kind']) {
-		if (kind === 'inventory' && active !== 'inventory') sfx.play('inventory');
-		game.open({ kind });
+	function openTab(t: Tab) {
+		// Tapping the tab of the hub you're in closes it, like the other tabs toggle their sheet.
+		if (isOn(t)) return game.close();
+		if (t.kind === 'inventory') sfx.play('inventory');
+		game.close();
+		game.open({ kind: t.kind });
 	}
 </script>
 
@@ -46,8 +54,11 @@
 		</span>
 	</button>
 	<span class="money" aria-label="Money">${num(me.money)}</span>
-	<span class="sep"></span>
-	<span class="gems" aria-label="Gems"><Gem size={15} /> {num(me.gems)}</span>
+	<button class="gems" onclick={() => game.open({ kind: 'boosters' })} aria-label="Gems, open the shop">
+		<Gem size={15} /> {num(me.gems)}
+		<b>+</b>
+		{#if game.boosters.size}<i>{game.boosters.size}</i>{/if}
+	</button>
 </div>
 
 {#if game.taxi && !game.travel}
@@ -118,31 +129,24 @@
 	<div class="offline glass"><i></i>Reconnecting...</div>
 {/if}
 
-<button class="recenter secondary" onclick={onRecenter} aria-label="Go to my character"><Icon name="locate" /></button>
+{#if game.offMe && !game.panel}
+	<button class="recenter secondary" onclick={onRecenter} aria-label="Go to my character"><Icon name="locate" /></button>
+{/if}
+
+{#if game.chatOpen && !game.panel}
+	<SayBar />
+{/if}
 
 {#if !game.panel}
-	{#if game.chatOpen}
-		<SayBar />
-	{:else}
-		<button class="talk secondary" onclick={() => (game.chatOpen = true)} aria-label="Talk"><Icon name="chat" /></button>
-		<button class="orders secondary" onclick={() => game.open({ kind: 'orders' })} aria-label="City orders">
-			<Icon name="flag" />
-			{#if game.contracts.length}<i>{game.contracts.length}</i>{/if}
-		</button>
-		<button class="mail secondary" onclick={() => game.open({ kind: 'letters' })} aria-label="Letters">
-			<Icon name="letter" />
-			{#if game.unread}<i>{game.unread}</i>{/if}
-		</button>
-		<button class="fighters secondary" onclick={() => game.open({ kind: 'fighters' })} aria-label="Team">👥</button>
-	{/if}
+	<a class="credit" href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">OSM</a>
 {/if}
 
 <nav class="dock glass" aria-label="Game menu">
 	{#each tabs as t (t.kind)}
-		<button class="tab" class:on={active === t.kind} class:hint={tutorial.hint === t.kind && active !== t.kind} onclick={() => openTab(t.kind)} aria-label={t.label}>
+		<button class="tab" class:on={isOn(t)} class:hint={isHint(t)} onclick={() => openTab(t)} aria-label={t.label}>
 			<Icon name={t.icon} />
 			<span>{t.label}</span>
-			{#if t.kind === 'boosters' && game.boosters.size}<i>{game.boosters.size}</i>{/if}
+			{#if badge(t)}<i>{badge(t)}</i>{/if}
 		</button>
 	{/each}
 </nav>
@@ -238,15 +242,44 @@
 		color: var(--c-amber-soft);
 	}
 	.gems {
+		position: relative;
 		display: inline-flex;
 		align-items: center;
 		gap: 5px;
+		min-height: 32px;
+		padding: 0 10px;
+		border-radius: var(--r-pill);
+		background: var(--c-well);
+		box-shadow: inset 0 0 0 1px var(--c-line);
 		color: var(--c-text);
 	}
-	.sep {
-		width: 1px;
-		height: 20px;
-		background: var(--c-line);
+	.gems b {
+		color: var(--c-amber);
+		font-weight: 700;
+	}
+	.gems i {
+		position: absolute;
+		top: -5px;
+		right: -5px;
+		min-width: 16px;
+		height: 16px;
+		border-radius: 8px;
+		background: var(--c-amber);
+		color: #000;
+		font-style: normal;
+		font-size: 10px;
+		font-weight: 700;
+		display: grid;
+		place-items: center;
+	}
+	.credit {
+		position: fixed;
+		left: 12px;
+		bottom: calc(var(--safe-bottom) + 84px);
+		font-size: 10px;
+		color: var(--c-text-3);
+		text-decoration: none;
+		z-index: 5;
 	}
 	.trip {
 		position: fixed;
@@ -300,66 +333,6 @@
 		display: grid;
 		place-items: center;
 		z-index: 5;
-	}
-	.talk {
-		position: fixed;
-		right: 10px;
-		bottom: calc(var(--safe-bottom) + 138px);
-		width: 44px;
-		height: 44px;
-		padding: 0;
-		display: grid;
-		place-items: center;
-		z-index: 5;
-	}
-	.orders {
-		position: fixed;
-		right: 10px;
-		bottom: calc(var(--safe-bottom) + 242px);
-		width: 44px;
-		height: 44px;
-		padding: 0;
-		display: grid;
-		place-items: center;
-		z-index: 5;
-	}
-	.mail {
-		position: fixed;
-		right: 10px;
-		bottom: calc(var(--safe-bottom) + 190px);
-		width: 44px;
-		height: 44px;
-		padding: 0;
-		display: grid;
-		place-items: center;
-		z-index: 5;
-	}
-	.fighters {
-		position: fixed;
-		right: 10px;
-		bottom: calc(var(--safe-bottom) + 294px);
-		width: 44px;
-		height: 44px;
-		padding: 0;
-		display: grid;
-		place-items: center;
-		z-index: 5;
-		font-size: 20px;
-	}
-	.orders i,
-	.mail i {
-		position: absolute;
-		top: -4px;
-		right: -4px;
-		min-width: 18px;
-		height: 18px;
-		box-sizing: border-box;
-		padding: 0 5px;
-		border-radius: var(--r-pill);
-		background: var(--c-amber);
-		color: #000;
-		font: 700 11px/18px var(--font);
-		font-style: normal;
 	}
 	.landed {
 		position: fixed;

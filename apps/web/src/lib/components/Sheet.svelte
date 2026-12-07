@@ -1,8 +1,10 @@
 <script lang="ts">
 	import type { Snippet } from 'svelte';
-	import { game } from '#lib/game.svelte.ts';
+	import { game, type Panel } from '#lib/game.svelte.ts';
 	import Icon from './Icon.svelte';
 	import { viewport } from '#lib/viewport.svelte.ts';
+	import { hubs, hubTabsFor, type HubTab } from '#lib/hubs.ts';
+	import { tutorial } from '#lib/tutorial.svelte.ts';
 
 	// `bare`: no title bar; a round close button floats above the sheet instead (the taxi screen).
 	let {
@@ -78,6 +80,19 @@
 		drag = null;
 	}
 
+	// A hub's sheets (Cargo, Market, Social) swap the title for the hub's tabs.
+	const hub = $derived(hubTabsFor(game.panel, game.history.length > 0));
+	const tabBadge = (t: HubTab) => (t.kind === 'orders' ? game.contracts.length : t.kind === 'letters' ? game.unread : 0);
+	function pickTab(t: HubTab) {
+		if (t.kind === game.panel?.kind) return;
+		if (t.kind === 'talk') {
+			game.close();
+			game.chatOpen = true;
+			return;
+		}
+		game.replace({ kind: t.kind } as Panel);
+	}
+
 	// With the keyboard open, sit on top of it: anchor to the visible area, not the layout viewport.
 	viewport.start();
 	const kb = $derived(viewport.keyboard);
@@ -129,7 +144,23 @@
 		{#if closable && game.history.length}
 			<button class="back secondary" onclick={() => game.back()}>Back</button>
 		{/if}
-		<h2>{title}</h2>
+		{#if hub}
+			<nav class="hub" aria-label={title}>
+				{#each hubs[hub] as t (t.kind)}
+					<button
+						class:on={t.kind === game.panel?.kind}
+						class:hint={tutorial.hint === t.kind && t.kind !== game.panel?.kind}
+						aria-current={t.kind === game.panel?.kind ? 'page' : undefined}
+						onclick={() => pickTab(t)}
+					>
+						{t.label}
+						{#if tabBadge(t)}<i>{tabBadge(t)}</i>{/if}
+					</button>
+				{/each}
+			</nav>
+		{:else}
+			<h2>{title}</h2>
+		{/if}
 		{#if closable}
 			<button class="icon secondary" onclick={() => game.close()} aria-label="Close"><Icon name="close" size={16} /></button>
 		{/if}
@@ -178,6 +209,56 @@
 		-webkit-background-clip: text;
 		background-clip: text;
 		color: transparent;
+	}
+	/* Hub tabs in place of the title: a pill track, the open one raised. */
+	.hub {
+		flex: 1;
+		min-width: 0;
+		display: flex;
+		gap: 2px;
+		padding: 3px;
+		border-radius: var(--r-pill);
+		background: var(--c-well);
+		box-shadow: inset 0 0 0 1px var(--c-line);
+	}
+	.hub button {
+		position: relative;
+		flex: 1;
+		min-width: 0;
+		min-height: 30px;
+		height: 30px;
+		padding: 0 var(--s-2);
+		border-radius: var(--r-pill);
+		background: none;
+		box-shadow: none;
+		color: var(--c-text-2);
+		font-size: 13px;
+		font-weight: 600;
+		white-space: nowrap;
+	}
+	.hub button.on {
+		background: var(--raised);
+		box-shadow: var(--raised-shadow);
+		color: var(--c-text);
+	}
+	.hub button.hint {
+		color: var(--c-amber);
+		box-shadow: inset 0 0 0 1px var(--c-amber);
+	}
+	.hub i {
+		position: absolute;
+		top: -4px;
+		right: 2px;
+		min-width: 16px;
+		height: 16px;
+		border-radius: 8px;
+		background: var(--c-amber);
+		color: #000;
+		font-style: normal;
+		font-size: 10px;
+		font-weight: 700;
+		display: grid;
+		place-items: center;
 	}
 	.back {
 		min-height: 34px;

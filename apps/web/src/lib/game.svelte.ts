@@ -129,6 +129,8 @@ class Game {
 	 */
 	sendPick = $state<SendPick | null>(null);
 	panel = $state<Panel | null>(null);
+	/** The camera is away from your character, so the locate button is worth showing. */
+	offMe = $state(false);
 	history: Panel[] = [];
 	toasts = $state<Toast[]>([]);
 	/** Bumped whenever something on the map changed, so open sheets can reload. */

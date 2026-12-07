@@ -184,7 +184,8 @@
 			// No double-tap zoom: taps collect businesses, and a quick second tap shouldn't zoom in.
 			doubleClickZoom: false,
 			minZoom: 1,
-			attributionControl: { compact: true }
+			// The credit is a small OSM link in the HUD instead of the round info button.
+			attributionControl: false
 		});
 		// The map's 'load' waits for every tile, so don't make the centre wait for it.
 		const c = map.getCenter();
@@ -484,6 +485,14 @@
 			loadAirports().catch(() => {});
 		});
 		map.on('moveend', onMove);
+		map.on('moveend', () => {
+			const t = game.travel;
+			const g = t ? travelPosition(t, Date.now()) : game.position;
+			if (!g) return void (game.offMe = false);
+			const me = map.project([g.lng, g.lat]);
+			const c = map.project(map.getCenter());
+			game.offMe = Math.hypot(me.x - c.x, me.y - c.y) > 120;
+		});
 		let lastTap = -Infinity;
 		map.on('click', (e) => {
 			// Choosing a delivery: taps pick from the highlighted buildings and do nothing else.
