@@ -152,14 +152,14 @@ class Game {
 
 	constructor() {
 		// While a trip is on, move the character and pick up the arrival a moment after it lands.
+		// The clock ticks every second for every countdown (trips, orders on their way, timers).
 		setInterval(() => {
+			this.now = Date.now();
 			if (this.me?.taxi) {
-				this.now = Date.now();
 				// The taxi gives up waiting: pick up the refund.
 				if (this.now > new Date(this.me.taxi.waitUntil).getTime() + 2000 && this.now % 5000 < 1000) this.loadMe().catch(() => {});
 			}
 			if (!this.travel) return;
-			this.now = Date.now();
 			if (this.now > this.travel.arrivesAt + 2000 && this.now % 5000 < 1000) this.loadMe().catch(() => {});
 		}, 1000);
 	}

@@ -10,6 +10,7 @@ import {
   type AirportRow,
   type CityRow,
   type Coords,
+  type DeliveryLeg,
   type MarketRow,
 } from "@package/game";
 import airportRows from "@package/game/airports.json";
@@ -24,6 +25,7 @@ import { addToBuilding, takeFromStorages } from "./inventory";
 import { onJob, schedule } from "./jobs";
 import { charge, credit, giveExperience, lockPlayer } from "./player";
 import { refresh } from "./sync";
+import { roadRoute } from "./router";
 import { playerNow } from "./travel";
 import type { Effects } from "./tx";
 
@@ -555,8 +557,18 @@ export async function myOrders(q: Q, playerId: string) {
     .where(eq(marketOrder.buyerId, playerId))
     .orderBy(desc(marketOrder.createdAt))
     .limit(40);
-  return rows.map(({ fromCity, ...r }) => ({ ...r, fromCityName: cityName(fromCity) }));
+  // Orders on the way get the road each truck leg drives, so the map can show it.
+  return Promise.all(
+    rows.map(async ({ fromCity, ...r }) => ({
+      ...r,
+      legs: r.arrived ? r.legs : await withRoads(r.legs as DeliveryLeg[]),
+      fromCityName: cityName(fromCity),
+    })),
+  );
 }
+
+const withRoads = (legs: DeliveryLeg[]) =>
+  Promise.all(legs.map(async (l) => (l.kind === "truck" ? { ...l, route: (await roadRoute(l.from, l.to))?.route ?? null } : l)));
 
 /** Your shop: listings with the going rate, and today's takings. */
 export async function myShop(q: Q, playerId: string) {
