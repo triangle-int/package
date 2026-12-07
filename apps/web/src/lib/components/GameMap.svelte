@@ -2,13 +2,13 @@
 	import { onMount, untrack } from 'svelte';
 	import { sfx } from '#lib/sfx.ts';
 	import * as maplibregl from 'maplibre-gl';
-	import { cellToBoundary, directedEdgeToBoundary, getDirectedEdgeDestination, gridDisk, originToDirectedEdges } from 'h3-js';
+	import { cellToBoundary, cellToLatLng, directedEdgeToBoundary, getDirectedEdgeDestination, gridDisk, gridDiskDistances, originToDirectedEdges } from 'h3-js';
 	import 'maplibre-gl/dist/maplibre-gl.css';
 	// Bundle MapLibre's worker so it loads from our own origin.
 	import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url';
-	import { airportAt, BUILD_RADIUS_M, BUBBLE_MS, HEAR_RADIUS_M, cellCenter, cellOf, TAXI_CLASSES, decodePath, distance, greatCircleLine, pathStops, pointAlong, travelHeading, travelPosition, type AirportRow, type Path } from '@package/game';
+	import { airportAt, BUILD_RADIUS_M, BUBBLE_MS, HEAR_RADIUS_M, config, cellCenter, cellOf, TAXI_CLASSES, decodePath, distance, greatCircleLine, pathStops, pointAlong, travelHeading, travelPosition, type AirportRow, type Path } from '@package/game';
 	import { game } from '#lib/game.svelte.ts';
-	import type { OnlinePlayer } from '#lib/types.ts';
+	import type { OnlinePlayer, SatelliteNode } from '#lib/types.ts';
 	import { midnightStyle } from '#lib/map/midnight.ts';
 	import { setPlacesMap } from '#lib/map/places.ts';
 	import { clock } from '#lib/format.ts';
@@ -262,6 +262,31 @@
 					'text-optional': true
 				},
 				paint: { 'text-color': '#ffd9a0', 'text-halo-color': 'rgba(0, 0, 0, 0.8)', 'text-halo-width': 1.2 }
+			});
+			// A satellite Collect: amber beams out to each satellite it triggers, then a pulse over the cells it reads.
+			map.addSource('sweep', { type: 'geojson', data: empty });
+			map.addLayer({
+				id: 'sweep-hex',
+				type: 'fill',
+				source: 'sweep',
+				filter: ['==', ['geometry-type'], 'Polygon'],
+				paint: { 'fill-color': '#ffb800', 'fill-opacity': ['get', 'o'] }
+			});
+			map.addLayer({
+				id: 'sweep-glow',
+				type: 'line',
+				source: 'sweep',
+				filter: ['==', ['geometry-type'], 'LineString'],
+				layout: { 'line-cap': 'round' },
+				paint: { 'line-color': '#ffb800', 'line-width': 8, 'line-blur': 5, 'line-opacity': 0.45 }
+			});
+			map.addLayer({
+				id: 'sweep-line',
+				type: 'line',
+				source: 'sweep',
+				filter: ['==', ['geometry-type'], 'LineString'],
+				layout: { 'line-cap': 'round' },
+				paint: { 'line-color': '#ffd9a0', 'line-width': 2.5 }
 			});
 			// The far view: every building as a dot of light; nearby ones merge into a brighter, bigger dot.
 			// It fades into the real icons as you zoom in.
@@ -698,6 +723,92 @@
 		}
 		return r;
 	}
+
+	// The satellite Collect animation, as in the original game: over SWEEP_MS each beam shoots from a
+	// satellite to the one it triggers (first half), then its tail follows it in (second half). As the
+	// beams land, the cells around every level 1 satellite light up and fade, ring by ring outwards.
+	const SWEEP_MS = 2200;
+	const ease = (t: number) => (t <= 0 ? 0 : t >= 1 ? 1 : t < 0.5 ? 2 * t * t : 1 - (-2 * t + 2) ** 2 / 2);
+	const clamp01 = (t: number) => Math.min(1, Math.max(0, t));
+	$effect(() => {
+		const sweep = game.satelliteSweep;
+		if (!ready || !sweep) return;
+		const beams: { from: [number, number]; to: [number, number] }[] = [];
+		// Cell -> its ring around the nearest level 1 satellite (1 = next to it).
+		const rings = new Map<string, number>();
+		const at = (cell: string): [number, number] => {
+			const [lat, lng] = cellToLatLng(cell);
+			return [lng, lat];
+		};
+		const reach = config.satelliteRadius[0];
+		const walk = (n: SatelliteNode) => {
+			if (n.level === 1) {
+				const disks = gridDiskDistances(n.cell, reach);
+				disks.forEach((ring, k) => {
+					if (k === 0) return;
+					for (const c of ring) if (!((rings.get(c) ?? Infinity) <= k)) rings.set(c, k);
+				});
+			}
+			for (const c of n.children ?? []) {
+				beams.push({ from: at(n.cell), to: at(c.cell) });
+				walk(c);
+			}
+		};
+		walk(sweep.tree);
+		const hexes = [...rings].map(([cell, ring]) => ({ shape: hexagon(cell), ring }));
+
+		// Bring the whole sweep into view if part of it is off screen.
+		const lngs = beams.flatMap((b) => [b.from[0], b.to[0]]).concat(at(sweep.tree.cell)[0]);
+		const lats = beams.flatMap((b) => [b.from[1], b.to[1]]).concat(at(sweep.tree.cell)[1]);
+		for (const h of hexes) {
+			const [lng, lat] = (h.shape.geometry.coordinates as [number, number][][])[0][0];
+			lngs.push(lng);
+			lats.push(lat);
+		}
+		const box = new maplibregl.LngLatBounds([Math.min(...lngs), Math.min(...lats)], [Math.max(...lngs), Math.max(...lats)]);
+		const view = map.getBounds();
+		if (!view.contains(box.getSouthWest()) || !view.contains(box.getNorthEast())) {
+			follow = false;
+			const inset = untrack(() => game.mapInset);
+			map.fitBounds(box, { padding: { top: 60, left: 30, right: 30, bottom: inset + 30 }, maxZoom: 16, duration: 600 });
+		}
+
+		const lerp = (a: [number, number], b: [number, number], t: number): [number, number] => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
+		// A lone level 1 satellite has no beams to wait for, so its pulse starts at once.
+		const delay = beams.length ? 0.5 : 0;
+		const step = (now: number) => {
+			const p = (now - sweep.at) / SWEEP_MS;
+			if (p >= delay + 0.5) {
+				source('sweep')?.setData(empty);
+				movers.delete(step);
+				return;
+			}
+			const head = ease(clamp01(p / 0.5));
+			const tail = ease(clamp01((p - 0.5) / 0.5));
+			const features: Feature[] = [];
+			if (head > tail)
+				for (const b of beams)
+					features.push({
+						type: 'Feature',
+						properties: {},
+						geometry: { type: 'LineString', coordinates: [lerp(b.from, b.to, tail), lerp(b.from, b.to, head)] }
+					});
+			// Each ring flashes up and back down over 20% of the sweep, the next one starting a little later.
+			for (const h of hexes) {
+				const start = delay + (0.25 * (h.ring - 1)) / Math.max(1, reach - 1);
+				const t = (p - start) / 0.2;
+				if (t <= 0 || t >= 1) continue;
+				const o = (t < 0.5 ? t * 2 : (1 - t) * 2) ** 2 * 0.55;
+				features.push({ ...h.shape, properties: { o } });
+			}
+			source('sweep')?.setData(fc(features));
+		};
+		movers.add(step);
+		return () => {
+			movers.delete(step);
+			source('sweep')?.setData(empty);
+		};
+	});
 
 	// Everything that moves registers here and is called once per animation frame.
 	const movers = new Set<(now: number) => void>();
