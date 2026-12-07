@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import { cellCenter, cellOf, cellsInRadius, config, decodePath, distance, encodePath, factoryUpgradeResources, pathLength, PLANE, resourcesOfLevel, type Path } from "@package/game";
 import { makeUser } from "./db";
 import { db } from "../src/db";
@@ -24,6 +24,7 @@ import { buildSnapshot } from "../src/game/live";
 import { playersInView } from "../src/game/presence";
 import { blockedIds, playerCard, report, resetChat, say, setBlock } from "../src/game/chat";
 import { playerReport } from "../src/db/schema";
+import { letterbox, letters, resetLetters, sendLetter } from "../src/game/letters";
 import { socketClosed, socketOpened } from "../src/game/events";
 
 const HOME = { lat: 42.8746, lng: 74.5698 }; // Bishkek
@@ -754,5 +755,41 @@ describe("players and talking on the map", () => {
     expect(rows.length).toBe(1);
     expect(rows[0].reason).toBe("abuse");
     expect(rows[0].said.map((l) => l.text)).toEqual(["😂"]);
+  });
+});
+
+describe("letters", () => {
+  test("a letter flies from you to them, shows in both letterboxes, and reads", async () => {
+    resetLetters();
+    const [a, b] = [await newPlayer(), await newPlayer()];
+    expect(await code(sendLetter(a, b, "hi"))).toBe("chatLevel");
+    await db.update(player).set({ level: 2 }).where(inArray(player.id, [a, b]));
+    await go(b, near(0.05)); // ~5.5 km away
+    const l = await sendLetter(a, b, "  Steel for $92?  ");
+    expect(l.text).toBe("Steel for $92?");
+    expect(l.from.id).toBe(a);
+    expect(l.toAt.lat).toBeCloseTo(HOME.lat + 0.05, 6);
+    expect(l.arrivesAt - l.sentAt).toBeGreaterThan(2500);
+    expect(l.arrivesAt - l.sentAt).toBeLessThanOrEqual(12_000);
+    expect(await code(sendLetter(a, b, "again"))).toBe("chatTooFast");
+    expect(await code(sendLetter(a, a, "me"))).toBe("ownPlayer");
+
+    // Still in the air: not unread yet. Landed: unread until opened.
+    expect((await letterbox(db, b)).unread).toBe(0);
+    await db.execute(sql`update letter set arrives_at = now() - interval '1 second'`);
+    const box = await letterbox(db, b);
+    expect(box.unread).toBe(1);
+    expect(box.threads[0].player.id).toBe(a);
+    expect(box.threads[0].last.text).toBe("Steel for $92?");
+    expect((await letterbox(db, a)).threads[0].last.mine).toBe(true);
+    const t = await letters(db, b, a);
+    expect(t.letters.map((x) => x.text)).toEqual(["Steel for $92?"]);
+    expect((await letterbox(db, b)).unread).toBe(0);
+
+    // Blocking stops letters both ways.
+    await inTx((tx) => setBlock(tx, b, a, true));
+    resetLetters();
+    expect(await code(sendLetter(a, b, "hello?"))).toBe("theyBlocked");
+    expect(await code(sendLetter(b, a, "hello?"))).toBe("youBlocked");
   });
 });

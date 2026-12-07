@@ -46,6 +46,7 @@ import { farView } from "./far";
 import { announce, playersInView } from "./presence";
 import { capture } from "../analytics";
 import { blockedIds, isReason, playerCard, report, say, setBlock } from "./chat";
+import { letterbox, letters, sendLetter } from "./letters";
 
 type Ctx = {
   req: Request;
@@ -204,6 +205,22 @@ export const gameRoutes = {
       },
       t("player_reported", (b) => ({ reason: b.reason })),
     ),
+  },
+  // Letters: private messages that fly across the map.
+  "/api/letters": { GET: read(({ user }) => letterbox(db, user.id)) },
+  "/api/letters/:pid": {
+    GET: read(({ user, params }) => letters(db, user.id, uuid(params.pid, "player"))),
+    POST: async (req: Request & { params?: Record<string, string> }): Promise<Response> => {
+      try {
+        const user = await requireUser(req);
+        if (!user) return json({ error: "unauthorized" }, 401);
+        const out = await sendLetter(user.id, uuid(req.params?.pid, "player"), (await body(req)).text);
+        capture(user.id, "letter_sent", {});
+        return json(out);
+      } catch (e) {
+        return errorResponse(e);
+      }
+    },
   },
   "/api/blocks": { GET: read(async ({ user }) => ({ ids: await blockedIds(db, user.id) })) },
   /** { quick: "hi" } or { text }: a bubble over your character. */

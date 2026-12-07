@@ -96,7 +96,8 @@
 		{/if}
 
 		<div class="actions">
-			<button class="grow" onclick={wave}>👋 Wave</button>
+			<button class="grow" onclick={() => game.open({ kind: 'letters', id })}>✉️ Letter</button>
+			<button class="secondary sq" onclick={wave} aria-label="Wave">👋</button>
 			<button class="secondary sq" onclick={() => game.open({ kind: 'shop', id })} aria-label="Shop">🏪</button>
 			{#if p.at}
 				<button class="secondary sq" onclick={() => game.open({ kind: 'travel', to: p!.at! })} aria-label="Go there">🚕</button>

@@ -82,6 +82,17 @@
 	</div>
 {/if}
 
+{#if game.landed && !game.panel}
+	{@const l = game.landed}
+	<button class="landed glass" onclick={() => ((game.landed = null), game.open({ kind: 'letters', id: l.from.id }))}>
+		<span class="ava"><img src={avatarImage(l.from.avatar)} alt="" /></span>
+		<span class="who">
+			<b>✉️ Letter from {l.from.nickname}</b>
+			<small>{l.text}</small>
+		</span>
+	</button>
+{/if}
+
 {#if !game.connected}
 	<div class="offline glass"><i></i>Reconnecting...</div>
 {/if}
@@ -93,6 +104,10 @@
 		<SayBar />
 	{:else}
 		<button class="talk secondary" onclick={() => (game.chatOpen = true)} aria-label="Talk"><Icon name="chat" /></button>
+		<button class="mail secondary" onclick={() => game.open({ kind: 'letters' })} aria-label="Letters">
+			<Icon name="letter" />
+			{#if game.unread}<i>{game.unread}</i>{/if}
+		</button>
 	{/if}
 {/if}
 
@@ -267,6 +282,64 @@
 		display: grid;
 		place-items: center;
 		z-index: 5;
+	}
+	.mail {
+		position: fixed;
+		right: 10px;
+		bottom: calc(var(--safe-bottom) + 190px);
+		width: 44px;
+		height: 44px;
+		padding: 0;
+		display: grid;
+		place-items: center;
+		z-index: 5;
+	}
+	.mail i {
+		position: absolute;
+		top: -4px;
+		right: -4px;
+		min-width: 18px;
+		height: 18px;
+		box-sizing: border-box;
+		padding: 0 5px;
+		border-radius: var(--r-pill);
+		background: var(--c-amber);
+		color: #000;
+		font: 700 11px/18px var(--font);
+		font-style: normal;
+	}
+	.landed {
+		position: fixed;
+		top: calc(var(--safe-top) + 68px);
+		left: 8px;
+		right: 8px;
+		max-width: 520px;
+		margin: 0 auto;
+		display: flex;
+		align-items: center;
+		gap: var(--s-3);
+		padding: 8px 12px 8px 8px;
+		border-radius: var(--r-md);
+		text-align: left;
+		color: var(--c-text);
+		z-index: 6;
+		animation: drop 0.25s ease-out;
+	}
+	.landed .who {
+		gap: 2px;
+	}
+	.landed small {
+		color: var(--c-text-2);
+		font-size: var(--t-sm);
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+	}
+	@keyframes drop {
+		from {
+			transform: translateY(-12px);
+			opacity: 0;
+		}
 	}
 	.dock {
 		position: fixed;
