@@ -1,15 +1,16 @@
 import { describe, expect, test } from "bun:test";
 import { and, eq, inArray, sql } from "drizzle-orm";
-import { cellCenter, cellOf, cellsInRadius, config, decodePath, distance, encodePath, factoryUpgradeResources, pathLength, PLANE, resourcesOfLevel, type Path } from "@package/game";
+import { cellCenter, cellOf, cellsInRadius, config, decodePath, distance, encodePath, CAVE, pathLength, upgraderUpgradeResources, UPGRADE_RATIO, PLANE, resourcesOfLevel, type Path } from "@package/game";
 import { makeUser } from "./db";
 import { db } from "../src/db";
 import { building, entity, inventoryItem, job, player, trade, truck } from "../src/db/schema";
 import { GameError } from "../src/http";
 import { createAccount, me, setLocation } from "../src/game/account";
 import { activateBooster, buyBooster } from "../src/game/boosters";
-import { buildBusiness, buildingsInView, buildFactory, buildGasStation, buildSatellite, buildStorage, getGasStation, removeBuilding } from "../src/game/buildings";
+import { buildBusiness, buildingsInView, buildUpgrader, buildGasStation, buildSatellite, buildStorage, getGasStation, removeBuilding } from "../src/game/buildings";
 import { collectBusiness, collectSatellite, upgradeBusiness } from "../src/game/business";
-import { getFactory, setFactoryResource, toggleFactory, upgradeFactory } from "../src/game/factory";
+import { getUpgrader, setRecipe, upgradeUpgrader } from "../src/game/upgrader";
+import { claimCave, getCave, spawnCaves, topUpCaves } from "../src/game/caves";
 import { addToBuilding } from "../src/game/inventory";
 import { drain } from "../src/game/jobs";
 import { addToTrade, buyTrade, itemOffers, listShops, myOrders, myShop, rateOrder, seedMarkets, setFollow, setTradePrice, shopProfile, soloBuy, soloSell } from "../src/game/markets";
@@ -64,6 +65,15 @@ async function newPlayer() {
   return id;
 }
 
+/** A cave of `res` owned by `id` at `at`, with `stock` already dug out. */
+async function ownCave(id: string, at: { lat: number; lng: number }, res = resourcesOfLevel(1)[0].name, stock = 1000) {
+  const [e] = await db.insert(entity).values({ kind: "cave", ownerId: id, ...placeAt(at) }).returning({ id: entity.id });
+  await db.insert(building).values({ id: e.id, resource: res, reserve: BigInt(CAVE.reserve), enabled: true });
+  await addToBuilding(db, e.id, res, stock);
+  return { id: e.id, resource: res };
+}
+const setLevel = (id: string, level: number) => db.update(player).set({ level }).where(eq(player.id, id));
+
 /** The ordered taxi has driven up to the player. */
 const taxiHere = (id: string) =>
   db
@@ -113,10 +123,16 @@ describe("buildings", () => {
     expect(await code(go(id, near(0.06)).then(() => inTx((tx, fx) => buildStorage(tx, fx, id, near(0.06)))))).toBe("tooManyStorages");
   });
 
-  test("a second factory needs a higher level", async () => {
+  test("the first upgrader unlocks at level 10, one more every 10 levels", async () => {
     const id = await newPlayer();
-    await go(id, near(0.5)).then(() => inTx((tx, fx) => buildFactory(tx, fx, id, near(0.5))));
-    expect(await code(go(id, near(0.51)).then(() => inTx((tx, fx) => buildFactory(tx, fx, id, near(0.51)))))).toBe("tooManyFactories");
+    const build = (at: { lat: number; lng: number }) => go(id, at).then(() => inTx((tx, fx) => buildUpgrader(tx, fx, id, at)));
+    expect(await code(build(near(0.5)))).toBe("tooManyUpgraders");
+    // Level 10 as shown (player.level counts from 0).
+    await setLevel(id, 9);
+    expect((await build(near(0.5))).kind).toBe("upgrader");
+    expect(await code(build(near(0.51)))).toBe("tooManyUpgraders");
+    await setLevel(id, 19);
+    expect((await build(near(0.51))).kind).toBe("upgrader");
   });
 
   test("concurrent spending can't overdraw", async () => {
@@ -176,44 +192,114 @@ describe("businesses and satellites", () => {
   });
 });
 
-describe("factories, trucks and jobs", () => {
-  test("factory production, upgrade, fee job", async () => {
+describe("caves, upgraders, trucks and jobs", () => {
+  test("caves: claimed on the spot, dig while owned, collapse when dug out and shipped", async () => {
     const id = await newPlayer();
     await setMoney(id, 1_000_000);
-    const f = await go(id, near(-0.5)).then(() => inTx((tx, fx) => buildFactory(tx, fx, id, near(-0.5))));
-    const res = resourcesOfLevel(1)[0].name;
-    await inTx((tx, fx) => setFactoryResource(tx, fx, id, f.id, res));
-    await db.update(building).set({ tickedAt: new Date(Date.now() - 10 * 60_000) }).where(eq(building.id, f.id));
-    const read = await db.transaction((tx) => getFactory(tx, f.id));
-    const stock = read.inventory.find((i) => i.name === res)!.count;
-    expect(stock).toBeGreaterThanOrEqual(BigInt(config.factoryStartResrources + config.factoryResourcesPerMinute[0] * 10 - 1));
+    const at = near(-0.5, 0.3);
+    const [c] = await inTx((tx) => spawnCaves(tx, 1, [{ name: "test", lat: at.lat, lng: at.lng, radiusM: 10 }]));
+    expect(c.kind).toBe("cave");
+    // Nobody owns it, so it digs nothing.
+    await db.update(building).set({ tickedAt: new Date(Date.now() - 60 * 60_000) }).where(eq(building.id, c.id));
+    expect((await db.transaction((tx) => getCave(tx, c.id))).inventory).toEqual([]);
 
-    const fee = await db.select().from(job).where(eq(job.key, `factory:${f.id}`));
-    expect(fee.length).toBe(1);
-    await db.update(job).set({ runAt: new Date(Date.now() - 1000) }).where(eq(job.key, `factory:${f.id}`));
-    const before = await money(id);
+    const far = near(-0.6, 0.3);
+    await go(id, far);
+    expect(await code(inTx((tx, fx) => claimCave(tx, fx, id, c.id)))).toBe("tooFarAway");
+    await go(id, at);
+    await inTx((tx, fx) => claimCave(tx, fx, id, c.id));
+    expect(await money(id)).toBe(1_000_000n - BigInt(CAVE.claimCost));
+    const other = await newPlayer();
+    await go(other, at);
+    expect(await code(inTx((tx, fx) => claimCave(tx, fx, other, c.id)))).toBe("caveTaken");
+
+    // Ten minutes of digging.
+    await db.update(building).set({ tickedAt: new Date(Date.now() - 10 * 60_000) }).where(eq(building.id, c.id));
+    const read = await db.transaction((tx) => getCave(tx, c.id));
+    const dug = read.inventory.find((i) => i.name === c.resource)!.count;
+    expect(dug).toBeGreaterThanOrEqual(BigInt(CAVE.perMinute * 10 - 1));
+    expect(read.reserve).toBe(BigInt(CAVE.reserve) - dug);
+
+    // Almost dug out: it stops at what's left, and shipping the last of it brings the cave down.
+    await db.update(building).set({ reserve: 5n, tickedAt: new Date(Date.now() - 60 * 60_000) }).where(eq(building.id, c.id));
+    const last = await db.transaction((tx) => getCave(tx, c.id));
+    const all = last.inventory.find((i) => i.name === c.resource)!.count;
+    expect(all).toBe(dug + 5n);
+    expect(last.reserve).toBe(0n);
+    const s = await go(id, near(-0.505, 0.3)).then(() => inTx((tx, fx) => buildStorage(tx, fx, id, near(-0.505, 0.3))));
+    const caves = async () => (await db.select({ n: sql<number>`count(*)::int` }).from(entity).where(eq(entity.kind, "cave")))[0].n;
+    const before = await caves();
+    await inTx((tx, fx) => sendTruck(tx, fx, id, { fromId: c.id, toId: s.id, type: 1, resource: c.resource!, count: Number(all) }));
+    expect((await db.select().from(entity).where(eq(entity.id, c.id))).length).toBe(0);
+    // Another one opened somewhere else.
+    expect(await caves()).toBe(before);
+  });
+
+  test("three caves at most, and the map is topped up to the target", async () => {
+    const id = await newPlayer();
+    await setMoney(id, 1_000_000);
+    for (let i = 0; i < CAVE.maxPerPlayer; i++) await ownCave(id, near(-0.7, 0.01 * i));
+    const at = near(-0.7, 0.2);
+    const [c] = await inTx((tx) => spawnCaves(tx, 1, [{ name: "test", lat: at.lat, lng: at.lng, radiusM: 10 }]));
+    await go(id, at);
+    expect(await code(inTx((tx, fx) => claimCave(tx, fx, id, c.id)))).toBe("tooManyCaves");
+
+    setPlayAreasForTest([{ name: "Moscow", lat: 55.752, lng: 37.6178, radiusM: 45_000 }]);
+    try {
+      const opened = await inTx((tx) => topUpCaves(tx));
+      expect(opened).toBeGreaterThan(CAVE.count * 0.9);
+      const placed = await db.select({ lat: entity.lat, lng: entity.lng }).from(entity).where(eq(entity.kind, "cave"));
+      const moscow = placed.filter((p) => distance(p, { lat: 55.752, lng: 37.6178 }) <= CAVE.spreadM + 200);
+      expect(moscow.length).toBeGreaterThanOrEqual(opened);
+      // Running it again opens nothing more.
+      expect(await inTx((tx) => topUpCaves(tx))).toBeLessThan(CAVE.count * 0.1);
+    } finally {
+      setPlayAreasForTest([]);
+    }
+  });
+
+  test("upgraders turn 3 of a tier into 1 of the next, counting from when goods arrive", async () => {
+    const id = await newPlayer();
+    await setMoney(id, 1_000_000);
+    await setLevel(id, 10);
+    const cave = await ownCave(id, near(-0.8), "wheel", 1000);
+    const u = await go(id, near(-0.805)).then(() => inTx((tx, fx) => buildUpgrader(tx, fx, id, near(-0.805))));
+    expect(await code(inTx((tx, fx) => setRecipe(tx, fx, id, u.id, "wheel")))).toBe("invalidRecipe");
+    expect(await code(inTx((tx, fx) => setRecipe(tx, fx, id, u.id, "motorized_wheelchair")))).toBe("recipeTierLocked");
+    await inTx((tx, fx) => setRecipe(tx, fx, id, u.id, "kick_scooter"));
+
+    // An hour idle with nothing to work on isn't banked.
+    await db.update(building).set({ tickedAt: new Date(Date.now() - 60 * 60_000) }).where(eq(building.id, u.id));
+    const sent = await inTx((tx, fx) => sendTruck(tx, fx, id, { fromId: cave.id, toId: u.id, type: 1, resource: "wheel", count: 300 }));
+    await db.update(job).set({ runAt: new Date(0) }).where(eq(job.key, `truck:${sent.truck.id}`));
     await drain();
-    expect(await money(id)).toBe(before - BigInt(config.factoryProductionCost[0]));
-    const [rescheduled] = await db.select().from(job).where(eq(job.key, `factory:${f.id}`));
-    expect(rescheduled.runAt.getTime()).toBeGreaterThan(Date.now() + 23 * 3600_000);
+    const fresh = await db.transaction((tx) => getUpgrader(tx, u.id));
+    expect(fresh.inventory.find((i) => i.name === "kick_scooter")?.count ?? 0n).toBeLessThan(5n);
 
-    // Upgrade with the three requested resources.
-    const s = await go(id, near(-0.55)).then(() => inTx((tx, fx) => buildStorage(tx, fx, id, near(-0.55))));
-    const need = factoryUpgradeResources(1);
-    for (const r of [f.upgrade1!, f.upgrade2!, f.upgrade3!]) await inTx((tx) => addToBuilding(tx, s.id, r, need));
-    const up = await inTx((tx, fx) => upgradeFactory(tx, fx, id, f.id));
+    // Ten minutes later: 31 a minute at level 1, never more than the wheels allow.
+    await db.update(building).set({ tickedAt: new Date(Date.now() - 10 * 60_000) }).where(eq(building.id, u.id));
+    const after = await db.transaction((tx) => getUpgrader(tx, u.id));
+    const made = after.inventory.find((i) => i.name === "kick_scooter")!.count;
+    const wheels = after.inventory.find((i) => i.name === "wheel")?.count ?? 0n;
+    expect(made).toBe(100n);
+    expect(wheels).toBe(0n);
+    expect(made * BigInt(UPGRADE_RATIO) + wheels).toBe(300n);
+
+    // Upgrade with the three requested goods from storages.
+    const s = await go(id, near(-0.81)).then(() => inTx((tx, fx) => buildStorage(tx, fx, id, near(-0.81))));
+    const need = upgraderUpgradeResources(1);
+    for (const r of [u.upgrade1!, u.upgrade2!, u.upgrade3!]) await inTx((tx) => addToBuilding(tx, s.id, r, need));
+    const up = await inTx((tx, fx) => upgradeUpgrader(tx, fx, id, u.id));
     expect(up.level).toBe(2);
-
-    await inTx((tx, fx) => toggleFactory(tx, fx, id, f.id, false));
-    expect((await db.select().from(job).where(eq(job.key, `factory:${f.id}`))).length).toBe(0);
+    // Goods it made go on by truck.
+    await inTx((tx, fx) => sendTruck(tx, fx, id, { fromId: u.id, toId: s.id, type: 1, resource: "kick_scooter", count: 100 }));
   });
 
   test("truck delivers to storage; to market it becomes a trade another player can buy", async () => {
     const seller = await newPlayer();
     await setMoney(seller, 1_000_000);
-    const f = await go(seller, near(1)).then(() => inTx((tx, fx) => buildFactory(tx, fx, seller, near(1))));
     const res = resourcesOfLevel(1)[0];
-    await inTx((tx, fx) => setFactoryResource(tx, fx, seller, f.id, res.name));
+    const f = await ownCave(seller, near(1), res.name);
     const s = await go(seller, near(1.05)).then(() => inTx((tx, fx) => buildStorage(tx, fx, seller, near(1.05))));
 
     const sent = await inTx((tx, fx) => sendTruck(tx, fx, seller, { fromId: f.id, toId: s.id, type: 1, resource: res.name, count: 50 }));
@@ -650,11 +736,9 @@ describe("road routes", () => {
     await setMoney(id, 1_000_000);
     const a = near(-1, 0.5);
     const b = near(-1.004, 0.506);
-    // Storage first: a new factory drops markets at random spots nearby.
     const s = await go(id, b).then(() => inTx((tx, fx) => buildStorage(tx, fx, id, b)));
-    const f = await go(id, a).then(() => inTx((tx, fx) => buildFactory(tx, fx, id, a)));
     const res = resourcesOfLevel(1)[0].name;
-    await inTx((tx, fx) => setFactoryResource(tx, fx, id, f.id, res));
+    const f = await ownCave(id, a, res);
     const sent = await withRouter(() => inTx((tx, fx) => sendTruck(tx, fx, id, { fromId: f.id, toId: s.id, type: 1, resource: res, count: 5 })));
     const path: Path = decodePath(sent.truck.route!);
     expect(path.length).toBe(3);
@@ -714,10 +798,8 @@ describe("gas stations", () => {
     const a = near(-3.1, 2.2);
     const b = near(-3.1, 2.23);
     const s = await go(id, b).then(() => inTx((tx, fx) => buildStorage(tx, fx, id, b)));
-    const f = await go(id, a).then(() => inTx((tx, fx) => buildFactory(tx, fx, id, a)));
     const res = resourcesOfLevel(1)[0].name;
-    await inTx((tx, fx) => setFactoryResource(tx, fx, id, f.id, res));
-    await addToBuilding(db, f.id, res, 100);
+    const f = await ownCave(id, a, res, 100);
     const o = { fromId: f.id, toId: s.id, type: 1, resource: res, count: 5 };
     const before = await db.transaction((tx) => quote(tx, id, o));
     expect(before.stations).toBe(0);
@@ -774,9 +856,10 @@ describe("public world", () => {
     const a = near(-2.37, 1.41);
     const b = near(-2.366, 1.416);
     const s = await go(id, b).then(() => inTx((tx, fx) => buildStorage(tx, fx, id, b)));
-    const f = await go(id, a).then(() => inTx((tx, fx) => buildFactory(tx, fx, id, a)));
-    const res = resourcesOfLevel(1)[0];
-    await inTx((tx, fx) => setFactoryResource(tx, fx, id, f.id, res.name));
+    await setLevel(id, 10);
+    const f = await go(id, a).then(() => inTx((tx, fx) => buildUpgrader(tx, fx, id, a)));
+    const res = resourcesOfLevel(2)[0];
+    await addToBuilding(db, f.id, res.name, 10);
     const sent = await inTx((tx, fx) => sendTruck(tx, fx, id, { fromId: f.id, toId: s.id, type: 1, resource: res.name, count: 5 }));
     const world = await buildSnapshot();
     expect(world.buildings.map((x) => x.id)).toEqual(expect.arrayContaining([s.id, f.id]));

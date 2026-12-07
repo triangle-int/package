@@ -110,7 +110,7 @@ export async function playerCard(q: Q, viewerId: string, id: string) {
     q
       .select({ n: count() })
       .from(entity)
-      .where(and(eq(entity.ownerId, id), inArray(entity.kind, ["business", "factory", "storage", "satellite"]))),
+      .where(and(eq(entity.ownerId, id), inArray(entity.kind, ["business", "upgrader", "storage", "satellite"]))),
     q.select({ n: count() }).from(entity).where(and(eq(entity.ownerId, id), eq(entity.kind, "truck"))),
     q
       .select({ n: count() })

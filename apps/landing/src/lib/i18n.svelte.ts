@@ -8,11 +8,11 @@ export type Lang = 'en' | 'ru';
 const en = {
 	title: 'Package: build a delivery empire on the real map',
 	description:
-		'A multiplayer tycoon on the real map of Moscow. Open businesses, run factories, send trucks down real roads and trade with other players. Watch the world live, right now.',
+		'A multiplayer tycoon on the real map of Moscow. Open businesses, dig caves for goods, send trucks down real roads and trade with other players. Watch the world live, right now.',
 	live: 'Live',
 	connecting: 'Connecting',
 	h1: 'Build a delivery empire on the real map',
-	lead: 'Open businesses on real streets, run factories, send trucks down real roads and trade with other players. Everything on this map is happening right now.',
+	lead: 'Open businesses on real streets, dig caves for goods, send trucks down real roads and trade with other players. Everything on this map is happening right now.',
 	play: 'Play in browser',
 	telegram: 'Play in Telegram',
 	free: 'Free to play. No download.',
@@ -21,7 +21,8 @@ const en = {
 	quiet: 'The world is just waking up. Be the first to build in your city.',
 	feed: {
 		business: 'New business',
-		factory: 'New factory',
+		cave: 'Cave claimed',
+		upgrader: 'New upgrader',
 		storage: 'New warehouse',
 		satellite: 'New satellite',
 		market: 'New market',
@@ -70,11 +71,11 @@ const en = {
 const ru: typeof en = {
 	title: 'Package: построй империю доставки на настоящей карте',
 	description:
-		'Многопользовательский тайкун на настоящей карте Москвы. Открывай бизнесы, запускай заводы, отправляй грузовики по настоящим дорогам и торгуй с другими игроками. Смотри, что происходит прямо сейчас.',
+		'Многопользовательский тайкун на настоящей карте Москвы. Открывай бизнесы, добывай товары в пещерах, отправляй грузовики по настоящим дорогам и торгуй с другими игроками. Смотри, что происходит прямо сейчас.',
 	live: 'В эфире',
 	connecting: 'Подключение',
 	h1: 'Построй империю доставки на настоящей карте',
-	lead: 'Открывай бизнесы на реальных улицах, запускай заводы, отправляй грузовики по настоящим дорогам и торгуй с другими игроками. Все, что на этой карте, происходит прямо сейчас.',
+	lead: 'Открывай бизнесы на реальных улицах, добывай товары в пещерах, отправляй грузовики по настоящим дорогам и торгуй с другими игроками. Все, что на этой карте, происходит прямо сейчас.',
 	play: 'Играть в браузере',
 	telegram: 'Играть в Telegram',
 	free: 'Бесплатно. Без скачивания.',
@@ -83,7 +84,8 @@ const ru: typeof en = {
 	quiet: 'Мир только просыпается. Построй первый бизнес в своем городе.',
 	feed: {
 		business: 'Новый бизнес',
-		factory: 'Новый завод',
+		cave: 'Пещера занята',
+		upgrader: 'Новый апгрейдер',
 		storage: 'Новый склад',
 		satellite: 'Новый спутник',
 		market: 'Новый рынок',

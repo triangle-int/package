@@ -76,13 +76,14 @@ export const booster = pgTable(
   (t) => [uniqueIndex("booster_player_type_idx").on(t.playerId, t.type)],
 ).enableRLS();
 
-export const STATIC_KINDS = ["business", "factory", "storage", "satellite", "market", "gas_station"] as const;
+export const STATIC_KINDS = ["business", "upgrader", "cave", "storage", "satellite", "market", "gas_station"] as const;
 /**
  * The partial-index predicate for one-building-per-cell; ON CONFLICT clauses must repeat it.
- * It still names the removed "workshop" kind: changing the predicate would break ON CONFLICT on
- * the server still running during a deploy, and no workshop rows are left, so it does no harm.
+ * It still names the removed "factory" and "workshop" kinds: the server still running during a
+ * deploy repeats the old list, which must stay a subset of this one so its ON CONFLICT still
+ * finds the index. No rows of those kinds are left, so they do no harm.
  */
-export const STATIC_KINDS_SQL = sql.raw(`kind in (${[...STATIC_KINDS, "workshop"].map((k) => `'${k}'`).join(", ")})`);
+export const STATIC_KINDS_SQL = sql.raw(`kind in (${[...STATIC_KINDS, "factory", "workshop"].map((k) => `'${k}'`).join(", ")})`);
 /** "taxi": one you ordered, driving to pick you up (see travel.ts). */
 export type EntityKind = (typeof STATIC_KINDS)[number] | "truck" | "player" | "taxi";
 
@@ -150,14 +151,16 @@ export const building = pgTable("building", {
   upgrade3: text("upgrade3"),
   enabled: boolean("enabled").notNull().default(false),
   commission: real("commission"),
-  /** Business: last collection. Factory: production counted up to here. */
+  /** Business: last collection. Cave, upgrader: work counted up to here. */
   tickedAt: ts("ticked_at").notNull().defaultNow(),
+  /** Cave: units still in the ground. */
+  reserve: money("reserve"),
   paidAt: ts("paid_at").notNull().defaultNow(),
   turnedOffAt: ts("turned_off_at").notNull().defaultNow(),
 }).enableRLS();
 
 /**
- * Stock held in a building (factory output, storage contents), or by a player
+ * Stock held in a building (cave and upgrader goods, storage contents), or by a player
  * at the markets (`playerId` set, `entityId` null): bought trades wait there
  * until a truck brings them to a storage.
  */
@@ -328,7 +331,7 @@ export const truck = pgTable(
 
 /**
  * Durable job queue (replaces the old in-memory timers): truck arrivals,
- * factory fees, scheduled deliveries. `key` dedupes recurring jobs.
+ * scheduled deliveries. `key` dedupes recurring jobs.
  */
 export const job = pgTable(
   "job",

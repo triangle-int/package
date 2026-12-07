@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { boostedCost, businessBuildCost, canBuildSatellite, config, maxFactories, maxStorages, ruinCellOf, GAS_STATION_COST, GAS_REACH_M, gasPercent } from '@package/game';
+	import { boostedCost, businessBuildCost, canBuildSatellite, config, maxUpgraders, maxStorages, UPGRADE_RATIO, ruinCellOf, GAS_STATION_COST, GAS_REACH_M, gasPercent } from '@package/game';
 	import { sfx } from '#lib/sfx.ts';
 	import { get, post } from '#lib/api.ts';
 	import { game } from '#lib/game.svelte.ts';
@@ -54,12 +54,15 @@
 			ok: count('storage') < maxStorages(level)
 		},
 		{
-			path: 'factory',
-			title: 'Factory',
+			path: 'upgrader',
+			title: 'Upgrader',
 			icon: 'factory_friend',
 			price: cost(config.factoryCost),
-			note: `Makes a resource. Markets appear nearby. ${count('factory')} of ${maxFactories(level)} built.`,
-			ok: count('factory') < maxFactories(level)
+			note:
+				maxUpgraders(level) === 0
+					? `Turns ${UPGRADE_RATIO} goods into 1 of the next tier. Your first one unlocks at level ${config.levelsForNextFactory}.`
+					: `Turns ${UPGRADE_RATIO} goods into 1 of the next tier. ${count('upgrader')} of ${maxUpgraders(level)} built.`,
+			ok: count('upgrader') < maxUpgraders(level)
 		},
 		...[1, 2, 3].map((l) => ({
 			path: 'satellite',
@@ -107,7 +110,7 @@
 		if (b) {
 			game.close();
 			game.loadMap().catch(() => {});
-			if (b.kind === 'factory') game.open({ kind: 'building', id: b.id, type: 'factory' });
+			if (b.kind === 'upgrader') game.open({ kind: 'building', id: b.id, type: 'upgrader' });
 		}
 	}
 </script>

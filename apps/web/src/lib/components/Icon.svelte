@@ -14,6 +14,7 @@
 		trend: '📈',
 		tag: '🏷️',
 		factory: '🏭',
+		cave: '⛏️',
 		close: '✖️',
 		check: '✔️',
 		updown: '↕️',

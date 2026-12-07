@@ -48,10 +48,12 @@
 			? (b.name ?? 'Market')
 			: b.kind === 'storage'
 				? `Storage ${b.level + 1}`
-				: b.resource
-					? `${itemLabel(b.resource).replace(/^./, (c) => c.toUpperCase())} factory`
-					: 'Idle factory';
-	const icon = (b: Building) => (b.kind === 'factory' && b.resource ? emoji(b.resource) : '');
+				: b.kind === 'cave'
+					? `${itemLabel(b.resource ?? '').replace(/^./, (c) => c.toUpperCase())} cave`
+					: b.resource
+						? `${itemLabel(b.resource).replace(/^./, (c) => c.toUpperCase())} upgrader`
+						: 'Idle upgrader';
+	const icon = (b: Building) => ((b.kind === 'cave' || b.kind === 'upgrader') && b.resource ? emoji(b.resource) : '');
 
 	// Where each building is: its city, worked out once the city list has loaded.
 	const cityOf = $derived.by(() => {
@@ -124,7 +126,7 @@
 			stockReady = true;
 			return;
 		}
-		const path = f.kind === 'factory' ? `/api/factory/${f.id}` : `/api/storage/${f.id}`;
+		const path = f.kind === 'cave' || f.kind === 'upgrader' ? `/api/${f.kind}/${f.id}` : `/api/storage/${f.id}`;
 		get<{ inventory: Stack[] }>(path).then(
 			(d) => {
 				if (from !== f) return;
@@ -139,7 +141,7 @@
 	const sendable = $derived(
 		stock.filter((i) => {
 			const item = itemByName.get(i.name);
-			return !to || to.kind !== 'market' || item?.type === 'resource';
+			return !to || (to.kind !== 'market' && to.kind !== 'upgrader') || item?.type === 'resource';
 		})
 	);
 	$effect(() => {
@@ -291,7 +293,7 @@
 			{#if options.length === 0}
 				<p class="muted">
 					{slot === 'from'
-						? 'Nothing can be sent from here yet. Build a factory or a storage first.'
+						? 'Nothing can be sent from here yet. Claim a cave on the map or build a storage first.'
 						: 'Nowhere to send this. Build a storage, or pick a market on the map.'}
 				</p>
 			{:else}

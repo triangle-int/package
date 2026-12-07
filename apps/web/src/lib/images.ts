@@ -15,6 +15,9 @@ export function buildingIcon(b: Pick<Building, 'kind' | 'level' | 'tickedAt'> & 
 			return `satellite${b.level}_${side}`;
 		case 'market':
 			return `market_${b.level}`;
+		// The upgrader took the factory's place, and its art.
+		case 'upgrader':
+			return `factory_${side}`;
 		default:
 			return `${b.kind}_${side}`;
 	}

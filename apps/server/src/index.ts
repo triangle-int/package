@@ -14,13 +14,14 @@ import { saveSubscription, vapidPublicKey } from "./push";
 import { setupBot } from "./telegram/bot";
 import { telegramRoutes } from "./telegram/routes";
 // Job handlers register themselves on import.
-import "./game/factory";
+import "./game/upgrader";
 import "./game/trucks";
 import "./game/travel";
 import "./game/markets";
 import { ensureContractJob } from "./game/contracts";
 import { ensureSeasonJob } from "./game/season";
 import { seedMarkets } from "./game/markets";
+import { topUpCaves } from "./game/caves";
 import { inTx } from "./game/tx";
 
 const port = Number(process.env.PORT ?? 3000);
@@ -153,6 +154,10 @@ attachServer(server as any);
 if (process.env.JOBS !== "off") {
   // Markets at their real places (markets.json); old markets' goods move to the nearest one.
   await inTx((tx) => seedMarkets(tx)).catch((e) => console.error("[markets] seeding failed", e));
+  // Caves appear by themselves: keep the play area stocked.
+  await inTx((tx) => topUpCaves(tx))
+    .then((n) => n && console.log(`[caves] opened ${n} new caves`))
+    .catch((e) => console.error("[caves] top-up failed", e));
   // City orders every hour, and the weekly season payout.
   await inTx(async (tx) => {
     await ensureContractJob(tx);

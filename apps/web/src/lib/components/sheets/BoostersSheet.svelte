@@ -53,7 +53,7 @@
 		[BOOSTER.priceDecrease]: {
 			stat: `-${Math.round((1 - config.boosterPriceDecreaseFactor) * 100)}%`,
 			title: 'Costs',
-			text: 'Shipping, building, upgrades and factory fees',
+			text: 'Shipping, building and upgrades',
 			color: '#4ade80',
 			icon: 'tag'
 		},
@@ -66,8 +66,8 @@
 		},
 		[BOOSTER.factoryProduction]: {
 			stat: `x${config.boosterFactoryFactor}`,
-			title: 'Factory output',
-			text: 'Factories produce faster',
+			title: 'Caves and upgraders',
+			text: 'Caves dig and upgraders work faster',
 			color: '#ff8fb1',
 			icon: 'factory'
 		}

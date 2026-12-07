@@ -53,7 +53,7 @@
 		if (s < 86400) return `${Math.floor(s / 3600)}${t.hour}`;
 		return `${Math.floor(s / 86400)}${t.day}`;
 	}
-	const KIND_ICON: Record<string, string> = { business: '🏪', factory: '🏭', storage: '🏬', satellite: '🛰️', market: '🛒' };
+	const KIND_ICON: Record<string, string> = { business: '🏪', cave: '⛏️', upgrader: '🏭', storage: '🏬', satellite: '🛰️', market: '🛒' };
 	function line(item: FeedItem) {
 		switch (item.type) {
 			case 'built':

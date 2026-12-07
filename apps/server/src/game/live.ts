@@ -51,7 +51,7 @@ async function seedFeed() {
     .select({ kind: entity.kind, level: entity.level, lat: entity.lat, lng: entity.lng, at: entity.createdAt, nickname: player.nickname })
     .from(entity)
     .innerJoin(player, eq(player.id, entity.ownerId))
-    .where(inArray(entity.kind, ["business", "factory", "storage", "satellite"]))
+    .where(inArray(entity.kind, ["business", "upgrader", "storage", "satellite"]))
     .orderBy(desc(entity.id))
     .limit(12);
   const items = rows.map((r) => ({ type: "built" as const, ...r, at: r.at.getTime(), ...placeName(r) }));
@@ -128,7 +128,7 @@ async function stats() {
     db
       .select({ n: count() })
       .from(entity)
-      .where(inArray(entity.kind, ["business", "factory", "storage", "satellite"])),
+      .where(inArray(entity.kind, ["business", "upgrader", "storage", "satellite"])),
   ]);
   return { players: players.n, online: onlinePlayers().size, buildings: buildings.n };
 }
