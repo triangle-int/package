@@ -63,20 +63,10 @@ export const businessMaxLevel = config.businessCosts.length;
 export const businessUpgradeResources = (level: number) => config.businessCosts[level];
 export const businessMoneyPerMinute = (level: number) => config.businessMoneyPerMinute[level - 1];
 
-/** Tax on business income, from the owner's business count and average level. */
-export function businessTax(count: number, averageLevel: number) {
-	if (count === 0) return 0;
-	return Math.max(
-		0,
-		(count * config.businessCountMultiplier - averageLevel * config.businessAverageMultiplier) *
-			config.businessTaxMultiplier
-	);
-}
-
 /** Money a business has accumulated since `since`, capped at 12 hours. */
-export function businessIncome(level: number, since: number, now: number, tax: number, b: ActiveBoosters) {
+export function businessIncome(level: number, since: number, now: number, b: ActiveBoosters) {
 	const minutes = Math.min((now - since) / 60_000, config.businessFarmLimitHourds * 60);
-	return Math.floor(boostedIncome(b, businessMoneyPerMinute(level) * minutes * (1 - tax)));
+	return Math.floor(boostedIncome(b, businessMoneyPerMinute(level) * minutes));
 }
 
 /** Resource level the next upgrade of a business at `currentLevel` asks for (one level per 10 business levels). */

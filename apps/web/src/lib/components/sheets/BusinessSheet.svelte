@@ -18,7 +18,7 @@
 	import DefenseCard from '../fights/DefenseCard.svelte';
 
 	let { id }: { id: number } = $props();
-	let data = $state<{ business: Building; owner: Owner; tax: number } | null>(null);
+	let data = $state<{ business: Building; owner: Owner } | null>(null);
 	let now = $state(Date.now());
 
 	$effect(() => {
@@ -36,7 +36,7 @@
 	const likelyMine = $derived(!known || known.ownerId === game.me?.id);
 	const mine = $derived(!!b && b.ownerId === game.me?.id);
 	const since = $derived(b ? new Date(b.tickedAt).getTime() : 0);
-	const ready = $derived(b && data ? businessIncome(b.level, since, now, data.tax, game.boosters) : 0);
+	const ready = $derived(b && data ? businessIncome(b.level, since, now, game.boosters) : 0);
 	const capIn = $derived(config.businessFarmLimitHourds * 3600 - (now - since) / 1000);
 	const need = $derived(b ? boostedCost(game.boosters, businessUpgradeResources(b.level) ?? 0) : 0);
 	const have = $derived(
@@ -75,12 +75,11 @@
 <!-- While it loads, the same layout holds skeletons, so nothing jumps when the data comes in. -->
 <Sheet title="Business" more={extra}>
 	{#if !b || !data}
-		<div class="stats"><span class="sk t">Level 1</span><span class="sk t">$1,000/min</span><span class="sk t">Tax 10%</span></div>
+		<div class="stats"><span class="sk t">Level 1</span><span class="sk t">$1,000/min</span></div>
 	{:else}
 		<div class="stats">
 			<span>Level <b>{b.level}</b>{b.level >= businessMaxLevel ? ' (max)' : ''}</span>
 			<span>${num(businessMoneyPerMinute(b.level))}/min</span>
-			<span>Tax {Math.round(data.tax * 100)}%</span>
 		</div>
 	{/if}
 	{#if b && data ? !mine : !likelyMine}

@@ -79,7 +79,7 @@ export function api(url: string): unknown {
 	if ((m = p.match(/^\/api\/business\/(\d+)\/collect$/))) return { money: 100 };
 	if ((m = p.match(/^\/api\/business\/(\d+)$/))) {
 		const b = buildings.find((x) => x.id === +m![1])!;
-		return { business: b, owner: b.owner, tax: 0.1 };
+		return { business: b, owner: b.owner };
 	}
 	if ((m = p.match(/^\/api\/factory\/(\d+)$/))) {
 		const b = buildings.find((x) => x.id === +m![1])!;

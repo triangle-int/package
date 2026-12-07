@@ -145,7 +145,7 @@ describe("businesses and satellites", () => {
     await db.update(building).set({ tickedAt: new Date(Date.now() - 24 * 3600_000) }).where(eq(building.id, b.id));
     const before = await money(id);
     const { money: earned } = await inTx((tx, fx) => collectBusiness(tx, fx, id, b.id));
-    // 1/min at level 1, 12h cap, tax 0.005 for one level-1 business... (0.5 - 2) clamps to 0.
+    // 1/min at level 1, 12h cap, no tax.
     expect(earned).toBe(config.businessMoneyPerMinute[0] * 12 * 60);
     expect(await money(id)).toBe(before + BigInt(earned));
   });
