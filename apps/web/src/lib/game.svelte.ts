@@ -2,7 +2,7 @@ import { areasForView, BOOSTER, inPlayArea, type PlayArea, decodePath, pathStops
 import { supabase } from './auth';
 import { ApiError, get, post } from './api';
 import { errorText } from './errors';
-import type { Building, Kind, Me, OnlinePlayer, Truck } from './types';
+import type { Building, Kind, Me, OnlinePlayer, SatelliteNode, Truck } from './types';
 import { sfx, type Sound } from './sfx';
 import { setPlayer } from './analytics';
 
@@ -37,6 +37,8 @@ class Game {
 	players = $state<OnlinePlayer[]>([]);
 	/** Pixels at the bottom of the screen covered by UI, so the map centres above them. */
 	mapInset = $state(0);
+	/** The last satellite Collect, played on the map as beams to each satellite and a pulse over its area. */
+	satelliteSweep = $state<{ tree: SatelliteNode; at: number } | null>(null);
 	/** Centre of the map view (new players start here). */
 	center = $state<{ lat: number; lng: number } | null>(null);
 	/** Set to move the map somewhere (the city picker on the create-player screen). */
