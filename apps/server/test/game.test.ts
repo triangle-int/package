@@ -505,7 +505,7 @@ describe("travel", () => {
     expect(await money(id)).toBe(before);
   });
 
-  test("other online players see your walk live; a GPS spot only as its coarse cell", async () => {
+  test("other online players see your walk live, at your exact spot", async () => {
     const [me1, other] = [await newPlayer(), await newPlayer()];
     const box = { minLng: HOME.lng - 0.05, minLat: HOME.lat - 0.05, maxLng: HOME.lng + 0.05, maxLat: HOME.lat + 0.05 };
     const sock = (userId: string) => ({ data: { userId }, subscribe() {}, unsubscribe() {} }) as any;
@@ -524,14 +524,6 @@ describe("travel", () => {
       const [there] = await playersInView(db, me1, box);
       expect(there.trip).toBeNull();
       expect(there.lat).toBeCloseTo(to.lat, 6);
-      // GPS: a real place, so only the coarse cell, and walks from it stay hidden.
-      await inTx((tx) => setLocation(tx, other, near(0.0123, 0.0045)));
-      const [gps] = await playersInView(db, me1, box);
-      expect(gps.lat).not.toBeCloseTo(HOME.lat + 0.0123, 5);
-      await inTx((tx, fx) => travel(tx, fx, other, { mode: "walk", to: near(0.02) }));
-      const [hidden] = await playersInView(db, me1, box);
-      expect(hidden.trip).toBeNull();
-      expect(hidden.lat).toBe(gps.lat);
     } finally {
       socketClosed(ws);
     }

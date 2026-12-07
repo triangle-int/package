@@ -1,19 +1,15 @@
 import { and, eq, gt, inArray, ne, or, sql, type SQL } from "drizzle-orm";
-import { areaOf, decodePath, greatCircleLine, publicSpot, type Coords, type TravelMode } from "@package/game";
+import { areaOf, decodePath, greatCircleLine, type Coords, type TravelMode } from "@package/game";
 import { db, type Q } from "../db";
 import { entity, job, player } from "../db/schema";
-import { entityCols, inBox, routeInBox, type Bounds } from "./entities";
+import { inBox, routeInBox, type Bounds } from "./entities";
 import { onlinePlayers, toAreaIds } from "./events";
 
 /**
  * Other players on the map, live. A player shows while they have the game open:
  * standing on their spot, or moving along their walk, taxi ride or flight, which
- * clients play back from the route and times (like trucks).
- *
- * Spots picked in the game are game places, so they show exactly. A spot from the
- * phone's GPS (`entity.gps`) is a real place: it shows only as the centre of its
- * coarse cell (res 9, ~350 m), and trips that start there stay hidden, except
- * flights (they leave from an airport).
+ * clients play back from the route and times (like trucks). Exact positions: players
+ * only move in the game, so a spot is a game place.
  */
 export type PlayerTrip = { mode: TravelMode; from: Coords; to: Coords; route: string | null; departsAt: number; arrivesAt: number };
 export type PlayerSpot = { id: string; avatar: string; lat: number; lng: number; trip: PlayerTrip | null };
@@ -31,8 +27,6 @@ async function spots(q: Q, where: SQL | undefined): Promise<PlayerSpot[]> {
       avatar: player.avatar,
       lat: entity.lat,
       lng: entity.lng,
-      cell: entityCols.cell,
-      gps: entity.gps,
       toLat: entity.toLat,
       toLng: entity.toLng,
       route: entity.route,
@@ -49,7 +43,7 @@ async function spots(q: Q, where: SQL | undefined): Promise<PlayerSpot[]> {
     const mode: TravelMode = r.mode === "walk" || r.mode === "plane" ? r.mode : "taxi";
     const moving = r.arrivesAt && r.arrivesAt.getTime() > now && r.departsAt && r.toLat != null && r.toLng != null;
     const trip: PlayerTrip | null =
-      moving && (!r.gps || mode === "plane")
+      moving
         ? {
             mode,
             from: { lat: r.lat, lng: r.lng },
@@ -59,8 +53,7 @@ async function spots(q: Q, where: SQL | undefined): Promise<PlayerSpot[]> {
             arrivesAt: r.arrivesAt!.getTime(),
           }
         : null;
-    const at = r.gps && !trip ? publicSpot(r.cell) : { lat: r.lat, lng: r.lng };
-    return { id: r.id, avatar: r.avatar, ...at, trip };
+    return { id: r.id, avatar: r.avatar, lat: r.lat, lng: r.lng, trip };
   });
 }
 

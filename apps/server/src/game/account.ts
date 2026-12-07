@@ -83,8 +83,7 @@ export async function setLocation(tx: Tx, userId: string, at: { lat: number; lng
     if (metres >= config.anicheatMinDistance && metres / seconds >= config.anicheatMaxSpeed)
       console.warn(`[anticheat] ${p.nickname} moved ${Math.round(metres)} m in ${Math.round(seconds)} s`);
   }
-  // A real place: others only see its coarse cell (see presence.ts).
-  const values = { ...pointAt(at), gps: true, updatedAt: new Date() };
+  const values = { ...pointAt(at), updatedAt: new Date() };
   if (prev) await tx.update(entity).set(values).where(eq(entity.id, prev.id));
   else await tx.insert(entity).values({ kind: "player", ownerId: p.id, ...values });
 }

@@ -208,8 +208,7 @@ async function startTrip(
   const arrivesAt = new Date(now.getTime() + quote.seconds * 1000);
   await tx
     .update(entity)
-    // A flight leaves from an airport: no longer a GPS spot.
-    .set({ ...(from ? { ...pointAt(from), gps: false } : {}), ...routeTo(from ?? here, to, road), departsAt, arrivesAt, updatedAt: now })
+    .set({ ...(from ? pointAt(from) : {}), ...routeTo(from ?? here, to, road), departsAt, arrivesAt, updatedAt: now })
     .where(eq(entity.id, here.id));
   await schedule(tx, "playerArrive", arriveKey(here.id), arrivesAt, { entityId: here.id, place, mode: quote.mode });
   fx.push(() => refresh(p.id));
@@ -269,8 +268,7 @@ onJob("playerArrive", async (tx, fx, { entityId, place, mode }) => {
   if (!e || e.toLat == null || e.toLng == null) return;
   await tx
     .update(entity)
-    // Arrived where they chose in the game: a game place, not a GPS one.
-    .set({ ...pointAt({ lat: e.toLat, lng: e.toLng }), ...noRoute, gps: false, updatedAt: new Date() })
+    .set({ ...pointAt({ lat: e.toLat, lng: e.toLng }), ...noRoute, updatedAt: new Date() })
     .where(eq(entity.id, e.id));
   const ownerId = e.ownerId!;
   fx.push(() => refresh(ownerId));
