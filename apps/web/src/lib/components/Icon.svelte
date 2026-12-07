@@ -21,7 +21,8 @@
 		sound: '🔊',
 		muted: '🔇',
 		news: '📣',
-		back: '⬅️'
+		back: '⬅️',
+		chat: '💬'
 	} as const;
 	export type IconName = keyof typeof emoji;
 	export { emoji };

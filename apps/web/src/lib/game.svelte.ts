@@ -1,8 +1,8 @@
-import { areasForView, BOOSTER, inPlayArea, type PlayArea, decodePath, pathStops, travelPosition } from '@package/game';
+import { areasForView, BOOSTER, BUBBLE_MS, inPlayArea, type QuickLine, type PlayArea, decodePath, pathStops, travelPosition } from '@package/game';
 import { supabase } from './auth';
 import { ApiError, get, post } from './api';
 import { errorText } from './errors';
-import type { Building, Kind, Me, OnlinePlayer, Truck } from './types';
+import type { Building, Kind, Me, OnlinePlayer, Said, Truck } from './types';
 import { sfx, type Sound } from './sfx';
 import { setPlayer } from './analytics';
 
@@ -22,7 +22,8 @@ export type Panel =
 	| { kind: 'solo' }
 	| { kind: 'boosters' }
 	| { kind: 'travel'; to?: { lat: number; lng: number }; airport?: string; tab?: 'go' | 'plane' }
-	| { kind: 'profile' };
+	| { kind: 'profile' }
+	| { kind: 'player'; id: string };
 
 export type SendPoint = { id: number; lat: number; lng: number; name: string; role: 'from' | 'to' | 'option' };
 export type SendPick = { points: SendPoint[]; focus: { lat: number; lng: number }[]; pick: (id: number) => void };
@@ -35,6 +36,12 @@ class Game {
 	buildings = $state<Building[]>([]);
 	trucks = $state<Truck[]>([]);
 	players = $state<OnlinePlayer[]>([]);
+	/** Bubbles over players: the latest thing each one said, until it fades. */
+	said = $state<Said[]>([]);
+	/** Players I blocked: their bubbles don't show. */
+	blocked = $state<string[]>([]);
+	/** The say bar (quick lines and a text field) is open. */
+	chatOpen = $state(false);
 	/** Zoomed out: every building in the view, merged into dots of [lng, lat, buildings, mine, markets]. */
 	far = $state<FarDot[]>([]);
 	/** Pixels at the bottom of the screen covered by UI, so the map centres above them. */
@@ -206,6 +213,36 @@ class Game {
 		return this.act(post('/api/travel/cancel', {}), 'Taxi cancelled, money back');
 	}
 
+	/** Say something over your character: a quick line or your own words. */
+	async say(what: { quick: QuickLine } | { text: string }) {
+		try {
+			const line = await post<Said>('/api/say', what);
+			this.heard(line);
+			return true;
+		} catch (e) {
+			return this.fail(e);
+		}
+	}
+	/** Show a line over the player who said it (one bubble each; the newest wins). */
+	private heard(line: Said) {
+		if (this.blocked.includes(line.id)) return;
+		const now = Date.now();
+		const old = this.said.find((s) => s.id === line.id);
+		if (old && old.at === line.at) return;
+		this.said = [...this.said.filter((s) => s.id !== line.id && now - s.at < BUBBLE_MS), line];
+		setTimeout(() => (this.said = this.said.filter((s) => Date.now() - s.at < BUBBLE_MS)), BUBBLE_MS + 50);
+	}
+	async loadBlocks() {
+		this.blocked = (await get<{ ids: string[] }>('/api/blocks')).ids;
+	}
+	async setBlocked(id: string, on: boolean) {
+		const r = await this.act(post(`/api/players/${id}/block`, { on }), on ? '🚫 Blocked. You won\'t see what they say.' : 'Unblocked');
+		if (!r) return false;
+		this.blocked = on ? [...this.blocked.filter((b) => b !== id), id] : this.blocked.filter((b) => b !== id);
+		if (on) this.said = this.said.filter((s) => s.id !== id);
+		return true;
+	}
+
 	async loadAreas() {
 		this.areas = (await get<{ areas: PlayArea[] }>('/api/play-area')).areas;
 	}
@@ -310,6 +347,7 @@ class Game {
 				if (this.away || document.hidden) this.setAway(true);
 				// Catch up on anything missed while disconnected.
 				this.loadMe().catch(() => {});
+				this.loadBlocks().catch(() => {});
 				this.reloadSoon();
 				break;
 			case 'update':
@@ -341,6 +379,9 @@ class Game {
 				else this.players.push(data);
 				break;
 			}
+			case 'said':
+				this.heard(data);
+				break;
 			case 'playerLeft':
 				this.players = this.players.filter((p) => p.id !== data.id);
 				break;

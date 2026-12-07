@@ -375,3 +375,36 @@ export const starPurchase = pgTable(
   },
   (t) => [uniqueIndex("star_purchase_charge_idx").on(t.chargeId), index("star_purchase_player_idx").on(t.playerId)],
 ).enableRLS();
+
+/** A player who doesn't want to see or hear another one: their bubbles and letters are hidden. */
+export const playerBlock = pgTable(
+  "player_block",
+  {
+    blockerId: uuid("blocker_id")
+      .notNull()
+      .references(() => player.id, { onDelete: "cascade" }),
+    blockedId: uuid("blocked_id")
+      .notNull()
+      .references(() => player.id, { onDelete: "cascade" }),
+    createdAt: ts("created_at").notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.blockerId, t.blockedId] })],
+).enableRLS();
+
+/** A complaint about a player, for a moderator to look at. `said` keeps their recent chat lines. */
+export const playerReport = pgTable(
+  "player_report",
+  {
+    id: serial("id").primaryKey(),
+    reporterId: uuid("reporter_id")
+      .notNull()
+      .references(() => player.id, { onDelete: "cascade" }),
+    targetId: uuid("target_id")
+      .notNull()
+      .references(() => player.id, { onDelete: "cascade" }),
+    reason: text("reason").$type<"spam" | "abuse" | "name" | "cheating" | "other">().notNull(),
+    said: jsonb("said").$type<{ text: string; at: number }[]>().notNull().default([]),
+    createdAt: ts("created_at").notNull().defaultNow(),
+  },
+  (t) => [index("player_report_target_idx").on(t.targetId, t.createdAt), uniqueIndex("player_report_once_idx").on(t.reporterId, t.targetId)],
+).enableRLS();
