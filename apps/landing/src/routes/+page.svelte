@@ -17,6 +17,7 @@
 	let now = $state(Date.now());
 	type Founder = { rank: number; nickname: string; avatar: string | null; businesses: number; bestLevel: number };
 	let founders = $state<Founder[]>([]);
+	let veterans = $state<string[]>([]);
 
 	// Prerendered before the release, so the HTML starts in announcement mode.
 	const released = $derived(now >= RELEASE_AT);
@@ -34,6 +35,10 @@
 		fetch('/api/public/founders')
 			.then((r) => (r.ok ? r.json() : []))
 			.then((f: Founder[]) => (founders = f))
+			.catch(() => {});
+		fetch('/api/public/veterans')
+			.then((r) => (r.ok ? r.json() : []))
+			.then((v: string[]) => (veterans = v))
 			.catch(() => {});
 		// Every second while counting down, then only for the feed's "5m ago".
 		const tick = setInterval(() => (now = Date.now()), 1000);
@@ -248,7 +253,7 @@
 	</ol>
 </section>
 
-{#if founders.length}
+{#if founders.length || veterans.length}
 	<section class="founders">
 		<h2>{t.foundersTitle}</h2>
 		<p class="founders-lead">{t.foundersLead}</p>
@@ -264,6 +269,12 @@
 				</li>
 			{/each}
 		</ol>
+		{#if veterans.length}
+			<h3 class="veterans-title">{t.veteransTitle(num(veterans.length))}</h3>
+			<p class="veterans">
+				{#each veterans as name (name)}<span>{name}</span>{/each}
+			</p>
+		{/if}
 	</section>
 {/if}
 
@@ -798,6 +809,24 @@
 	}
 	.founders .podium .rank {
 		color: var(--c-amber, #ffc46b);
+	}
+	.veterans-title {
+		margin: 32px 0 12px;
+		font-size: var(--t-sm);
+		font-weight: 700;
+		color: var(--c-text-2);
+	}
+	.veterans {
+		margin: 0;
+		display: flex;
+		flex-wrap: wrap;
+		gap: 0 10px;
+		font-size: 11px;
+		line-height: 1.5;
+		color: var(--c-text-3);
+	}
+	.veterans span {
+		white-space: nowrap;
 	}
 	.founders .face {
 		font-size: 26px;

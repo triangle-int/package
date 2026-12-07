@@ -1,7 +1,7 @@
 import { and, asc, between, eq, isNull, sql } from "drizzle-orm";
 import { ruinCellOf, ruinSalvage, type Coords } from "@package/game";
 import type { Q, Tx } from "../db";
-import { founder, ruin } from "../db/schema";
+import { founder, ruin, veteran } from "../db/schema";
 import { bigToH3, h3ToBig, type Bounds } from "./entities";
 import { credit } from "./player";
 
@@ -40,4 +40,10 @@ export async function founders(q: Q) {
     .where(eq(founder.hidden, false))
     .orderBy(asc(founder.rank))
     .limit(100);
+}
+
+/** Everyone who played the original game: nicknames only, A to Z. */
+export async function veterans(q: Q) {
+  const rows = await q.select({ nickname: veteran.nickname }).from(veteran).orderBy(sql`lower(${veteran.nickname})`).limit(5000);
+  return rows.map((r) => r.nickname);
 }
