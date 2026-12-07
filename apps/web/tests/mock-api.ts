@@ -81,7 +81,7 @@ export function api(url: string): unknown {
 	if ((m = p.match(/^\/api\/(cave|upgrader)\/(\d+)$/))) {
 		const b = buildings.find((x) => x.id === +m![2])!;
 		const inventory = b.kind === 'cave' ? (b.owner ? [{ name: 'wheel', count: 92 }] : []) : [{ name: 'wheel', count: 92 }, { name: 'kick_scooter', count: 30 }];
-		return { ...b, owner: b.owner, inventory };
+		return { ...b, owner: b.owner, inventory, serverNow: Date.now() };
 	}
 	if ((m = p.match(/^\/api\/storage\/(\d+)$/))) return { ...buildings.find((x) => x.id === +m![1]), inventory: inv };
 	if ((m = p.match(/^\/api\/market\/(\d+)$/))) return { ...market, mine: [{ id: 41, name: 'radio', count: 12, price: 0 }], listings: 14 };

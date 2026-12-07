@@ -101,15 +101,29 @@ export const upgraderMaxTier = (level: number) =>
 export const upgraderCostTier = (newLevel: number) =>
 	Math.min(maxResourceLevel, Math.floor(newLevel / config.factoryLevelsPerResource) + 1);
 
+/**
+ * An upgrader's work from `since` to `now` with `inputs` units of its input in stock:
+ * how many it made, how far it is into the next one (0..1), and where its clock
+ * stands afterwards. While it still has goods for another one the part-made one
+ * carries over; with too few goods left it goes idle and the clock is `now`
+ * (idle time isn't banked).
+ */
+export function upgraderWork(level: number, since: number, now: number, inputs: bigint | number, b: ActiveBoosters) {
+	const unit = 60_000 / upgraderPerMinute(level, b);
+	const can = Math.floor(Number(inputs) / UPGRADE_RATIO);
+	const elapsed = Math.max(0, now - since);
+	const made = Math.max(0, Math.min(can, Math.floor(elapsed / unit)));
+	const busy = made < can;
+	return {
+		made,
+		progress: busy ? Math.min(1, (elapsed - made * unit) / unit) : 0,
+		tickedAt: busy ? Math.floor(since + made * unit) : now
+	};
+}
+
 /** Outputs made between `since` and `now` with `inputs` units of the input in stock. */
 export const upgraderMade = (level: number, since: number, now: number, inputs: bigint | number, b: ActiveBoosters) =>
-	Math.max(
-		0,
-		Math.min(
-			Math.floor(Number(inputs) / UPGRADE_RATIO),
-			Math.floor((upgraderPerMinute(level, b) / 60_000) * Math.max(0, now - since))
-		)
-	);
+	upgraderWork(level, since, now, inputs, b).made;
 
 /** The input of a recipe: the same group one tier down. Null if `output` can't be made. */
 export function recipeInput(output: string) {
