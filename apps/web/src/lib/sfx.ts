@@ -9,16 +9,16 @@ const SOUNDS = {
 	pin: 'pin-placed',
 	/** Opening your own building, by kind. */
 	business: 'business-click',
-	factory: 'factory-click',
+	upgrader: 'factory-click',
 	market: 'market-click',
-	/** Built a business, storage or factory; bought something. */
+	/** Built a business, storage or upgrader; bought something. */
 	cash: 'cash-register',
 	/** Built a satellite. */
 	satellite: 'satellite-build',
 	/** Satellite collected the businesses around it. */
 	radar: 'radar',
 	upgradeBusiness: 'upgrade-business',
-	upgradeFactory: 'factory-upgrade',
+	upgradeUpgrader: 'factory-upgrade',
 	/** Opening the cargo list. */
 	inventory: 'inventory-open',
 	/** Switching tabs. */

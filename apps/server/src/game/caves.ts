@@ -2,6 +2,7 @@ import { and, count, eq, sql } from "drizzle-orm";
 import {
   BUILD_RADIUS_M,
   BUILD_SLACK_M,
+  boostedCost,
   CAVE,
   caveDug,
   config,
@@ -73,7 +74,7 @@ export async function claimCave(tx: Tx, fx: Effects, playerId: string, id: numbe
   const now = await playerNow(tx, p.id);
   if (now?.mode === "plane") fail("flying");
   if (!now || distance(now.at, c) > BUILD_RADIUS_M + BUILD_SLACK_M) fail("tooFarAway");
-  await charge(tx, p, CAVE.claimCost);
+  await charge(tx, p, boostedCost(await activeBoosters(tx, p.id), CAVE.claimCost));
   const at = new Date();
   await tx.update(entity).set({ ownerId: p.id, updatedAt: at }).where(eq(entity.id, c.id));
   await tx.update(building).set({ tickedAt: at }).where(eq(building.id, c.id));

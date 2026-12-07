@@ -1,4 +1,4 @@
-import { inArray } from "drizzle-orm";
+import { and, inArray, sql } from "drizzle-orm";
 import { db } from "../db";
 import { entity, STATIC_KINDS } from "../db/schema";
 
@@ -37,7 +37,8 @@ async function all(): Promise<Row[]> {
   loading ??= db
     .select({ lat: entity.lat, lng: entity.lng, owner: entity.ownerId, kind: entity.kind })
     .from(entity)
-    .where(inArray(entity.kind, [...STATIC_KINDS]))
+    // Free caves are scenery, not anyone's building: they don't count in the far view.
+    .where(and(inArray(entity.kind, [...STATIC_KINDS]), sql`not (${entity.kind} = 'cave' and ${entity.ownerId} is null)`))
     .limit(MAX_ROWS)
     .then((r) => {
       rows = r.map((b) => ({ lat: b.lat, lng: b.lng, owner: b.owner, market: b.kind === "market" }));

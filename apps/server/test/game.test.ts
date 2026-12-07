@@ -127,10 +127,11 @@ describe("buildings", () => {
     const id = await newPlayer();
     const build = (at: { lat: number; lng: number }) => go(id, at).then(() => inTx((tx, fx) => buildUpgrader(tx, fx, id, at)));
     expect(await code(build(near(0.5)))).toBe("tooManyUpgraders");
-    await setLevel(id, 10);
+    // Level 10 as shown (player.level counts from 0).
+    await setLevel(id, 9);
     expect((await build(near(0.5))).kind).toBe("upgrader");
     expect(await code(build(near(0.51)))).toBe("tooManyUpgraders");
-    await setLevel(id, 20);
+    await setLevel(id, 19);
     expect((await build(near(0.51))).kind).toBe("upgrader");
   });
 

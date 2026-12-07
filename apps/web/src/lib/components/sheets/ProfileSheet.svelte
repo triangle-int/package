@@ -47,7 +47,7 @@
 	{#if me.telegram}
 		<div class="card">
 			<b>Telegram notifications</b>
-			<small class="muted">The bot messages you about deliveries, sales, taxis, flights, level ups and factory fees while you're away.</small>
+			<small class="muted">The bot messages you about deliveries, sales, taxis, flights and level ups while you're away.</small>
 			<button class={me.telegramNotify ? 'secondary' : ''} onclick={() => setTelegram(!me.telegramNotify)}>
 				{me.telegramNotify ? 'Turn off' : 'Turn on'}
 			</button>
@@ -55,7 +55,7 @@
 	{/if}
 	<div class="card">
 		<b>Notifications</b>
-		<small class="muted">Trucks arriving, sales, factory fees.</small>
+		<small class="muted">Trucks arriving, sales, level ups.</small>
 		{#if push === 'needs-install' || (isIOS() && !isStandalone())}
 			<p class="muted">On iPhone, tap Share, then Add to Home Screen, and open Package from there.</p>
 		{:else if push === 'default'}

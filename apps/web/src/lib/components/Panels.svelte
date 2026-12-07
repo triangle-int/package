@@ -2,7 +2,8 @@
 	import { game } from '#lib/game.svelte.ts';
 	import BuildSheet from './sheets/BuildSheet.svelte';
 	import BusinessSheet from './sheets/BusinessSheet.svelte';
-	import FactorySheet from './sheets/FactorySheet.svelte';
+	import UpgraderSheet from './sheets/UpgraderSheet.svelte';
+	import CaveSheet from './sheets/CaveSheet.svelte';
 	import StorageSheet from './sheets/StorageSheet.svelte';
 	import SatelliteSheet from './sheets/SatelliteSheet.svelte';
 	import MarketSheet from './sheets/MarketSheet.svelte';
@@ -31,7 +32,8 @@
 			<BuildSheet at={p.at} />
 		{:else if p.kind === 'building'}
 			{#if p.type === 'business'}<BusinessSheet id={p.id} />
-			{:else if p.type === 'factory'}<FactorySheet id={p.id} />
+			{:else if p.type === 'upgrader'}<UpgraderSheet id={p.id} />
+			{:else if p.type === 'cave'}<CaveSheet id={p.id} />
 			{:else if p.type === 'storage'}<StorageSheet id={p.id} />
 			{:else if p.type === 'satellite'}<SatelliteSheet id={p.id} />
 			{:else if p.type === 'gas_station'}<GasStationSheet id={p.id} />

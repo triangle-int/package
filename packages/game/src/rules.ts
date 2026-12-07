@@ -49,8 +49,11 @@ export function businessTotalExp(level: number) {
 
 // ---- Limits -----------------------------------------------------------------
 
-/** Upgraders a player may own: the first at level 10, one more every 10 levels. */
-export const maxUpgraders = (playerLevel: number) => Math.floor(playerLevel / config.levelsForNextFactory);
+/**
+ * Upgraders a player may own: the first at level 10, one more every 10 levels.
+ * Levels as players see them (`player.level` counts from 0 and shows as level 1).
+ */
+export const maxUpgraders = (playerLevel: number) => Math.floor((playerLevel + 1) / config.levelsForNextFactory);
 export const maxStorages = (playerLevel: number) =>
 	config.storagesLimit + Math.floor(playerLevel / config.levelsForNextStorage);
 /** A player may build satellite n+1 only with at least 5 businesses per satellite. */

@@ -31,7 +31,7 @@
 		<button class="danger sk" disabled>Demolish</button>
 	{:else}
 		{#if s.inventory.length === 0}
-			<p class="muted">Empty. Send goods here from a factory or a market.</p>
+			<p class="muted">Empty. Send goods here from a cave, an upgrader or a market.</p>
 		{/if}
 		{#each s.inventory as i (i.name)}
 			<ItemRow name={i.name} count={i.count} />

@@ -1,5 +1,5 @@
 <script lang="ts">
-	let { onConfirm }: { onConfirm: () => void } = $props();
+	let { onConfirm, label = 'Demolish' }: { onConfirm: () => void; label?: string } = $props();
 	let armed = $state(false);
 	$effect(() => {
 		if (!armed) return;
@@ -9,5 +9,5 @@
 </script>
 
 <button class="danger" onclick={() => (armed ? onConfirm() : (armed = true))}>
-	{armed ? 'Tap again to demolish' : 'Demolish'}
+	{armed ? `Tap again to ${label.toLowerCase()}` : label}
 </button>

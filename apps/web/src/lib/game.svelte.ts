@@ -438,10 +438,6 @@ class Game {
 			case 'levelUp':
 				this.toast(`🎉 Level ${data.level + 1}!`, 'good');
 				break;
-			case 'factoryStopped':
-				this.toast('🛑 A factory stopped: not enough money for its fee.', 'error');
-				this.reloadSoon();
-				break;
 			case 'truckCreated':
 				if (!this.trucks.some((t) => t.id === data.id)) this.trucks.push(data);
 				break;

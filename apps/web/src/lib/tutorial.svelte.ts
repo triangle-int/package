@@ -9,7 +9,7 @@ import type { Building } from './types';
  *
  * Steps finish by themselves when the game state shows the player did the thing, so it
  * survives reloads and never waits on something already done. It can be replayed from
- * Profile: a replay snapshots your counts (businesses, factories, goods...) and each step
+ * Profile: a replay snapshots your counts (businesses, caves, goods...) and each step
  * then waits for a new one, so you really walk through it again.
  *
  * Saved in `player.tutorial` (64 chars max):
@@ -21,8 +21,7 @@ import type { Building } from './types';
 export type StepId =
 	| 'welcome'
 	| 'business'
-	| 'factory'
-	| 'resource'
+	| 'cave'
 	| 'storage'
 	| 'send'
 	| 'collect'
@@ -34,9 +33,14 @@ export type StepId =
 /** A dock tab to point at. */
 export type Hint = 'travel' | 'inventory' | 'routes' | 'bazaar' | 'solo' | 'boosters';
 
-/** What you had when the run started. All zero on the first run. */
-type Base = { business: number; factory: number; making: number; storage: number; goods: number; levels: number; since: number };
-const ZERO: Base = { business: 0, factory: 0, making: 0, storage: 0, goods: 0, levels: 0, since: 0 };
+/**
+ * What you had when the run started. All zero on the first run. `making` is unused (it counted
+ * factories with a product); it stays so saved snapshots keep their shape.
+ */
+type Base = { business: number; cave: number; making: number; storage: number; goods: number; levels: number; since: number };
+const ZERO: Base = { business: 0, cave: 0, making: 0, storage: 0, goods: 0, levels: 0, since: 0 };
+/** Steps that were merged into "cave" when caves replaced factories. */
+const RENAMED: Record<string, StepId> = { factory: 'cave', resource: 'cave' };
 
 type Ctx = { now: Base; base: Base; marks: Set<string>; mine: Building[] };
 
@@ -53,7 +57,7 @@ type Step = {
 const more = (c: Ctx, k: keyof Base) => c.now[k] > c.base[k];
 const itemLabel = (name: string) => label(name).replace(/^./, (ch) => ch.toUpperCase());
 
-/** What your newest business needs to grow: the resource a new factory should make. */
+/** What your newest business needs to grow: the good to look for in a cave. */
 export function suggestedResource(mine: Building[]) {
 	return mine.filter((b) => b.kind === 'business').at(-1)?.upgrade1 ?? null;
 }
@@ -73,29 +77,23 @@ const STEPS: Step[] = [
 		text: () => 'Tap the map inside the circle around you, pick Business and build it. It earns money every minute.'
 	},
 	{
-		id: 'factory',
-		done: (c) => more(c, 'factory'),
-		text: () => 'Businesses grow with goods. Tap the map again and build a Factory.'
-	},
-	{
-		id: 'resource',
-		done: (c) => more(c, 'making'),
+		id: 'cave',
+		done: (c) => more(c, 'cave'),
 		text: (c) => {
 			const r = suggestedResource(c.mine);
-			return r
-				? `Tap your factory and pick what it makes. Your business needs ${itemLabel(r)}, so start with that.`
-				: 'Tap your factory and pick what it makes.';
+			const want = r ? ` Your business needs ${itemLabel(r)}, so look for a cave with it.` : '';
+			return `Businesses grow with goods, and goods come from caves: the round marks on the map with a good inside.${want} Go to a free one and claim it.`;
 		}
 	},
 	{
 		id: 'storage',
 		done: (c) => more(c, 'storage'),
-		text: () => 'Goods are no use sitting in the factory. Build a Storage nearby to keep them.'
+		text: () => 'Your cave digs goods for you. Build a Storage to keep them in.'
 	},
 	{
 		id: 'send',
 		done: (c) => c.marks.has('sent') || truckSince(c.base.since) || more(c, 'goods'),
-		text: () => 'Tap your factory and press Send from here. Pick the storage and send a truck with the goods.'
+		text: () => 'Tap your cave and press Send from here. Pick the storage and send a truck with the goods.'
 	},
 	{
 		id: 'collect',
@@ -114,7 +112,7 @@ const STEPS: Step[] = [
 		next: 'Later',
 		text: (c) => {
 			const r = suggestedResource(c.mine);
-			return `The goods are in your storage. Open your business and Upgrade it${r ? ` with ${itemLabel(r)}` : ''}: it will earn more. Keep the factory running if you need more.`;
+			return `The goods are in your storage. Open your business and Upgrade it${r ? ` with ${itemLabel(r)}` : ''}: it will earn more. Your cave keeps digging if you need more.`;
 		}
 	},
 	{
@@ -129,7 +127,7 @@ const STEPS: Step[] = [
 		next: 'Got it',
 		hint: 'bazaar',
 		text: () =>
-			'Sell goods to other players on the Bazaar, or to the State at fixed prices. Once you have a few businesses, a Satellite collects them for you. Good luck!'
+			'Sell goods to other players on the Bazaar, or to the State at fixed prices. At level 10 you can build an Upgrader: it turns 3 goods into 1 of the next tier. Good luck!'
 	}
 ];
 
@@ -141,15 +139,15 @@ function truckSince(since: number) {
 function parse(saved: string | null): { id: string | null; base: Base } {
 	if (!saved) return { id: null, base: ZERO };
 	const [id, snap] = saved.split('@');
-	if (!snap) return { id, base: ZERO };
-	const [business, factory, making, storage, goods, levels, minutes] = snap.split(',').map(Number);
-	return { id, base: { business, factory, making, storage, goods, levels, since: minutes * 60_000 } };
+	if (!snap) return { id: RENAMED[id] ?? id, base: ZERO };
+	const [business, cave, making, storage, goods, levels, minutes] = snap.split(',').map(Number);
+	return { id: RENAMED[id] ?? id, base: { business, cave, making, storage, goods, levels, since: minutes * 60_000 } };
 }
 
 function encode(id: string, base: Base) {
 	if (id === 'done' || !base.since) return id;
-	const { business, factory, making, storage, goods, levels, since } = base;
-	return `${id}@${[business, factory, making, storage, goods, levels, Math.floor(since / 60_000)].join(',')}`;
+	const { business, cave, making, storage, goods, levels, since } = base;
+	return `${id}@${[business, cave, making, storage, goods, levels, Math.floor(since / 60_000)].join(',')}`;
 }
 
 class Tutorial {
@@ -174,8 +172,8 @@ class Tutorial {
 		const goods = (game.me?.inventory.storages ?? []).reduce((s, st) => s + st.items.reduce((a, i) => a + i.count, 0), 0);
 		return {
 			business: n('business'),
-			factory: n('factory'),
-			making: m.filter((b) => b.kind === 'factory' && !!b.resource).length,
+			cave: n('cave'),
+			making: 0,
 			storage: n('storage'),
 			goods,
 			levels: m.filter((b) => b.kind === 'business').reduce((s, b) => s + b.level, 0),
@@ -193,8 +191,6 @@ class Tutorial {
 	});
 	text = $derived(this.step ? this.step.text(this.ctx) : '');
 	hint = $derived<Hint | null>(this.active && !this.folded ? (this.step?.hint ?? null) : null);
-	/** The resource a factory should pick during the tutorial. */
-	suggest = $derived(this.active ? suggestedResource(this.mine) : null);
 	index = $derived(this.step ? STEPS.indexOf(this.step) : 0);
 	count = STEPS.length;
 

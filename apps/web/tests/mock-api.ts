@@ -15,11 +15,13 @@ const B = (id: number, kind: string, d: [number, number], extra: object = {}) =>
 });
 const buildings = [
 	B(1, 'business', [0.0012, -0.0015], { upgrade1: 'wheel' }),
-	B(2, 'factory', [-0.001, 0.0016], { resource: 'wheel', upgrade1: 'wheel' }),
+	B(2, 'upgrader', [-0.001, 0.0016], { resource: 'kick_scooter', upgrade1: 'wheel', upgrade2: 'mail', upgrade3: 'wheat' }),
 	B(3, 'storage', [0.0016, 0.0012]),
 	B(4, 'satellite', [-0.0016, -0.0012]),
 	B(5, 'market', [0.0004, 0.0028], { ownerId: null, owner: null, name: 'Danilovsky Market', cityId: 20 }),
-	B(6, 'business', [-0.0024, 0.0004], { ownerId: 'u2', owner: other, level: 3 })
+	B(6, 'business', [-0.0024, 0.0004], { ownerId: 'u2', owner: other, level: 3 }),
+	B(7, 'cave', [0.0022, 0.0022], { resource: 'wheel', reserve: 18_500 }),
+	B(8, 'cave', [-0.0002, -0.0004], { resource: 'mail', reserve: 20_000, ownerId: null, owner: null })
 ];
 const inv = [{ name: 'wheel', count: 120 }, { name: 'kick_scooter', count: 30 }, { name: 'mail', count: 45 }];
 export const me = {
@@ -76,9 +78,10 @@ export function api(url: string): unknown {
 		const b = buildings.find((x) => x.id === +m![1])!;
 		return { business: b, owner: b.owner };
 	}
-	if ((m = p.match(/^\/api\/factory\/(\d+)$/))) {
-		const b = buildings.find((x) => x.id === +m![1])!;
-		return { ...b, owner: b.owner, inventory: [{ name: 'wheel', count: 92 }] };
+	if ((m = p.match(/^\/api\/(cave|upgrader)\/(\d+)$/))) {
+		const b = buildings.find((x) => x.id === +m![2])!;
+		const inventory = b.kind === 'cave' ? (b.owner ? [{ name: 'wheel', count: 92 }] : []) : [{ name: 'wheel', count: 92 }, { name: 'kick_scooter', count: 30 }];
+		return { ...b, owner: b.owner, inventory };
 	}
 	if ((m = p.match(/^\/api\/storage\/(\d+)$/))) return { ...buildings.find((x) => x.id === +m![1]), inventory: inv };
 	if ((m = p.match(/^\/api\/market\/(\d+)$/))) return { ...market, mine: [{ id: 41, name: 'radio', count: 12, price: 0 }], listings: 14 };
@@ -86,8 +89,8 @@ export function api(url: string): unknown {
 		return { schedules: [], trucks: [{ id: 11, ownerId: ME, type: 1, resource: 'wheel', count: 50, from: C, to: C, route: null, startedAt: iso(-60e3), arrivesAt: iso(5 * 60e3) }] };
 	if (p === '/api/trucks/targets')
 		return {
-			starts: buildings.filter((b) => ['factory', 'storage'].includes(b.kind) && b.ownerId === ME),
-			destinations: buildings.filter((b) => ['storage', 'business', 'market'].includes(b.kind) && (b.ownerId === ME || b.kind === 'market'))
+			starts: buildings.filter((b) => ['cave', 'upgrader', 'storage'].includes(b.kind) && b.ownerId === ME),
+			destinations: buildings.filter((b) => ['storage', 'upgrader', 'market'].includes(b.kind) && (b.ownerId === ME || b.kind === 'market'))
 		};
 	if (p === '/api/bazaar/feed') return { city: 'Moscow', items: [post(1), post(2), post(3)] };
 	if (p === '/api/bazaar/posts') return { left: 3, perDay: 3, posts: [] };

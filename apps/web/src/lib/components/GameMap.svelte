@@ -87,8 +87,11 @@
 		map.addImage(name, g.getImageData(0, 0, px, px), { pixelRatio: 2 });
 	}
 
-	/** A gas station on the map: ⛽ on a dark disc, ringed amber when it's yours. Same size as the building art. */
-	function stationImage(name: string, mine: boolean, px = 128) {
+	/**
+	 * Buildings without art, drawn from an emoji on a dark disc, the same size as the building art.
+	 * Ring: amber when it's yours, white otherwise; `dim` for a cave someone else holds.
+	 */
+	function discImage(name: string, char: string, mine: boolean, dim = false, px = 128) {
 		if (map.hasImage(name)) return;
 		const c = document.createElement('canvas');
 		c.width = c.height = px;
@@ -99,12 +102,13 @@
 		g.fillStyle = 'rgba(12, 14, 22, 0.88)';
 		g.fill();
 		g.lineWidth = 5;
-		g.strokeStyle = mine ? 'rgba(255, 196, 107, 0.95)' : 'rgba(255, 255, 255, 0.6)';
+		g.strokeStyle = mine ? 'rgba(255, 196, 107, 0.95)' : dim ? 'rgba(255, 255, 255, 0.25)' : 'rgba(255, 255, 255, 0.6)';
 		g.stroke();
+		g.globalAlpha = dim ? 0.6 : 1;
 		g.font = `${px * 0.4}px 'Apple Color Emoji', 'Segoe UI Emoji', 'Noto Color Emoji', sans-serif`;
 		g.textAlign = 'center';
 		g.textBaseline = 'middle';
-		g.fillText('⛽', px / 2, px / 2 + px * 0.02);
+		g.fillText(char, px / 2, px / 2 + px * 0.02);
 		map.addImage(name, g.getImageData(0, 0, px, px));
 	}
 
@@ -545,7 +549,7 @@
 			const hit = map.queryRenderedFeatures(e.point, { layers: ['buildings'] })[0];
 			if (hit) {
 				const { id, kind } = hit.properties as { id: number; kind: never };
-				sfx.play(kind === 'business' || kind === 'factory' || kind === 'market' ? kind : 'click');
+				sfx.play(kind === 'business' || kind === 'upgrader' || kind === 'market' ? kind : 'click');
 				game.open({ kind: 'building', id, type: kind });
 				return;
 			}
@@ -653,9 +657,11 @@
 		if (!ready) return;
 		const myId = game.me?.id;
 		const now = Date.now();
+		// Caves show what they dig: free ones ringed white, yours amber, other players' dimmed.
+		const caveState = (b: Building) => (!b.owner ? 'free' : b.owner.id === myId ? 'mine' : 'taken');
 		const list = game.buildings.map((b) => ({
 			b,
-			icon: 'b:' + buildingIcon({ ...b, mine: b.owner?.id === myId }, now)
+			icon: b.kind === 'cave' ? `c:${b.resource}:${caveState(b)}` : 'b:' + buildingIcon({ ...b, mine: b.owner?.id === myId }, now)
 		}));
 		// What each of your businesses needs right now to reach its next level.
 		const needOf = (b: Building) =>
@@ -664,9 +670,13 @@
 			const n = needOf(b);
 			if (n) needImage('need:' + n, emoji(n));
 		}
-		// Gas stations have no art: they're drawn from the emoji.
-		for (const { b, icon } of list) if (b.kind === 'gas_station') stationImage(icon, b.owner?.id === myId);
-		Promise.all(list.map(({ b, icon }) => (b.kind === 'gas_station' ? null : ensureImage(icon, buildingImage(icon.slice(2)))))).then(() =>
+		// Gas stations and caves have no art: they're drawn from emoji.
+		const drawn = (b: Building) => b.kind === 'gas_station' || b.kind === 'cave';
+		for (const { b, icon } of list) {
+			if (b.kind === 'gas_station') discImage(icon, '⛽', b.owner?.id === myId);
+			if (b.kind === 'cave') discImage(icon, emoji(b.resource ?? ''), caveState(b) === 'mine', caveState(b) === 'taken');
+		}
+		Promise.all(list.map(({ b, icon }) => (drawn(b) ? null : ensureImage(icon, buildingImage(icon.slice(2)))))).then(() =>
 			source('buildings')?.setData(
 				fc(
 					list.map(({ b, icon }) => {

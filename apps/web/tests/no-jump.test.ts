@@ -9,7 +9,9 @@ import { api, off, state } from './mock-api';
 const panels: [string, object][] = [
 	['business', { kind: 'building', id: 1, type: 'business' }],
 	["rival's business", { kind: 'building', id: 6, type: 'business' }],
-	['factory', { kind: 'building', id: 2, type: 'factory' }],
+	['upgrader', { kind: 'building', id: 2, type: 'upgrader' }],
+	['my cave', { kind: 'building', id: 7, type: 'cave' }],
+	['free cave', { kind: 'building', id: 8, type: 'cave' }],
 	['storage', { kind: 'building', id: 3, type: 'storage' }],
 	['satellite', { kind: 'building', id: 4, type: 'satellite' }],
 	['market', { kind: 'building', id: 5, type: 'market' }],
