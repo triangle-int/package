@@ -100,7 +100,7 @@ const STEPS: Step[] = [
 	{
 		id: 'collect',
 		done: (c) => c.marks.has('collect'),
-		text: () => 'While the truck drives, tap your business and Collect the money it made.'
+		text: () => 'While the truck drives, tap your business on the map to collect the money it made.'
 	},
 	{
 		id: 'arrive',
