@@ -61,7 +61,7 @@
   "factoryResourcesLimit": 100000,
   "factoryStartResrources": 100,
   "factoryLevelsPerResource": 5,
-  "scheduleInterval": [1, 6, 12],
+  "scheduleEvery": [60, 360, 720, 15, 30, 180, 1440],
   "businessMoneyPerMinute": [
     17, 19, 42, 132, 366, 856, 1750, 3220,
     5500, 8820, 13500, 21900, 33100, 47400, 65600, 88100,

@@ -2,7 +2,7 @@
 	import { config } from '@package/game';
 	import { del, get } from '#lib/api.ts';
 	import { game } from '#lib/game.svelte.ts';
-	import { emoji, num, truckEmoji, until } from '#lib/format.ts';
+	import { emoji, every, num, truckEmoji, until } from '#lib/format.ts';
 	import type { Schedule, Truck } from '#lib/types.ts';
 	import Sheet from '../Sheet.svelte';
 	import { lastCount, sawCount } from '#lib/placeholders.ts';
@@ -37,7 +37,7 @@
 		{/each}
 		<h3>Repeating</h3>
 		{#if lastCount('schedules', 0) === 0}
-			<p class="muted"><span class="sk t">Pick "Every ...h" when sending to repeat a delivery.</span></p>
+			<p class="muted"><span class="sk t">Pick how often to repeat when sending a delivery.</span></p>
 		{/if}
 		{#each { length: lastCount('schedules', 0) } as _, i (i)}
 			<div class="item sk"><span>🚚</span><span class="grow">x100 every 1h<br /><small>Next in 5m</small></span><span>Stop</span></div>
@@ -53,11 +53,11 @@
 			</div>
 		{/each}
 		<h3>Repeating</h3>
-		{#if data.schedules.length === 0}<p class="muted">Pick "Every ...h" when sending to repeat a delivery.</p>{/if}
+		{#if data.schedules.length === 0}<p class="muted">Pick how often to repeat when sending a delivery.</p>{/if}
 		{#each data.schedules as s (s.id)}
 			<div class="item">
 				<span>{truckEmoji(s.type)}</span>
-				<span class="grow">{emoji(s.resource)} x{num(s.count)} every {config.scheduleInterval[s.interval]}h<br /><small class="muted">Next in {until(s.nextAt, now)}</small></span>
+				<span class="grow">{emoji(s.resource)} x{num(s.count)} every {every(config.scheduleEvery[s.interval])}<br /><small class="muted">Next in {until(s.nextAt, now)}</small></span>
 				<button class="link" onclick={() => game.act(del(`/api/trucks/schedules/${s.id}`), 'Stopped')}>Stop</button>
 			</div>
 		{/each}

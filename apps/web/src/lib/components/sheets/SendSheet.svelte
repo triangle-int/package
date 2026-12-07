@@ -1,11 +1,12 @@
 <script lang="ts">
 	import { untrack } from 'svelte';
 	import { sfx } from '#lib/sfx.ts';
-	import { cityAt, config, distance, gasPercent, itemByName, truckRoute, validRoute, type CityRow, type Discriminator } from '@package/game';
+	import { cityAt, config, distance, gasPercent, itemByName, scheduleChoices, truckRoute, validRoute, type CityRow, type Discriminator } from '@package/game';
 	import { get, post } from '#lib/api.ts';
 	import { game } from '#lib/game.svelte.ts';
 	import { buildingIcon, buildingImage } from '#lib/images.ts';
-	import { duration, emoji, itemLabel, metres, num, truckEmoji, truckName, until } from '#lib/format.ts';
+	import { duration, emoji, every, everyLong, itemLabel, metres, num, truckEmoji, truckName, until } from '#lib/format.ts';
+	import { slidingTabs } from '#lib/tabs.ts';
 	import type { Building, Stack } from '#lib/types.ts';
 	import Sheet from '../Sheet.svelte';
 	import { tutorial } from '#lib/tutorial.svelte.ts';
@@ -183,6 +184,10 @@
 	const quotes = $derived([0, 1, 2].map((t) => truckRoute(metresApart, t, count, game.boosters, roadMetres, stations)));
 	const quote = $derived(quotes[type]);
 
+	/** Trucks a repeating delivery sends in a day, and what that costs and moves. */
+	const repeatMinutes = $derived(repeat >= 0 ? config.scheduleEvery[repeat] : 0);
+	const runsPerDay = $derived(repeatMinutes ? Math.round(1440 / repeatMinutes) : 0);
+
 	/** This delivery is the race: right market, right goods. */
 	const racing = $derived(!!race && to?.id === race.marketId && resource === race.resource);
 	const raceProblem = $derived.by(() => {
@@ -253,8 +258,12 @@
 		{/each}
 	</div>
 	{#if !racing}
-		<div class="chips">
-			{#each { length: 4 } as _, i (i)}<button class="chip sk" disabled>Every 1h</button>{/each}
+		<div class="repeat">
+			<span class="sk t">🔁 Repeat</span>
+			<div class="tabs every sk">
+				{#each { length: scheduleChoices.length + 1 } as _, i (i)}<button disabled>1h</button>{/each}
+			</div>
+			<small class="muted"><span class="sk t">Sends one delivery. Pick a time to send it again and again.</span></small>
 		</div>
 	{/if}
 	<button class="sk" disabled>Send for $10</button>
@@ -355,12 +364,23 @@
 				{/if}
 
 				{#if !racing}
-				<div class="chips">
-					{#each [-1, 0, 1, 2] as r (r)}
-						<button class="chip" class:on={repeat === r} onclick={() => (repeat = r)}>
-							{r < 0 ? 'Once' : `Every ${config.scheduleInterval[r]}h`}
-						</button>
-					{/each}
+				<div class="repeat">
+					<span class="head">🔁 Repeat</span>
+					<div class="tabs every" use:slidingTabs role="radiogroup" aria-label="How often to send">
+						{#each [-1, ...scheduleChoices] as r (r)}
+							<button class:on={repeat === r} role="radio" aria-checked={repeat === r} onclick={() => (repeat = r)}>
+								{r < 0 ? 'Once' : every(config.scheduleEvery[r])}
+							</button>
+						{/each}
+					</div>
+					<small class="muted">
+						{#if repeat < 0}
+							Sends one delivery. Pick a time to send it again and again.
+						{:else}
+							A truck leaves every {everyLong(repeatMinutes)}: {num(runsPerDay)} a day, {num(runsPerDay * count)} {emoji(resource ?? '')} for
+							<b>${num(runsPerDay * quote.cost)}</b> a day. A run without enough goods or money is skipped.
+						{/if}
+					</small>
 				</div>
 				{/if}
 				{#if raceProblem}<p class="warn">{raceProblem}</p>{/if}
@@ -375,6 +395,29 @@
 </Sheet>
 
 <style>
+	.repeat {
+		display: flex;
+		flex-direction: column;
+		gap: 6px;
+	}
+	.repeat .head {
+		font-size: 13px;
+		opacity: 0.8;
+	}
+	.repeat small {
+		font-size: 12px;
+		line-height: 1.35;
+	}
+	.repeat small b {
+		color: var(--c-amber);
+		font-weight: 600;
+	}
+	.every button {
+		min-width: 0;
+		padding: 0;
+		font-size: 13px;
+		font-variant-numeric: tabular-nums;
+	}
 	.gas {
 		margin: 0;
 		font-size: 12px;

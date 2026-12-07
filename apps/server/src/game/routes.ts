@@ -1,4 +1,4 @@
-import { MAX_VIEW_M, TRUCK_TYPES, taxiClass } from "@package/game";
+import { MAX_VIEW_M, TRUCK_TYPES, config, taxiClass } from "@package/game";
 import { requireUser, type AuthUser } from "../auth";
 import { db, type Tx } from "../db";
 import { getBuilding } from "./entities";
@@ -432,7 +432,7 @@ export const gameRoutes = {
       if (o.contractId != null && b.interval != null) fail("contractNoRepeat", 400);
       return b.interval == null
         ? sendTruck(tx, fx, user.id, o)
-        : createSchedule(tx, fx, user.id, o, int(b.interval, "interval", 0, 2));
+        : createSchedule(tx, fx, user.id, o, int(b.interval, "interval", 0, config.scheduleEvery.length - 1));
     }, { track: { event: "truck_sent", props: (b) => ({ type: b.type, count: b.count, resource: b.resource, scheduled: b.interval != null, interval: b.interval, race: b.contractId != null }) } }),
   },
   // ---- City orders and weekly seasons
