@@ -80,11 +80,3 @@ export function setPlayer(props: Record<string, unknown>) {
 	run((p) => p.setPersonProperties(props));
 }
 
-/**
- * Whether a PostHog feature flag is on for this player. Calls back once flags
- * have loaded, and again if they change. Off in development or without PostHog: on.
- */
-export function onFlag(name: string, cb: (on: boolean) => void) {
-	if (!KEY || import.meta.env.DEV) return cb(true);
-	run((p) => p.onFeatureFlags(() => cb(!!p.isFeatureEnabled(name))));
-}

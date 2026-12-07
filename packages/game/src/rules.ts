@@ -2,7 +2,7 @@
 // authority; the client imports the same functions to preview costs and timers.
 import { BOOSTER, config, items, maxResourceLevel, resources, type BoosterType } from './config';
 
-export type Discriminator = 'business' | 'factory' | 'storage' | 'satellite' | 'market' | 'workshop';
+export type Discriminator = 'business' | 'factory' | 'storage' | 'satellite' | 'market';
 
 // ---- Boosters ---------------------------------------------------------------
 
@@ -129,7 +129,7 @@ export function truckRoute(metres: number, truckType: number, count: number, b: 
 /** Which building pairs a truck can drive between. */
 export function validRoute(from: Discriminator, to: Discriminator) {
 	if (!['factory', 'storage', 'market'].includes(from)) return 'invalidStart';
-	if (!['storage', 'market', 'workshop'].includes(to)) return 'invalidDestination';
+	if (!['storage', 'market'].includes(to)) return 'invalidDestination';
 	if ((from === 'factory' && to === 'market') || (from === 'market' && to === 'market')) return 'invalidTargets';
 	return null;
 }
