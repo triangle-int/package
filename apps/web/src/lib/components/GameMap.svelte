@@ -871,7 +871,7 @@
 		// Nothing to move: skip the GeoJSON upload, but clear the last frame once.
 		if (!game.trucks.length && !game.squads.length && !hadTrucks) return;
 		hadTrucks = game.trucks.length + game.squads.length > 0;
-		if (game.squads.length) emojiImage('squad', '⚔️');
+		if (game.squads.length) emojiImage('squad', '🕴️');
 		source('trucks')?.setData(
 			fc(
 				[...game.trucks, ...game.squads.map((s) => ({ ...s, type: 'squad' as const }))].map((t) => {

@@ -35,7 +35,7 @@
 	async function send() {
 		if (!from) return;
 		busy = true;
-		const r = await game.act(post(`/api/squads`, { fromId: from.id, targetId, fighters: picked }), '⚔️ Squad on its way', 'connection');
+		const r = await game.act(post(`/api/squads`, { fromId: from.id, targetId, fighters: picked }), '🕴️ Takeover team on its way', 'connection');
 		busy = false;
 		if (r) {
 			game.close();
@@ -44,17 +44,17 @@
 	}
 </script>
 
-<Sheet title="Send a squad">
+<Sheet title="Launch a takeover">
 	{#if !fighters || !target}
 		<p class="muted">Loading...</p>
 	{:else if sorted.length === 0}
-		<p class="muted">Squads set off from your workshop or one of your businesses. Build one first.</p>
+		<p class="muted">Takeover teams set off from your office or one of your businesses. Build one first.</p>
 	{:else}
 		<small class="muted">They defend with</small>
 		<div class="line">
 			{#each target.line as c (c.id)}<FighterTile emoji={c.emoji} attack={c.attack} health={c.hp} effects={c.effects} size="sm" />{/each}
 		</div>
-		<small class="muted">Your squad, front first. The defenders strike first; dead fighters are gone for good.</small>
+		<small class="muted">Your team, front first. The defenders strike first, and anyone knocked out quits for good.</small>
 		<div class="line">
 			{#each picked as fid (fid)}
 				<button class="plain" onclick={() => (picked = picked.filter((x) => x !== fid))} aria-label="Take out"><FighterOf name={nameOf(fid)} /></button>
@@ -65,20 +65,20 @@
 			{#each free as f (f.id)}
 				<button class="plain" disabled={picked.length >= SQUAD_SIZE} onclick={() => (picked = [...picked, f.id])}><FighterOf name={f.name} size="sm" /></button>
 			{/each}
-			{#if free.length === 0 && picked.length === 0}<small class="muted">No free fighters. Make some at your workshop.</small>{/if}
+			{#if free.length === 0 && picked.length === 0}<small class="muted">Nobody free. Hire some at your office.</small>{/if}
 		</div>
 		<label class="row">
 			<span>Set off from</span>
 			<select value={from?.id} onchange={(e) => (fromId = +e.currentTarget.value)}>
 				{#each sorted as b (b.id)}
-					<option value={b.id}>{b.kind === 'workshop' ? '🛠️ Workshop' : `💼 Business lvl ${b.level}`}, {metres(distance(b, target))}</option>
+					<option value={b.id}>{b.kind === 'workshop' ? '🏢 Office' : `💼 Business lvl ${b.level}`}, {metres(distance(b, target))}</option>
 				{/each}
 			</select>
 		</label>
 		<button disabled={busy || picked.length === 0} onclick={send}>
-			Send {picked.length || ''} {picked.length === 1 ? 'fighter' : 'fighters'}, about {minutes(squadSeconds(far * 1.3))}
+			Send {picked.length || ''} {picked.length === 1 ? 'person' : 'people'}, about {minutes(squadSeconds(far * 1.3))}
 		</button>
-		<small class="muted">The owner sees your squad coming.</small>
+		<small class="muted">The owner sees your team coming.</small>
 	{/if}
 </Sheet>
 

@@ -134,6 +134,13 @@
       "when": 1796614190144,
       "tag": "20261207032950_simple_takeover",
       "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "7",
+      "when": 1796614486626,
+      "tag": "20261207033446_corporate_fighters",
+      "breakpoints": true
     }
   ]
 }

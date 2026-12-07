@@ -93,7 +93,7 @@ onJob("craftDone", async (tx, fx, { craftId }) => {
   const def = fighterByName.get(c.name);
   fx.push(() => refresh(c.ownerId));
   fx.push(() => toUser(c.ownerId, "fighterReady", { name: c.name }));
-  fx.push(() => notify(c.ownerId, `${def?.emoji ?? ""} ${def?.title ?? c.name} is ready`, "Your workshop finished a fighter"));
+  fx.push(() => notify(c.ownerId, `${def?.emoji ?? ""} ${def?.title ?? c.name} starts today`, "Your office hired someone new"));
 });
 
 // ---- Fighters and guards ------------------------------------------------------------
@@ -246,7 +246,7 @@ export async function sendSquad(tx: Tx, fx: Effects, playerId: string, o: SquadO
   });
   const minutes = Math.max(1, Math.round(seconds / 60));
   fx.push(() => toAreas([from!, target], "squadCreated", shown));
-  fx.push(() => notify(target.ownerId!, "🚨 A squad is coming", `${p.nickname} sent ${rows.length} fighters to your business. They arrive in ${minutes} min.`));
+  fx.push(() => notify(target.ownerId!, "🚨 Hostile takeover coming", `${p.nickname} sent a team of ${rows.length} to your business. They arrive in ${minutes} min.`));
   fx.push(() => refresh(target.ownerId!));
   return { squad: shown, seconds };
 }
@@ -372,15 +372,15 @@ async function resolveFight(tx: Tx, fx: Effects, attackerId: string, target: Bui
   fx.push(() =>
     notify(
       attackerId,
-      takeover ? "🏴 Business taken" : "💀 Fight lost",
-      takeover ? `The business of ${d?.nickname ?? "a rival"} is yours now` : `${d?.nickname ?? "Their"} guards held`,
+      takeover ? "🏴 Business taken" : "💀 Takeover failed",
+      takeover ? `The business of ${d?.nickname ?? "a rival"} is yours now` : `${d?.nickname ?? "Their"} defenders held`,
     ),
   );
   fx.push(() =>
     notify(
       defenderId,
-      takeover ? "🏴 Business lost" : "🛡️ Your guards held",
-      takeover ? `${a?.nickname ?? "A rival"} took your business` : `${a?.nickname ?? "A rival"} attacked and lost`,
+      takeover ? "🏴 Business lost" : "🛡️ Your defenders held",
+      takeover ? `${a?.nickname ?? "A rival"} took your business` : `${a?.nickname ?? "A rival"} tried a takeover and failed`,
     ),
   );
   fx.push(() => refresh(attackerId));

@@ -40,7 +40,7 @@
 
 	async function save() {
 		if (!editing) return;
-		const r = await game.act(post<Defense>(`/api/business/${id}/guards`, { fighters: editing }), 'Guards set');
+		const r = await game.act(post<Defense>(`/api/business/${id}/guards`, { fighters: editing }), 'Defenders set');
 		if (r) {
 			d = r;
 			editing = null;
@@ -51,51 +51,51 @@
 {#if d}
 	<div class="card">
 		<div class="row">
-			<b>{mine ? 'Guards' : 'Defense'}</b>
+			<b>{mine ? 'Defenders' : 'Defense'}</b>
 		</div>
 		{#if editing}
 			<div class="line">
 				{#each editing as fid, i (fid)}
-					<button class="plain" onclick={() => (editing = editing!.filter((x) => x !== fid))} aria-label="Take off guard"><FighterOf name={nameOf(fid)} /></button>
+					<button class="plain" onclick={() => (editing = editing!.filter((x) => x !== fid))} aria-label="Take off defender"><FighterOf name={nameOf(fid)} /></button>
 				{/each}
 				{#each { length: d.slots - editing.length } as _, i (i)}<span class="slot"></span>{/each}
 			</div>
-			<small class="muted">Tap a guard to take it off; tap a fighter below to add it. Front first.</small>
+			<small class="muted">Tap a defender to take them off, or someone below to add them. Front first.</small>
 			<div class="line">
 				{#each free as f (f.id)}
 					<button class="plain" disabled={editing.length >= d.slots} onclick={() => (editing = [...editing!, f.id])}><FighterOf name={f.name} size="sm" /></button>
 				{/each}
-				{#if free.length === 0}<small class="muted">No free fighters. Make some at your workshop.</small>{/if}
+				{#if free.length === 0}<small class="muted">Nobody free. Hire some at your office.</small>{/if}
 			</div>
 			<div class="row">
 				<button class="secondary" onclick={() => (editing = null)}>Cancel</button>
-				<button onclick={save}>Save guards</button>
+				<button onclick={save}>Save defenders</button>
 			</div>
 		{:else}
 			<div class="line">
 				{#each d.line as c (c.id)}
 					<FighterTile emoji={c.emoji} attack={c.attack} health={c.hp} effects={c.effects} />
 				{/each}
-				{#if d.line.length === 0}<small class="muted">Nobody guards it.</small>{/if}
+				{#if d.line.length === 0}<small class="muted">Nobody defends it.</small>{/if}
 			</div>
 			{#if d.neglected}
-				<small class="err">Not collected for 2 days: the staff walked out.</small>
+				<small class="err">Not collected for 2 days: the temps walked out.</small>
 			{:else if d.guards.length < d.slots}
-				<small class="muted">{d.slots - d.guards.length} of {d.slots} slots held by 🧑‍💼 staff.</small>
+				<small class="muted">{d.slots - d.guards.length} of {d.slots} slots held by 🧑‍💼 temps.</small>
 			{/if}
 			{#each d.incoming as s (s.id)}
-				<small class="err">🚨 {s.mine ? 'Your squad' : 'A squad'} arrives in {until(s.arrivesAt, now)}</small>
+				<small class="err">🚨 {s.mine ? 'Your takeover team' : 'A takeover team'} arrives in {until(s.arrivesAt, now)}</small>
 			{/each}
 			{#if mine}
-				<button class="secondary" onclick={() => (editing = [...d!.guards])}>🛡️ Set guards</button>
-				<small class="muted">If a squad beats your guards, it takes the business.</small>
+				<button class="secondary" onclick={() => (editing = [...d!.guards])}>🛡️ Set defenders</button>
+				<small class="muted">If a takeover team beats your defenders, it takes the business.</small>
 			{:else if d.shielded}
 				<small class="muted">🐣 This player is new and protected for now.</small>
 			{:else if resting}
 				<small class="muted">Just hit. Can be attacked again in {until(d.safeUntil!, now)}.</small>
 			{:else}
-				<button onclick={() => game.open({ kind: 'squad', targetId: id })}>⚔️ Send a squad</button>
-				<small class="muted">Beat their guards and the business is yours.</small>
+				<button onclick={() => game.open({ kind: 'squad', targetId: id })}>🕴️ Launch a takeover</button>
+				<small class="muted">Beat their defenders and the business is yours.</small>
 			{/if}
 		{/if}
 	</div>
