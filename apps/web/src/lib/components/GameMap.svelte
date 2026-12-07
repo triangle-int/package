@@ -6,7 +6,7 @@
 	import 'maplibre-gl/dist/maplibre-gl.css';
 	// Bundle MapLibre's worker so it loads from our own origin.
 	import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url';
-	import { airportAt, itemByName, BUILD_RADIUS_M, BUBBLE_MS, HEAR_RADIUS_M, config, cellCenter, cellOf, TAXI_CLASSES, decodePath, deliveryPosition, distance, greatCircleLine, pathStops, pointAlong, travelHeading, travelPosition, type AirportRow, type Path } from '@package/game';
+	import { airportAt, itemByName, streakBonus, BUILD_RADIUS_M, BUBBLE_MS, HEAR_RADIUS_M, config, cellCenter, cellOf, TAXI_CLASSES, decodePath, deliveryPosition, distance, greatCircleLine, pathStops, pointAlong, travelHeading, travelPosition, type AirportRow, type Path } from '@package/game';
 	import { game } from '#lib/game.svelte.ts';
 	import type { Building, OnlinePlayer, SatelliteNode } from '#lib/types.ts';
 	import { midnightStyle } from '#lib/map/midnight.ts';
@@ -663,6 +663,24 @@
 		ensureImage('ruin', buildingImage('ruin')).then(() =>
 			source('ruins')?.setData(fc(list.map((r) => pt(r.lng, r.lat, { id: r.id, salvage: r.salvage }))))
 		);
+	});
+
+	// A hub sale: coins burst over the hub and the money rises, so a delivery ends on a payoff.
+	$effect(() => {
+		const p = game.payout;
+		if (!ready || !p) return;
+		const el = document.createElement('div');
+		el.className = 'payout';
+		const coins = Array.from({ length: 8 }, (_, i) => `<i style="--a:${i * 45 + 10}deg;--d:${i * 35}ms">💰</i>`).join('');
+		const streak = p.streak > 1 ? `<small>🔥 Streak ${p.streak}: +${Math.round(streakBonus(p.streak) * 100)}%</small>` : '';
+		el.innerHTML = `${coins}<b>+$${num(p.earned)}</b>${streak}`;
+		const marker = new maplibregl.Marker({ element: el, anchor: 'bottom' }).setLngLat([p.lng, p.lat]).addTo(map);
+		navigator.vibrate?.(30);
+		const t = setTimeout(() => marker.remove(), 2800);
+		return () => {
+			clearTimeout(t);
+			marker.remove();
+		};
 	});
 
 	// The Send sheet: draw its choices, and keep the chosen ones (or all options) in view above the sheet.
@@ -1376,6 +1394,79 @@
 <div class="map" bind:this={el}></div>
 
 <style>
+	/* The hub sale payoff (made in an effect above, so global). */
+	:global(.payout) {
+		position: relative;
+		width: 0;
+		height: 0;
+		pointer-events: none;
+	}
+	:global(.payout b),
+	:global(.payout small) {
+		position: absolute;
+		left: 0;
+		transform: translateX(-50%);
+		z-index: 1;
+		white-space: nowrap;
+		font-weight: 800;
+		text-shadow:
+			0 2px 0 rgba(0, 0, 0, 0.55),
+			0 0 14px rgba(0, 0, 0, 0.5);
+		animation: payout-rise 2.6s cubic-bezier(0.2, 0.9, 0.3, 1) forwards;
+	}
+	:global(.payout b) {
+		bottom: 20px;
+		font-size: 26px;
+		color: #ffd27a;
+	}
+	:global(.payout small) {
+		bottom: 0;
+		font-size: 14px;
+		color: #ffb15c;
+		animation-delay: 0.15s;
+		opacity: 0;
+	}
+	:global(.payout i) {
+		position: absolute;
+		left: -11px;
+		bottom: -11px;
+		font-size: 22px;
+		font-style: normal;
+		animation: payout-coin 0.9s ease-out var(--d) both;
+	}
+	@keyframes payout-rise {
+		0% {
+			opacity: 0;
+			transform: translate(-50%, 10px) scale(0.6);
+		}
+		15% {
+			opacity: 1;
+			transform: translate(-50%, -6px) scale(1.15);
+		}
+		30% {
+			transform: translate(-50%, -12px) scale(1);
+		}
+		80% {
+			opacity: 1;
+		}
+		100% {
+			opacity: 0;
+			transform: translate(-50%, -70px) scale(1);
+		}
+	}
+	@keyframes payout-coin {
+		0% {
+			opacity: 0;
+			transform: rotate(var(--a)) translateY(0) rotate(calc(-1 * var(--a))) scale(0.4);
+		}
+		25% {
+			opacity: 1;
+		}
+		100% {
+			opacity: 0;
+			transform: rotate(var(--a)) translateY(-70px) rotate(calc(-1 * var(--a))) scale(1);
+		}
+	}
 	.map {
 		position: fixed;
 		inset: 0;

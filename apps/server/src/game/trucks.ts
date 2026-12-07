@@ -10,10 +10,12 @@ import {
   validRoute,
   soloSellPrice,
   tradeExp,
+  nextStreak,
+  streakBonus,
   type Discriminator,
 } from "@package/game";
 import type { Q, Tx } from "../db";
-import { entity, truck, truckSchedule } from "../db/schema";
+import { entity, player, truck, truckSchedule } from "../db/schema";
 import { fail } from "../http";
 import { buildingCols, entityCols, getBuilding, pointAt, routeInBox, routeTo, selectBuildings, type Bounds, type Building } from "./entities";
 import { roadRoute } from "./router";
@@ -116,9 +118,13 @@ onJob("truckArrive", async (tx, fx, { truckId }) => {
   const dest = await getBuilding(tx, t.toId);
   // Destination gone (it can't be removed while a truck is inbound, but the owner's account can): drop the cargo.
   let earned = 0n;
+  let sale: Awaited<ReturnType<typeof sellAtHub>> | null = null;
   if (dest?.kind === "market") {
     const left = await deliverContract(tx, fx, t, dest.id);
-    if (t.sell && left > 0n) earned = await sellAtHub(tx, fx, t.ownerId!, t.resource, left);
+    if (t.sell && left > 0n) {
+      sale = await sellAtHub(tx, fx, t.ownerId!, t.resource, left);
+      earned = sale.earned;
+    }
     else await addToTrade(tx, t.ownerId!, dest.id, t.resource, left);
   }
   else if (dest) await addToBuilding(tx, dest.id, t.resource, t.count);
@@ -127,22 +133,46 @@ onJob("truckArrive", async (tx, fx, { truckId }) => {
   const emoji = itemByName.get(t.resource)?.emoji ?? t.resource;
   const [icon, name] = truckLabel(t.type);
   if (earned > 0n)
-    fx.push(() => notify(t.ownerId!, `💰 +$${earned.toLocaleString("en-US")}`, `The ${name} sold ${t.count} ${emoji} at ${dest?.name ?? "the hub"}`));
+    fx.push(() =>
+      notify(
+        t.ownerId!,
+        `💰 +$${earned.toLocaleString("en-US")}${sale && sale.streak > 1 ? `, 🔥 streak ${sale.streak}` : ""}`,
+        `The ${name} sold ${t.count} ${emoji} at ${dest?.name ?? "the hub"}`,
+      ),
+    );
   else fx.push(() => notify(t.ownerId!, `${icon} The ${name} has arrived`, `The ${name} with ${t.count} ${emoji} in place`));
   const payout = earned > 0n ? Number(earned) : undefined;
-  fx.push(() => toAreas([t, { lat: t.toLat!, lng: t.toLng! }], "truckArrived", { id: t.id, ownerId: t.ownerId, earned: payout }));
+  const streak = sale?.streak;
+  const bonus = sale && sale.bonus > 0n ? Number(sale.bonus) : undefined;
+  fx.push(() =>
+    toAreas([t, { lat: t.toLat!, lng: t.toLng! }], "truckArrived", {
+      id: t.id,
+      ownerId: t.ownerId,
+      earned: payout,
+      streak,
+      bonus,
+      at: { lat: t.toLat!, lng: t.toLng! },
+    }),
+  );
   fx.push(() => live.arrived(t.id));
 });
 
-/** The city buys goods at a hub: hub price per unit, plus trade experience. */
+/**
+ * The city buys goods at a hub: hub price per unit, plus trade experience. Sales in quick
+ * succession build a delivery streak that pays a little more each time (STREAK in rules.ts).
+ */
 async function sellAtHub(tx: Tx, fx: Effects, ownerId: string, resource: string, count: bigint) {
   const item = itemByName.get(resource);
-  if (!item || item.type !== "resource") return 0n;
-  const revenue = BigInt(soloSellPrice(item.group!, item.level!)) * count;
+  if (!item || item.type !== "resource") return { earned: 0n, bonus: 0n, streak: 0 };
+  const base = BigInt(soloSellPrice(item.group!, item.level!)) * count;
   const p = await lockPlayer(tx, ownerId);
-  await credit(tx, p.id, revenue);
+  const now = new Date();
+  const streak = nextStreak(p.streak, p.streakAt?.getTime() ?? null, now.getTime());
+  const bonus = BigInt(Math.floor(Number(base) * streakBonus(streak)));
+  await tx.update(player).set({ streak, streakAt: now }).where(eq(player.id, p.id));
+  await credit(tx, p.id, base + bonus);
   await giveExperience(tx, p, tradeExp(item.level!), fx);
-  return revenue;
+  return { earned: base + bonus, bonus, streak };
 }
 
 // ---- Schedules ---------------------------------------------------------------------

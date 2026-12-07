@@ -10,6 +10,8 @@
 	import { hubOf, type Hub } from '#lib/hubs.ts';
 
 	import { onMount } from 'svelte';
+	import { Tween } from 'svelte/motion';
+	import { cubicOut } from 'svelte/easing';
 	import { walk } from '#lib/walk.svelte.ts';
 	import { tutorial } from '#lib/tutorial.svelte.ts';
 
@@ -18,6 +20,19 @@
 	let { onRecenter }: { onRecenter: () => void } = $props();
 
 	const me = $derived(game.me!);
+	// Money counts up to its new value and the pill bumps when it grows, so a sale feels like one.
+	const shown = new Tween(0, { duration: 700, easing: cubicOut });
+	let bump = $state(0);
+	let lastMoney: number | null = null;
+	$effect(() => {
+		const m = me.money;
+		if (lastMoney == null || m < lastMoney) shown.set(m, { duration: 0 });
+		else if (m > lastMoney) {
+			shown.set(m);
+			bump++;
+		}
+		lastMoney = m;
+	});
 	const need = $derived(config.expreienceForLevel[me.level] ?? 0);
 	const progress = $derived(need ? Math.min(1, Math.max(0, me.experience / need)) : 1);
 
@@ -53,7 +68,7 @@
 			<span class="bar"><span style:width="{progress * 100}%"></span></span>
 		</span>
 	</button>
-	<span class="money" aria-label="Money">${num(me.money)}</span>
+	{#key bump}<span class="money" class:up={bump > 0} aria-label="Money">${num(shown.current)}</span>{/key}
 	<button class="gems" onclick={() => game.open({ kind: 'boosters' })} aria-label="Gems, open the shop">
 		<Gem size={15} /> {num(me.gems)}
 		<b>+</b>
@@ -216,6 +231,7 @@
 	}
 	.eta {
 		color: var(--c-text-2);
+		display: inline-block;
 		font-variant-numeric: tabular-nums;
 	}
 	.bar {
@@ -240,6 +256,23 @@
 	}
 	.money {
 		color: var(--c-amber-soft);
+		display: inline-block;
+		font-variant-numeric: tabular-nums;
+	}
+	.money.up {
+		animation: money-bump 0.5s ease-out;
+	}
+	@keyframes money-bump {
+		0% {
+			transform: scale(1);
+		}
+		35% {
+			transform: scale(1.18);
+			color: #ffe1a3;
+		}
+		100% {
+			transform: scale(1);
+		}
 	}
 	.gems {
 		position: relative;
