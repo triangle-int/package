@@ -16,7 +16,7 @@ import airportRows from "@package/game/airports.json";
 import cityRows from "@package/game/cities.json";
 import marketRows from "@package/game/markets.json";
 import type { Q, Tx } from "../db";
-import { building, entity, follow, inventoryItem, marketOrder, player, trade, truck } from "../db/schema";
+import { building, entity, follow, inventoryItem, marketOrder, player, STATIC_KINDS_SQL, trade, truck } from "../db/schema";
 import { fail } from "../http";
 import { placeAt } from "./entities";
 import { notify } from "./events";
@@ -75,7 +75,7 @@ export async function seedMarkets(tx: Tx, rows: MarketRow[] = marketRows as Mark
         .values(chunk.map(([, lat, lng]) => ({ kind: "market" as const, ...placeAt({ lat, lng }) })))
         .onConflictDoNothing({
           target: entity.cell,
-          where: sql`kind in ('business', 'factory', 'storage', 'satellite', 'market')`,
+          where: STATIC_KINDS_SQL,
         })
         .returning({ id: entity.id, cell: entity.cell });
       const byCell = new Map(ents.map((e) => [e.cell, e.id]));

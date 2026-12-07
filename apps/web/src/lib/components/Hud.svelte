@@ -93,6 +93,16 @@
 	</button>
 {/if}
 
+{#if game.fightDone && !game.panel && !game.landed && Date.now() - game.fightDone.at < 10 * 60_000}
+	{@const f = game.fightDone}
+	<button class="landed glass" onclick={() => ((game.fightDone = null), game.open({ kind: 'fight', id: f.id }))}>
+		<span class="who">
+			<b>{f.text}</b>
+			<small>Tap to watch the fight</small>
+		</span>
+	</button>
+{/if}
+
 {#if !game.connected}
 	<div class="offline glass"><i></i>Reconnecting...</div>
 {/if}
@@ -108,6 +118,9 @@
 			<Icon name="letter" />
 			{#if game.unread}<i>{game.unread}</i>{/if}
 		</button>
+		{#if game.fights}
+			<button class="fighters secondary" onclick={() => game.open({ kind: 'fighters' })} aria-label="Fighters">🥊</button>
+		{/if}
 	{/if}
 {/if}
 
@@ -293,6 +306,18 @@
 		display: grid;
 		place-items: center;
 		z-index: 5;
+	}
+	.fighters {
+		position: fixed;
+		right: 10px;
+		bottom: calc(var(--safe-bottom) + 242px);
+		width: 44px;
+		height: 44px;
+		padding: 0;
+		display: grid;
+		place-items: center;
+		z-index: 5;
+		font-size: 20px;
 	}
 	.mail i {
 		position: absolute;

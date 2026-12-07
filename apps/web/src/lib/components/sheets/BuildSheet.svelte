@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { boostedCost, businessBuildCost, canBuildSatellite, config, maxFactories, maxStorages, ruinCellOf } from '@package/game';
+	import { boostedCost, businessBuildCost, canBuildSatellite, config, maxFactories, maxStorages, ruinCellOf, WORKSHOP_COST } from '@package/game';
 	import { sfx } from '#lib/sfx.ts';
 	import { get, post } from '#lib/api.ts';
 	import { game } from '#lib/game.svelte.ts';
@@ -72,7 +72,19 @@
 					? `Collects every business within ${config.satelliteRadius[0]} rings. Needs ${config.minBusinessPerSattelite} businesses per satellite.`
 					: `Collects through level ${l - 1} satellites around it.`,
 			ok: canBuildSatellite(count('business'), count('satellite'))
-		}))
+		})),
+		...(game.fights
+			? [
+					{
+						path: 'workshop',
+						title: 'Workshop',
+						icon: 'workshop_friend',
+						price: WORKSHOP_COST,
+						note: 'Turns resources into fighters to attack and guard businesses. One per player.',
+						ok: count('workshop') < 1
+					}
+				]
+			: [])
 	]);
 
 	// Building in a ruin of 2021: the first business here gets its salvage.
@@ -99,6 +111,7 @@
 			game.close();
 			game.loadMap().catch(() => {});
 			if (b.kind === 'factory') game.open({ kind: 'building', id: b.id, type: 'factory' });
+			if (b.kind === 'workshop') game.open({ kind: 'building', id: b.id, type: 'workshop' });
 		}
 	}
 </script>

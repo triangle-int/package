@@ -1,0 +1,121 @@
+<script lang="ts">
+	import { untrack } from 'svelte';
+	import { fighterByName, type FighterDef } from '@package/game';
+	import { get } from '#lib/api.ts';
+	import { game } from '#lib/game.svelte.ts';
+	import { ago, until } from '#lib/format.ts';
+	import type { Building, Fighter, FightSummary, Squad } from '#lib/types.ts';
+	import Sheet from '../Sheet.svelte';
+	import FighterOf from '../fights/FighterOf.svelte';
+
+	let { tab = 'roster' }: { tab?: 'roster' | 'fights' } = $props();
+	let current = $state(untrack(() => tab));
+	type Home = { fighters: Fighter[]; workshops: Building[]; squads: Squad[]; fights: FightSummary[]; recipes: FighterDef[] };
+	let data = $state<Home | null>(null);
+	let now = $state(Date.now());
+
+	$effect(() => {
+		game.version;
+		get<Home>('/api/fights').then((d) => (data = d), (e) => game.fail(e));
+	});
+	$effect(() => {
+		const t = setInterval(() => (now = Date.now()), 1000);
+		return () => clearInterval(t);
+	});
+
+	const free = $derived(data?.fighters.filter((f) => f.buildingId == null && f.squadId == null) ?? []);
+	const guarding = $derived(data?.fighters.filter((f) => f.buildingId != null) ?? []);
+	const me = $derived(game.me?.id);
+	const workshop = $derived(data?.workshops[0]);
+</script>
+
+<Sheet title="Fighters">
+	<div class="tabs">
+		<button class:on={current === 'roster'} onclick={() => (current = 'roster')}>Roster</button>
+		<button class:on={current === 'fights'} onclick={() => (current = 'fights')}>Fights</button>
+	</div>
+	{#if !data}
+		<p class="muted">Loading...</p>
+	{:else if current === 'roster'}
+		{#if workshop}
+			<button class="secondary" onclick={() => game.open({ kind: 'building', id: workshop.id, type: 'workshop' })}>🛠️ Workshop, level {workshop.level}</button>
+		{:else}
+			<p class="muted">Build a 🛠️ Workshop to make fighters: tap an empty spot on the map near you.</p>
+		{/if}
+
+		<h3>Ready ({free.length})</h3>
+		{#if free.length === 0}<p class="muted">No free fighters. Make some at the workshop.</p>{/if}
+		<div class="grid">
+			{#each free as f (f.id)}<FighterOf name={f.name} />{/each}
+		</div>
+
+		{#if guarding.length}
+			<h3>Guarding ({guarding.length})</h3>
+			<div class="grid">
+				{#each guarding as f (f.id)}
+					<button class="plain" onclick={() => game.open({ kind: 'building', id: f.buildingId!, type: 'business' })}><FighterOf name={f.name} /></button>
+				{/each}
+			</div>
+		{/if}
+
+		{#if data.squads.length}
+			<h3>On the road</h3>
+			{#each data.squads as s (s.id)}
+				<div class="item">
+					<span class="grow">{data.fighters.filter((f) => f.squadId === s.id).map((f) => fighterByName.get(f.name)?.emoji).join(' ')}</span>
+					<span>{new Date(s.arrivesAt).getTime() > now ? until(s.arrivesAt, now) : 'fighting'}</span>
+				</div>
+			{/each}
+		{/if}
+		<p class="muted">To attack, open a rival's business on the map and send a squad. To defend, open your business and set its guards.</p>
+	{:else}
+		{#if data.fights.length === 0}<p class="muted">No fights yet.</p>{/if}
+		{#each data.fights as f (f.id)}
+			{@const attacking = f.attackerId === me}
+			{@const won = (f.winner === 'attacker') === attacking}
+			{@const other = attacking ? f.defender : f.attacker}
+			<button class="item fight" onclick={() => game.open({ kind: 'fight', id: f.id })}>
+				<span>{f.takeover ? '🏴' : won ? (attacking ? '⚔️' : '🛡️') : '💀'}</span>
+				<span class="grow">
+					{attacking ? 'You attacked' : 'Attacked by'} {other?.avatar ?? ''} {other?.nickname ?? 'someone'}
+					<br /><small class="muted">{f.takeover ? (attacking ? 'Business taken' : 'Business lost') : won ? 'Won' : 'Lost'}, {ago(f.createdAt, now)}{f.trophy ? `, trophy ${fighterByName.get(f.trophy)?.emoji}` : ''}</small>
+				</span>
+				<span>▶️</span>
+			</button>
+		{/each}
+	{/if}
+</Sheet>
+
+<style>
+	h3 {
+		margin: 4px 0 0;
+		font-size: 15px;
+	}
+	.grid {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 6px;
+	}
+	.plain {
+		background: none;
+		padding: 0;
+		box-shadow: none;
+		min-width: 0;
+	}
+	.item {
+		display: flex;
+		align-items: center;
+		gap: 10px;
+		background: var(--tile);
+		box-shadow: var(--tile-shadow);
+		padding: 8px 10px;
+		border-radius: var(--r-sm);
+		font-size: 14px;
+		color: inherit;
+		text-align: left;
+		width: 100%;
+	}
+	.grow {
+		flex: 1;
+	}
+</style>

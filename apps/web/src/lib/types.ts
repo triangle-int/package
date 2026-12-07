@@ -1,5 +1,5 @@
 // Shapes the Bun server returns (bigints arrive as numbers, dates as ISO strings).
-export type Kind = 'business' | 'factory' | 'storage' | 'satellite' | 'market';
+export type Kind = 'business' | 'factory' | 'storage' | 'satellite' | 'market' | 'workshop';
 export type Coords = { lat: number; lng: number };
 /** The satellites one Collect reached: the tapped one, and the lower-level ones it triggered. */
 export type SatelliteNode = { id: number; cell: string; level: number; children?: SatelliteNode[] };
@@ -249,4 +249,37 @@ export type LetterThread = {
 	online: boolean;
 	unread: number;
 	last: { text: string; mine: boolean; sentAt: number };
+};
+
+/** A squad of fighters on its way to attack a business (played back like trucks). */
+export type Squad = {
+	id: number;
+	ownerId: string;
+	targetId: number | null;
+	from: Coords;
+	to: Coords;
+	route: string | null;
+	startedAt: string;
+	arrivesAt: string;
+	fighters: string[];
+};
+
+/** One of your fighters: in the roster, guarding a business (`buildingId`), or in a squad (`squadId`). */
+export type Fighter = { id: number; name: string; buildingId: number | null; squadId: number | null; slot: number | null };
+
+/** A card in a fight (see fight() in @package/game). */
+export type { Card as FightCard, FightRound } from '@package/game';
+
+export type FightSummary = {
+	id: number;
+	attackerId: string | null;
+	defenderId: string | null;
+	buildingId: number | null;
+	winner: 'attacker' | 'defender';
+	control: number;
+	takeover: boolean;
+	trophy: string | null;
+	createdAt: string;
+	attacker: Owner | null;
+	defender: Owner | null;
 };
