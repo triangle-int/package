@@ -1,14 +1,14 @@
 <script lang="ts">
-	/** The game's mark: the 📦 emoji with a warm glow. */
+	/** The game's mark: our own 3D 📦 box (static/logo.png), shown at `size` px. */
 	let { size = 88 }: { size?: number } = $props();
 </script>
 
-<span class="logo" aria-hidden="true" style:font-size="{size}px">📦</span>
+<img class="logo" src="/logo.png" alt="" aria-hidden="true" width={size} height={size} draggable="false" />
 
 <style>
 	.logo {
 		display: inline-block;
-		line-height: 1;
-		font-family: 'Apple Color Emoji', 'Segoe UI Emoji', 'Noto Color Emoji', sans-serif;
+		object-fit: contain;
+		user-select: none;
 	}
 </style>
