@@ -7,7 +7,7 @@ import {
   factoryMaxLevel,
   factoryProduced,
   factoryResourceLevel,
-  factoryUpgradeCost,
+  factoryUpgradeResources,
   FACTORY_FEE_INTERVAL_MS,
   itemByName,
   resourceOf,
@@ -20,9 +20,9 @@ import { fail } from "../http";
 import { buildingCols, lockBuilding, publicOwner, type Building } from "./entities";
 import { notify, toAreas, toUser } from "./events";
 import { refresh } from "./sync";
-import { addToBuilding, buildingStock } from "./inventory";
+import { addToBuilding, buildingStock, takeFromStorages } from "./inventory";
 import { cancel, onJob, schedule } from "./jobs";
-import { activeBoosters, charge, giveExperience, lockPlayer } from "./player";
+import { activeBoosters, giveExperience, lockPlayer } from "./player";
 import type { Effects } from "./tx";
 import { live } from "./live";
 
@@ -119,7 +119,8 @@ export async function upgradeFactory(tx: Tx, fx: Effects, playerId: string, id: 
   const f = await lockBuilding(tx, id, p.id, "factory");
   if (f.level >= factoryMaxLevel) fail("maxLevelReached");
   if (!f.resource) fail("factoryResourceNotSet");
-  await charge(tx, p, boostedCost(await activeBoosters(tx, p.id), factoryUpgradeCost(f.level)));
+  const need = factoryUpgradeResources(f.level);
+  for (const r of [f.upgrade1, f.upgrade2, f.upgrade3]) await takeFromStorages(tx, p.id, r!, need);
   await tickFactory(tx, f);
   const newLevel = f.level + 1;
   const resLevel = factoryResourceLevel(newLevel);

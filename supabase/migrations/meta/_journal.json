@@ -141,13 +141,6 @@
       "when": 1796614486626,
       "tag": "20261207033446_corporate_fighters",
       "breakpoints": true
-    },
-    {
-      "idx": 20,
-      "version": "7",
-      "when": 1796621827721,
-      "tag": "20261207053707_hub_sell",
-      "breakpoints": true
     }
   ]
 }

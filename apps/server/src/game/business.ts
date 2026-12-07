@@ -3,18 +3,22 @@ import {
   boostedCost,
   businessIncome,
   businessMaxLevel,
+  businessNextResourceLevel,
   businessTax,
-  businessUpgradeCost,
   businessUpgradeExp,
+  businessUpgradeResources,
   cellsInRadius,
   config,
+  resourcesOfLevel,
+  sample,
 } from "@package/game";
 import type { Q, Tx } from "../db";
 import { building, entity, player } from "../db/schema";
 import { fail } from "../http";
 import { buildingCols, h3ToBig, lockBuilding, publicOwner } from "./entities";
 import { toAreas } from "./events";
-import { activeBoosters, charge, credit, giveExperience, lockPlayer } from "./player";
+import { takeFromStorages } from "./inventory";
+import { activeBoosters, credit, giveExperience, lockPlayer } from "./player";
 import type { Effects } from "./tx";
 import { live } from "./live";
 
@@ -67,13 +71,14 @@ export async function upgradeBusiness(tx: Tx, fx: Effects, playerId: string, id:
   const b = await lockBuilding(tx, id, p.id, "business");
   if (b.level >= businessMaxLevel) fail("maxLevelReached");
   const boosters = await activeBoosters(tx, p.id);
-  // Upgrades cost money: deliveries to the hubs earn it, businesses are where it goes.
-  await charge(tx, p, boostedCost(boosters, businessUpgradeCost(b.level)));
+  await takeFromStorages(tx, p.id, b.upgrade1!, boostedCost(boosters, businessUpgradeResources(b.level)));
+  const next = sample(resourcesOfLevel(businessNextResourceLevel(b.level))).name;
   await tx.update(entity).set({ level: b.level + 1 }).where(eq(entity.id, b.id));
+  await tx.update(building).set({ upgrade1: next }).where(eq(building.id, b.id));
   await giveExperience(tx, p, businessUpgradeExp(b.level), fx);
   fx.push(() => toAreas([b], "buildingsChanged", { ids: [b.id] }));
   fx.push(() => live.changed({ ...b, level: b.level + 1 }));
-  return { ...b, level: b.level + 1 };
+  return { ...b, level: b.level + 1, upgrade1: next };
 }
 
 /**

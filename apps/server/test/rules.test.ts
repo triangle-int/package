@@ -1,20 +1,5 @@
 import { expect, test } from "bun:test";
-import {
-  areaOf,
-  areasForView,
-  businessMoneyPerMinute,
-  businessUpgradeCost,
-  factoryPerMinute,
-  factoryUpgradeCost,
-  hubPrice,
-  inPlayArea,
-  isArea,
-  MOSCOW,
-  parsePlayAreas,
-  soloBuyPrice,
-  soloSellPrice,
-  truckRoute,
-} from "@package/game";
+import { areaOf, areasForView, inPlayArea, isArea, MOSCOW, parsePlayAreas, truckRoute } from "@package/game";
 
 test("a city-sized view maps to a few dozen live-update areas", () => {
   const view = { minLat: 42.82, minLng: 74.52, maxLat: 42.92, maxLng: 74.66 };
@@ -27,25 +12,9 @@ test("a city-sized view maps to a few dozen live-update areas", () => {
   expect(isArea("not-a-cell")).toBe(false);
 });
 
-test("truck route: original speeds, courier prices", () => {
-  // 1 km by truck (type 1): 1000/25 s, ceil(1000*0.035) per truck, 150 units -> 2 trucks.
-  expect(truckRoute(1000, 1, 150, new Set())).toEqual({ distance: 1000, duration: 40, costPerTruck: 35, trucks: 2, cost: 70 });
-});
-
-test("courier economy: a hub run pays, and beats a level 1 business by far", () => {
-  // A level 1 factory runs an hour of goods 10 km to a hub in vans: the cargo is worth far more than the trip.
-  const hour = Math.floor(factoryPerMinute(1, new Set()) * 60);
-  const trip = truckRoute(10_000, 0, hour, new Set());
-  const sale = hour * hubPrice(1);
-  expect(sale).toBeGreaterThan(trip.cost * 3);
-  // The active loop out-earns a level 1 business, which is where the money goes.
-  expect(sale - trip.cost).toBeGreaterThan(businessMoneyPerMinute(1) * 60 * 5);
-  // Higher-level goods pay more; the state sells for more than hubs pay.
-  expect(hubPrice(2)).toBeGreaterThan(hubPrice(1));
-  expect(soloBuyPrice(1, 1)).toBeGreaterThan(soloSellPrice(1, 1));
-  // Upgrades cost money, growing with level.
-  expect(businessUpgradeCost(2)).toBeGreaterThan(businessUpgradeCost(1));
-  expect(factoryUpgradeCost(4)).toBeGreaterThan(factoryUpgradeCost(1)); // the step up to level 2 goods
+test("truck route matches the original formula", () => {
+  // 1 km by truck (type 1): 1000/25 s, ceil(1000*0.25) per truck, 150 units -> 2 trucks.
+  expect(truckRoute(1000, 1, 150, new Set())).toEqual({ distance: 1000, duration: 40, costPerTruck: 250, trucks: 2, cost: 500 });
 });
 
 test("new players start inside the city they picked", async () => {

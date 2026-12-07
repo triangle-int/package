@@ -668,15 +668,11 @@ export async function soloBuy(tx: Tx, playerId: string, name: string, count: num
   return { money: p.money, unitPrice };
 }
 
-/**
- * Sells goods to the city at a hub (market): only goods you have in that market,
- * brought there by truck or bought there. Storages can't sell from afar any more.
- */
-export async function soloSell(tx: Tx, playerId: string, name: string, count: number, marketId: number) {
+export async function soloSell(tx: Tx, playerId: string, name: string, count: number) {
   const item = soloItem(name);
   const p = await lockPlayer(tx, playerId);
   const unitPrice = soloSellPrice(item.group!, item.level!);
-  await takeFromTrade(tx, p.id, marketId, name, count);
+  await takeFromStorages(tx, p.id, name, count);
   const revenue = BigInt(unitPrice) * BigInt(count);
   await credit(tx, p.id, revenue);
   return { money: p.money + revenue, unitPrice };

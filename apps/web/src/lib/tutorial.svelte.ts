@@ -58,7 +58,6 @@ export function suggestedResource(mine: Building[]) {
 	return mine.filter((b) => b.kind === 'business').at(-1)?.upgrade1 ?? null;
 }
 
-// The courier loop first: make goods, truck them to a hub, get paid. Then spend it on a business.
 const STEPS: Step[] = [
 	{
 		id: 'welcome',
@@ -66,46 +65,57 @@ const STEPS: Step[] = [
 		text: (c) =>
 			c.base.since
 				? "Welcome back! Let's walk through it again, step by step."
-				: `Hi, I'm your business consultant. Your uncle left you $${num(config.startMoney)}. Let's build a delivery empire!`
-	},
-	{
-		id: 'factory',
-		done: (c) => more(c, 'factory'),
-		text: () => 'Tap the map inside the circle around you and build a Factory. It makes goods.'
-	},
-	{
-		id: 'resource',
-		done: (c) => more(c, 'making'),
-		text: () => 'Tap your factory and pick what it makes. Every good sells, and upgrades move it up to pricier ones.'
-	},
-	{
-		id: 'send',
-		done: (c) => c.marks.has('sent') || truckSince(c.base.since),
-		text: () => 'The city buys goods at hubs, the markets on the map. Tap your factory and press Send to a hub.'
-	},
-	{
-		id: 'arrive',
-		// After a reload nothing was just sent: any truck of yours that's gone has arrived.
-		done: (c) => game.arrivals > 0 || (!c.marks.has('sent') && !myTruckOnRoad()),
-		hint: 'routes',
-		text: () => 'Your truck drives real roads. Watch it on the map: when it reaches the hub, the city pays you.'
+				: `Hi, I'm your business consultant. Your uncle left you $${num(config.startMoney)}. Let's turn it into a delivery empire!`
 	},
 	{
 		id: 'business',
 		done: (c) => more(c, 'business'),
-		text: () => 'Now spend it. Tap the map and build a Business: it earns money every minute, even while you are away.'
+		text: () => 'Tap the map inside the circle around you, pick Business and build it. It earns money every minute.'
+	},
+	{
+		id: 'factory',
+		done: (c) => more(c, 'factory'),
+		text: () => 'Businesses grow with goods. Tap the map again and build a Factory.'
+	},
+	{
+		id: 'resource',
+		done: (c) => more(c, 'making'),
+		text: (c) => {
+			const r = suggestedResource(c.mine);
+			return r
+				? `Tap your factory and pick what it makes. Your business needs ${itemLabel(r)}, so start with that.`
+				: 'Tap your factory and pick what it makes.';
+		}
+	},
+	{
+		id: 'storage',
+		done: (c) => more(c, 'storage'),
+		text: () => 'Goods are no use sitting in the factory. Build a Storage nearby to keep them.'
+	},
+	{
+		id: 'send',
+		done: (c) => c.marks.has('sent') || truckSince(c.base.since) || more(c, 'goods'),
+		text: () => 'Tap your factory and press Send from here. Pick the storage and send a truck with the goods.'
 	},
 	{
 		id: 'collect',
 		done: (c) => c.marks.has('collect'),
-		next: 'Later',
-		text: () => 'Tap your business on the map to collect what it made. It fills up for 12 hours.'
+		text: () => 'While the truck drives, tap your business on the map to collect the money it made.'
+	},
+	{
+		id: 'arrive',
+		done: (c) => more(c, 'goods'),
+		hint: 'routes',
+		text: () => 'Your truck is on the road. Watch it drive on the map, or open Trucks to see when it arrives.'
 	},
 	{
 		id: 'upgrade',
 		done: (c) => more(c, 'levels'),
 		next: 'Later',
-		text: () => 'Upgrade your business with money from deliveries: every level earns more. Keep your factory shipping to pay for it.'
+		text: (c) => {
+			const r = suggestedResource(c.mine);
+			return `The goods are in your storage. Open your business and Upgrade it${r ? ` with ${itemLabel(r)}` : ''}: it will earn more. Keep the factory running if you need more.`;
+		}
 	},
 	{
 		id: 'travel',
@@ -119,14 +129,9 @@ const STEPS: Step[] = [
 		next: 'Got it',
 		hint: 'bazaar',
 		text: () =>
-			'Closer hubs and faster trucks earn more. City orders pay extra to the first truck in, and the best couriers top the weekly board. Good luck!'
+			'Sell goods to other players on the Bazaar, or to the State at fixed prices. Once you have a few businesses, a Satellite collects them for you. Good luck!'
 	}
 ];
-
-/** One of your trucks is still driving. */
-function myTruckOnRoad() {
-	return game.trucks.some((t) => t.ownerId === game.me?.id && new Date(t.arrivesAt).getTime() > Date.now() - 2000);
-}
 
 /** One of your trucks left after `since` (any truck on the first run). */
 function truckSince(since: number) {
@@ -182,8 +187,7 @@ class Tutorial {
 	/** The first step from the saved one that isn't finished yet. */
 	step = $derived.by(() => {
 		if (!this.active || !this.loaded) return null;
-		const id = this.saved.id === 'storage' ? 'send' : this.saved.id;
-		const start = Math.max(0, STEPS.findIndex((s) => s.id === id));
+		const start = Math.max(0, STEPS.findIndex((s) => s.id === this.saved.id));
 		for (let i = start; i < STEPS.length; i++) if (!STEPS[i].done?.(this.ctx)) return STEPS[i];
 		return null;
 	});
