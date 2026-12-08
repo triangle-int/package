@@ -24,6 +24,7 @@ jobs:
       - run: bun install --frozen-lockfile
       - run: bun run --cwd apps/server typecheck
       - run: bun run --cwd apps/web check
+      - run: bun apps/web/scripts/emoji-font.ts --check
       - run: bun run --cwd apps/landing check
       - run: bun test --cwd apps/server
         env:

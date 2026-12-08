@@ -13,6 +13,7 @@
 	import { setPlacesMap } from '#lib/map/places.ts';
 	import { clock, duration, emoji, itemLabel, num } from '#lib/format.ts';
 	import { reportError } from '#lib/analytics.ts';
+	import { emojiFontStack, withEmojiFont } from '#lib/emoji-font.ts';
 	import { avatarImage, buildingIcon, buildingImage, truckImage } from '#lib/images.ts';
 
 	/** Below this zoom the view is too large to load buildings. */
@@ -74,17 +75,36 @@
 		return { type: 'Feature', properties: {}, geometry: { type: 'Polygon', coordinates: [pts] } };
 	}
 
+	/**
+	 * Adds a map image painted by `paint`, which draws an emoji. If the emoji font is still loading
+	 * (phones without newer emoji), the image is repainted once it arrives.
+	 */
+	function emojiMapImage(name: string, paint: () => ImageData, pixelRatio = 1) {
+		if (map.hasImage(name)) return;
+		let first = true;
+		withEmojiFont(() => {
+			if (first) map.addImage(name, paint(), { pixelRatio });
+			else if (map.hasImage(name)) map.updateImage(name, paint());
+			first = false;
+		});
+	}
+
 	/** An emoji drawn to a map image, so symbol layers can use it. */
 	function emojiImage(name: string, char: string, px = 64) {
-		if (map.hasImage(name)) return;
-		const c = document.createElement('canvas');
-		c.width = c.height = px;
-		const g = c.getContext('2d')!;
-		g.font = `${px * 0.78}px 'Apple Color Emoji', 'Segoe UI Emoji', 'Noto Color Emoji', sans-serif`;
-		g.textAlign = 'center';
-		g.textBaseline = 'middle';
-		g.fillText(char, px / 2, px / 2 + px * 0.04);
-		map.addImage(name, g.getImageData(0, 0, px, px), { pixelRatio: 2 });
+		emojiMapImage(
+			name,
+			() => {
+				const c = document.createElement('canvas');
+				c.width = c.height = px;
+				const g = c.getContext('2d')!;
+				g.font = `${px * 0.78}px ${emojiFontStack}`;
+				g.textAlign = 'center';
+				g.textBaseline = 'middle';
+				g.fillText(char, px / 2, px / 2 + px * 0.04);
+				return g.getImageData(0, 0, px, px);
+			},
+			2
+		);
 	}
 
 	/**
@@ -92,37 +112,43 @@
 	 * Ring: amber when it's yours, white otherwise; `dim` for a cave someone else holds.
 	 */
 	function discImage(name: string, char: string, mine: boolean, dim = false, px = 128) {
-		if (map.hasImage(name)) return;
-		const c = document.createElement('canvas');
-		c.width = c.height = px;
-		const g = c.getContext('2d')!;
-		const r = px * 0.34;
-		g.beginPath();
-		g.arc(px / 2, px / 2, r, 0, Math.PI * 2);
-		g.fillStyle = 'rgba(12, 14, 22, 0.88)';
-		g.fill();
-		g.lineWidth = 5;
-		g.strokeStyle = mine ? 'rgba(255, 196, 107, 0.95)' : dim ? 'rgba(255, 255, 255, 0.25)' : 'rgba(255, 255, 255, 0.6)';
-		g.stroke();
-		g.globalAlpha = dim ? 0.6 : 1;
-		g.font = `${px * 0.4}px 'Apple Color Emoji', 'Segoe UI Emoji', 'Noto Color Emoji', sans-serif`;
-		g.textAlign = 'center';
-		g.textBaseline = 'middle';
-		g.fillText(char, px / 2, px / 2 + px * 0.02);
-		map.addImage(name, g.getImageData(0, 0, px, px));
+		emojiMapImage(name, () => {
+			const c = document.createElement('canvas');
+			c.width = c.height = px;
+			const g = c.getContext('2d')!;
+			const r = px * 0.34;
+			g.beginPath();
+			g.arc(px / 2, px / 2, r, 0, Math.PI * 2);
+			g.fillStyle = 'rgba(12, 14, 22, 0.88)';
+			g.fill();
+			g.lineWidth = 5;
+			g.strokeStyle = mine ? 'rgba(255, 196, 107, 0.95)' : dim ? 'rgba(255, 255, 255, 0.25)' : 'rgba(255, 255, 255, 0.6)';
+			g.stroke();
+			g.globalAlpha = dim ? 0.6 : 1;
+			g.font = `${px * 0.4}px ${emojiFontStack}`;
+			g.textAlign = 'center';
+			g.textBaseline = 'middle';
+			g.fillText(char, px / 2, px / 2 + px * 0.02);
+			return g.getImageData(0, 0, px, px);
+		});
 	}
 
 	/** A bare emoji, no frame or background: the resource a business needs for its next level, or a cave digs. */
 	function needImage(name: string, char: string, px = 104) {
-		if (map.hasImage(name)) return;
-		const c = document.createElement('canvas');
-		c.width = c.height = px;
-		const g = c.getContext('2d')!;
-		g.font = `${px * 0.8}px 'Apple Color Emoji', 'Segoe UI Emoji', 'Noto Color Emoji', sans-serif`;
-		g.textAlign = 'center';
-		g.textBaseline = 'middle';
-		g.fillText(char, px / 2, px / 2 + px * 0.04);
-		map.addImage(name, g.getImageData(0, 0, px, px), { pixelRatio: 2 });
+		emojiMapImage(
+			name,
+			() => {
+				const c = document.createElement('canvas');
+				c.width = c.height = px;
+				const g = c.getContext('2d')!;
+				g.font = `${px * 0.8}px ${emojiFontStack}`;
+				g.textAlign = 'center';
+				g.textBaseline = 'middle';
+				g.fillText(char, px / 2, px / 2 + px * 0.04);
+				return g.getImageData(0, 0, px, px);
+			},
+			2
+		);
 	}
 
 	// Airports are where planes leave from and land. Loaded once (230 KB) after the map.

@@ -1,5 +1,6 @@
 <script lang="ts">
 	import '@fontsource-variable/inter';
+	import '#lib/styles/emoji.css';
 	import '#lib/styles/theme.css';
 	import { onMount } from 'svelte';
 	import { initTelegram, telegram } from '#lib/telegram.ts';

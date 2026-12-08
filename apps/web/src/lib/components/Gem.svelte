@@ -10,7 +10,7 @@
 		flex: none;
 		display: inline-block;
 		line-height: 1;
-		font-family: 'Apple Color Emoji', 'Segoe UI Emoji', 'Noto Color Emoji', sans-serif;
+		font-family: 'Apple Color Emoji', 'Package Emoji', 'Segoe UI Emoji', 'Noto Color Emoji', sans-serif;
 		font-weight: 400;
 		letter-spacing: 0;
 	}
