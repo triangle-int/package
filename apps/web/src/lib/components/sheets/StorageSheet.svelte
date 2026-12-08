@@ -9,6 +9,9 @@
 	let { id }: { id: number } = $props();
 	let s = $state<(Building & { inventory: Stack[] }) | null>(null);
 	let notMine = $state(false);
+	// The map already knows whose it is, so another player's storage shows its owner right away.
+	const known = $derived(game.buildings.find((x) => x.id === id));
+	const theirs = $derived(notMine || (!!known?.ownerId && known.ownerId !== game.me?.id));
 
 	$effect(() => {
 		game.version;
@@ -20,8 +23,12 @@
 </script>
 
 <Sheet title={s ? `Storage ${s.level + 1}` : 'Storage'}>
-	{#if notMine}
-		<p class="muted">Another player's storage.</p>
+	{#if theirs}
+		{#if known?.owner}
+			<p class="muted">Owned by {known.owner.avatar} {known.owner.nickname}.</p>
+		{:else}
+			<p class="muted">Another player's storage.</p>
+		{/if}
 	{:else if !s}
 		{#each { length: 3 } as _, i (i)}<div class="sk"><ItemRow name="wheel" count={0} /></div>{/each}
 		<div class="row">
