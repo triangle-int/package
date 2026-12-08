@@ -318,7 +318,12 @@
 				<div class="strip">
 					{#each options as b (b.id)}
 						{@const other = slot === 'from' ? to : from}
-						<button class="card" class:on={b.id === (slot === 'from' ? fromId : toId)} onclick={() => pick(b.id)}>
+						<button
+							class="card"
+							class:on={b.id === (slot === 'from' ? fromId : toId)}
+							data-tut={slot === 'to' && b.kind === 'storage' ? 'send-pick' : undefined}
+							onclick={() => pick(b.id)}
+						>
 							{@render art(b)}
 							<b>{name(b)} {icon(b)}</b>
 							<small>{cityOf.get(b.id) || ' '}</small>
@@ -386,7 +391,11 @@
 				{#if raceProblem}<p class="warn">{raceProblem}</p>{/if}
 				{#if race && !racing && resource}<p class="muted">This isn't what the order wants, so it goes as a normal delivery.</p>{/if}
 
-				<button disabled={busy || !resource || count < 1 || !!raceProblem || (game.me?.money ?? 0) < quote.cost} onclick={send}>
+				<button
+					disabled={busy || !resource || count < 1 || !!raceProblem || (game.me?.money ?? 0) < quote.cost}
+					data-tut="send-go"
+					onclick={send}
+				>
 					{racing ? '🏁 Race' : 'Send'} for ${num(quote.cost)}
 				</button>
 			{/if}

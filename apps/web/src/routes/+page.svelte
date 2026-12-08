@@ -9,6 +9,7 @@
 	import Sheet from '#lib/components/Sheet.svelte';
 	import MainMenu from '#lib/components/MainMenu.svelte';
 	import Coach from '#lib/components/Coach.svelte';
+	import Pointer from '#lib/components/Pointer.svelte';
 	import { supabase } from '#lib/auth.ts';
 	import { sfx } from '#lib/sfx.ts';
 
@@ -52,6 +53,7 @@
 	<Hud onRecenter={() => map?.recenter()} />
 	<Coach />
 	<Panels />
+	<Pointer project={(c) => map?.project(c) ?? null} flyTo={(c) => map?.flyTo(c)} />
 {/if}
 <Toasts />
 
