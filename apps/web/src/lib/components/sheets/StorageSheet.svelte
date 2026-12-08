@@ -11,7 +11,7 @@
 	let notMine = $state(false);
 	// The map already knows whose it is, so another player's storage shows its owner right away.
 	const known = $derived(game.buildings.find((x) => x.id === id));
-	const theirs = $derived(notMine || (!!known?.ownerId && known.ownerId !== game.me?.id));
+	const theirs = $derived(notMine || (!!known?.owner && known.owner.id !== game.me?.id));
 
 	$effect(() => {
 		game.version;
