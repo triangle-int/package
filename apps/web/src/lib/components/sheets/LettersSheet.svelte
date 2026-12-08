@@ -452,14 +452,19 @@
 		font-size: var(--t-md);
 		color: var(--c-amber);
 	}
-	.deal-btn {
+	/* .write .deal-btn so it beats `.write button` (padding 0 16px), which pushed the emoji off-center. */
+	.write .deal-btn {
 		flex: none;
-		width: 34px;
-		min-height: 34px;
+		display: grid;
+		place-items: center;
+		width: 38px;
+		height: 38px;
+		min-height: 38px;
 		padding: 0;
 		margin-left: -10px;
 		border-radius: 50%;
-		font-size: 17px;
+		font-size: 18px;
+		line-height: 1;
 	}
 	.air {
 		display: block;
