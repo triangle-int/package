@@ -76,7 +76,7 @@
 						{/if}
 					</span>
 				</p>
-				<button class="secondary" class:sk={!c} disabled={!c} onclick={() => game.open({ kind: 'send', fromId: id })}>🚚 Send from here</button>
+				<button class="secondary" class:sk={!c} disabled={!c} data-tut="cave-send" onclick={() => game.open({ kind: 'send', fromId: id })}>🚚 Send from here</button>
 			</div>
 			{#if c}
 				<Demolish
@@ -99,13 +99,20 @@
 			</p>
 			{#if away > BUILD_RADIUS_M}
 				<p class="muted"><span class:sk={!c} class:t={!c}>You're {metres(away)} away. Go there to claim it.</span></p>
-				<button class="secondary" class:sk={!c} disabled={!c} onclick={() => game.open({ kind: 'travel', to: beside(v, game.position) })}>
+				<button
+					class="secondary"
+					class:sk={!c}
+					disabled={!c}
+					data-tut="cave-go"
+					onclick={() => game.open({ kind: 'travel', to: beside(v, game.position) })}
+				>
 					🚕 Go there
 				</button>
 			{:else}
 				<button
 					class:sk={!c}
 					disabled={!c || held >= CAVE.maxPerPlayer || (game.me?.money ?? 0) < price}
+					data-tut="cave-claim"
 					onclick={() => game.act(post(`/api/cave/${id}/claim`), 'Cave claimed', 'cash')}
 				>
 					Claim for ${num(price)}

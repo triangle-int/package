@@ -1442,6 +1442,13 @@
 			map.easeTo({ center: [g.lng, g.lat], zoom: 15, pitch: PITCH, duration: 800 });
 		} else if (game.position) map.easeTo({ center: [game.position.lng, game.position.lat], zoom: 16, pitch: PITCH });
 	}
+	/** Where a place is on the screen (page pixels), or null before the map is ready. */
+	export function project(c: { lat: number; lng: number }) {
+		if (!ready) return null;
+		const p = map.project([c.lng, c.lat]);
+		const r = el.getBoundingClientRect();
+		return { x: p.x + r.left, y: p.y + r.top };
+	}
 	export function flyTo(c: { lat: number; lng: number }) {
 		follow = false;
 		map.easeTo({ center: [c.lng, c.lat], zoom: Math.max(map.getZoom(), 15) });

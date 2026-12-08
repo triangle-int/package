@@ -161,6 +161,7 @@
 					<button
 						class:on={t.kind === game.panel?.kind}
 						class:hint={tutorial.hint === t.kind && t.kind !== game.panel?.kind}
+						data-tut={tutorial.hint === t.kind && t.kind !== game.panel?.kind ? 'hint' : undefined}
 						aria-current={t.kind === game.panel?.kind ? 'page' : undefined}
 						onclick={() => pickTab(t)}
 					>

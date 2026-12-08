@@ -34,6 +34,14 @@ export type StepId =
 export type Hint = 'travel' | 'inventory' | 'routes' | 'bazaar' | 'solo' | 'boosters';
 
 /**
+ * Where the pointing hand goes, tried in order; the first one on screen wins.
+ * A string is a button marked `data-tut="..."`; "hint" is the dock or sheet tab the step lights up.
+ * The rest are places on the map: an empty spot inside your circle, the nearest free cave,
+ * your cave, your newest business.
+ */
+export type Target = string | { map: 'spot' | 'freeCave' | 'myCave' | 'myBusiness' };
+
+/**
  * What you had when the run started. All zero on the first run. `making` is unused (it counted
  * factories with a product); it stays so saved snapshots keep their shape.
  */
@@ -51,6 +59,8 @@ type Step = {
 	/** The button for steps that are just information (or can be put off). */
 	next?: string;
 	hint?: Hint;
+	/** What to tap, most specific first (see Target). Steps with a hint point at it last. */
+	point?: Target[];
 	text: (c: Ctx) => string;
 };
 
@@ -73,11 +83,13 @@ const STEPS: Step[] = [
 	},
 	{
 		id: 'business',
+		point: ['build-go-business', 'build-business', { map: 'spot' }],
 		done: (c) => more(c, 'business'),
 		text: () => 'Tap the map inside the circle around you, pick Business and build it. It earns money every minute.'
 	},
 	{
 		id: 'cave',
+		point: ['cave-claim', 'cave-go', 'travel-board', 'travel-go', { map: 'freeCave' }],
 		done: (c) => more(c, 'cave'),
 		text: (c) => {
 			const r = suggestedResource(c.mine);
@@ -87,16 +99,19 @@ const STEPS: Step[] = [
 	},
 	{
 		id: 'storage',
+		point: ['build-go-storage', 'build-storage', { map: 'spot' }],
 		done: (c) => more(c, 'storage'),
 		text: () => 'Your cave digs goods for you. Build a Storage to keep them in.'
 	},
 	{
 		id: 'send',
+		point: ['send-go', 'send-pick', 'cave-send', { map: 'myCave' }],
 		done: (c) => c.marks.has('sent') || truckSince(c.base.since) || more(c, 'goods'),
 		text: () => 'Tap your cave and press Send from here. Pick the storage and send a truck with the goods.'
 	},
 	{
 		id: 'collect',
+		point: [{ map: 'myBusiness' }],
 		done: (c) => c.marks.has('collect'),
 		text: () => 'While the truck drives, tap your business on the map to collect the money it made.'
 	},
@@ -108,6 +123,7 @@ const STEPS: Step[] = [
 	},
 	{
 		id: 'upgrade',
+		point: ['business-upgrade', { map: 'myBusiness' }],
 		done: (c) => more(c, 'levels'),
 		next: 'Later',
 		text: (c) => {
@@ -191,6 +207,10 @@ class Tutorial {
 	});
 	text = $derived(this.step ? this.step.text(this.ctx) : '');
 	hint = $derived<Hint | null>(this.active && !this.folded ? (this.step?.hint ?? null) : null);
+	/** Where the pointing hand goes right now (nothing while folded). */
+	targets = $derived<Target[]>(
+		this.active && !this.folded && this.step ? [...(this.step.point ?? []), ...(this.step.hint ? ['hint'] : [])] : []
+	);
 	index = $derived(this.step ? STEPS.indexOf(this.step) : 0);
 	count = STEPS.length;
 
