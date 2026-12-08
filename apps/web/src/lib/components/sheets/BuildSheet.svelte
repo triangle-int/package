@@ -125,6 +125,7 @@
 					class="card"
 					class:on={o === sel}
 					class:off={!!mine && !can(o)}
+					data-tut={o === sel ? undefined : `build-${o.title.toLowerCase()}`}
 					onclick={() => (picked = o.title)}
 					aria-pressed={o === sel}
 				>
@@ -141,7 +142,12 @@
 			<div class="detail">
 				<!-- Counts and limits need your buildings; until they arrive the detail holds its place. -->
 				<small><span class:sk={!mine} class:t={!mine}>{sel.note}</span></small>
-				<button class:sk={!mine} disabled={busy || !mine || !can(sel)} onclick={() => build(sel)}>
+				<button
+					class:sk={!mine}
+					disabled={busy || !mine || !can(sel)}
+					data-tut={`build-go-${sel.title.toLowerCase()}`}
+					onclick={() => build(sel)}
+				>
 					{#if !sel.ok}Not available{:else if money < sel.price}Need ${num(sel.price)}{:else}Build ${num(sel.price)}{/if}
 				</button>
 			</div>

@@ -183,7 +183,7 @@
 			<button class="secondary cancel" disabled={busy} onclick={async () => { busy = true; await game.cancelTaxi(); busy = false; }}>
 				Cancel
 			</button>
-			<button disabled={busy || !t.here} onclick={async () => { busy = true; const r = await game.boardTaxi(); busy = false; if (r) game.close(); }}>
+			<button disabled={busy || !t.here} data-tut="travel-board" onclick={async () => { busy = true; const r = await game.boardTaxi(); busy = false; if (r) game.close(); }}>
 				{t.here ? 'Get in' : 'Waiting for the taxi'}
 			</button>
 		</div>
@@ -296,7 +296,7 @@
 		{#if !(tab === 'plane' && (!canFly || !current)) && !(tab === 'go' && (atTarget || tooFar))}
 			<div class="order">
 				<span class="wallet" class:short={chosen && money < chosen.cost}>${num(money)}</span>
-				<button disabled={busy || !chosen || money < chosen.cost} onclick={order}>
+				<button disabled={busy || !chosen || money < chosen.cost} data-tut="travel-go" onclick={order}>
 					{#if tab === 'plane'}
 						{dest ? `Fly to ${dest.city || dest.id}${flight ? ` for $${num(flight.cost)}` : ''}` : 'Pick an airport'}
 					{:else if !to}

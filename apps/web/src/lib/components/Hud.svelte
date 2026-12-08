@@ -133,7 +133,7 @@
 
 <nav class="dock glass" aria-label="Game menu">
 	{#each tabs as t (t.kind)}
-		<button class="tab" class:on={isOn(t)} class:hint={isHint(t)} onclick={() => openTab(t)} aria-label={t.label}>
+		<button class="tab" class:on={isOn(t)} class:hint={isHint(t)} data-tut={isHint(t) ? 'hint' : undefined} onclick={() => openTab(t)} aria-label={t.label}>
 			<Icon name={t.icon} />
 			<span>{t.label}</span>
 			{#if badge(t)}<i>{badge(t)}</i>{/if}

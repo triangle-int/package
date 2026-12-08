@@ -99,7 +99,7 @@
 		{#if b.level < businessMaxLevel && b.upgrade1}
 			<div class="up">
 				<ItemRow name={b.upgrade1}><span class:err={have < need}>{num(have)} / {num(need)}</span></ItemRow>
-				<button disabled={have < need} onclick={() => game.act(post(`/api/business/${id}/upgrade`), 'Upgraded', 'upgradeBusiness')}>
+				<button disabled={have < need} data-tut="business-upgrade" onclick={() => game.act(post(`/api/business/${id}/upgrade`), 'Upgraded', 'upgradeBusiness')}>
 					Level {b.level + 1}
 				</button>
 			</div>
