@@ -510,42 +510,53 @@
 			const c = map.project(map.getCenter());
 			game.offMe = Math.hypot(me.x - c.x, me.y - c.y) > 120;
 		});
+		// The marker closest to a tap within TAP_RADIUS px (measured to its point on the map),
+		// so a tap just next to a small icon still opens it.
+		const TAP_RADIUS = 24;
+		const nearestAt = (p: maplibregl.Point, layers: string[], ok?: (f: maplibregl.MapGeoJSONFeature) => boolean) => {
+			const found = map.queryRenderedFeatures(
+				[
+					[p.x - TAP_RADIUS, p.y - TAP_RADIUS],
+					[p.x + TAP_RADIUS, p.y + TAP_RADIUS]
+				],
+				{ layers: layers.filter((l) => map.getLayer(l)) }
+			);
+			let best: maplibregl.MapGeoJSONFeature | null = null;
+			let bestD = Infinity;
+			for (const f of found) {
+				if (f.geometry.type !== 'Point' || (ok && !ok(f))) continue;
+				const at = map.project(f.geometry.coordinates as [number, number]);
+				// Symbols sit centred on their point, so the icon's middle is the target.
+				const d = Math.hypot(at.x - p.x, at.y - p.y);
+				if (d < bestD) [best, bestD] = [f, d];
+			}
+			return best;
+		};
 		let lastTap = -Infinity;
 		map.on('click', (e) => {
 			// Choosing a delivery: taps pick from the highlighted buildings and do nothing else.
 			const send = game.sendPick;
 			if (send) {
-				const box: [maplibregl.PointLike, maplibregl.PointLike] = [
-					[e.point.x - 14, e.point.y - 14],
-					[e.point.x + 14, e.point.y + 14]
-				];
-				const near = map.queryRenderedFeatures(box, { layers: ['send-dots'] })[0];
-				const id = (near ?? map.queryRenderedFeatures(e.point, { layers: ['buildings'] })[0])?.properties?.id as number | undefined;
-				if (id != null && send.points.some((p) => p.id === id)) send.pick(id);
+				const pick = nearestAt(e.point, ['send-dots', 'buildings'], (f) => send.points.some((p) => p.id === f.properties?.id));
+				if (pick) send.pick(pick.properties.id as number);
 				return;
 			}
-			// Another player: their card. A finger is wide, so look around the tap a little.
-			const who = map.queryRenderedFeatures(
-				[
-					[e.point.x - 16, e.point.y - 16],
-					[e.point.x + 16, e.point.y + 16]
-				],
-				{ layers: ['players'] }
-			)[0];
-			if (who) {
+			// A finger is wide and the icons are small, so take the closest marker around the tap,
+			// not only the one right under it.
+			const near = nearestAt(e.point, ['players', 'buildings', 'airports']);
+			if (near?.layer.id === 'players') {
 				sfx.play('click');
 				game.close();
-				game.open({ kind: 'player', id: who.properties.id as string });
+				game.open({ kind: 'player', id: near.properties.id as string });
 				return;
 			}
-			const hit = map.queryRenderedFeatures(e.point, { layers: ['buildings'] })[0];
-			if (hit) {
-				const { id, kind } = hit.properties as { id: number; kind: never };
+			if (near?.layer.id === 'buildings') {
+				const { id, kind } = near.properties as { id: number; kind: never };
 				sfx.play(kind === 'business' || kind === 'upgrader' || kind === 'market' ? kind : 'click');
 				game.open({ kind: 'building', id, type: kind });
 				return;
 			}
-			const port = map.queryRenderedFeatures(e.point, { layers: ['airports'] })[0];
+			const port = near?.layer.id === 'airports' ? near : null;
 			if (port && game.position) {
 				const p = port.properties as { id: string };
 				const [lng, lat] = (port.geometry as unknown as { coordinates: [number, number] }).coordinates;
@@ -557,7 +568,7 @@
 			const at = { lat: e.lngLat.lat, lng: e.lngLat.lng };
 			if (!game.position) return;
 			// A ruin isn't a building: say what it is, then build or travel as usual.
-			const ruin = map.queryRenderedFeatures(e.point, { layers: ['ruins'] })[0];
+			const ruin = nearestAt(e.point, ['ruins']);
 			if (ruin) game.toast(`🏚️ Ruins of 2021. The first business built here salvages $${num(ruin.properties.salvage as number)}`);
 			// Rapid taps: ignore a tap on the cell that's already open, and taps closer than 250 ms apart,
 			// so a burst doesn't open (and load) a sheet per click.
@@ -1460,6 +1471,12 @@
 	:global(.order-pin) {
 		cursor: pointer;
 		z-index: 2;
+	}
+	/* An invisible margin around the pin so a near miss still counts as a tap. */
+	:global(.order-pin)::before {
+		content: '';
+		position: absolute;
+		inset: -12px;
 	}
 	:global(.order-pin > span) {
 		display: block;
