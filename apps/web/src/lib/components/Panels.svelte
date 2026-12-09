@@ -49,7 +49,7 @@
 		{:else if p.kind === 'shop'}
 			<ShopSheet id={p.id} />
 		{:else if p.kind === 'item'}
-			<ItemSheet name={p.name} to={p.to} />
+			<ItemSheet name={p.name} to={p.to} tab={p.tab} />
 		{:else if p.kind === 'post'}
 			<PostSheet tradeId={p.tradeId} id={p.id} />
 		{:else if p.kind === 'solo'}

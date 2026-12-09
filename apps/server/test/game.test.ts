@@ -3,7 +3,7 @@ import { and, eq, inArray, sql } from "drizzle-orm";
 import { cellCenter, cellOf, cellsInRadius, config, decodePath, distance, encodePath, CAVE, pathLength, upgraderUpgradeResources, UPGRADE_RATIO, PLANE, resourcesOfLevel, type Path } from "@package/game";
 import { makeUser } from "./db";
 import { db } from "../src/db";
-import { building, entity, inventoryItem, job, player, trade, truck } from "../src/db/schema";
+import { bid, building, entity, inventoryItem, job, player, trade, truck } from "../src/db/schema";
 import { GameError } from "../src/http";
 import { createAccount, me, setLocation } from "../src/game/account";
 import { activateBooster, buyBooster } from "../src/game/boosters";
@@ -13,10 +13,10 @@ import { getUpgrader, setRecipe, upgradeUpgrader } from "../src/game/upgrader";
 import { claimCave, getCave, spawnCaves, topUpCaves } from "../src/game/caves";
 import { addToBuilding, takeFromBuilding } from "../src/game/inventory";
 import { drain } from "../src/game/jobs";
-import { addToTrade, buyTrade, itemOffers, listShops, myOrders, myShop, rateOrder, seedMarkets, setFollow, setTradePrice, shopProfile, soloBuy, soloSell } from "../src/game/markets";
+import { addToTrade, buyTrade, cancelBid, itemOffers, myBids, placeBid, sellToBid, listShops, myOrders, myShop, rateOrder, seedMarkets, setFollow, setTradePrice, shopProfile, soloBuy, soloSell } from "../src/game/markets";
 import { placeAt } from "../src/game/entities";
 import { createPost, feed, myPosts, promotePost, promoQuote } from "../src/game/social";
-import { mixFeed, type MarketRow } from "@package/game";
+import { BIDS, mixFeed, type MarketRow } from "@package/game";
 import { createSchedule, deliveryTargets, quote, sendTruck, trucksInView } from "../src/game/trucks";
 import { boardTaxi, cancelTaxi, stopWalk, travel, travelQuote, type Trip } from "../src/game/travel";
 import { inTx } from "../src/game/tx";
@@ -414,6 +414,72 @@ describe("caves, upgraders, trucks and jobs", () => {
     expect(trucks.length).toBe(2);
     const [again] = await db.select().from(job).where(eq(job.key, `schedule:${schedule.id}`));
     expect(again.runAt.getTime()).toBeGreaterThan(Date.now() + 3500_000);
+  });
+});
+
+describe("buy offers", () => {
+  const marketId = async (name: string) => (await db.select({ id: building.id }).from(building).where(eq(building.name, name)))[0].id;
+
+  test("money is held, sellers fill it from any market, the rest is refunded on cancel", async () => {
+    await seedTestMarkets();
+    const [buyer, near1, far1] = [await newPlayer(), await newPlayer(), await newPlayer()];
+    await setMoney(buyer, 1000);
+    const res = resourcesOfLevel(1)[0].name;
+    const bishkek = await marketId("Bishkek Bazaar");
+    const north = await marketId("North Market");
+
+    expect(await code(inTx((tx) => placeBid(tx, buyer, { name: "nope", count: 1, price: 1 })))).toBe("resourceNotFound");
+    expect(await code(inTx((tx) => placeBid(tx, buyer, { name: res, count: 101, price: 10 })))).toBe("notEnoughMoney");
+    // Defaults to the market nearest to the buyer; the money is held at once.
+    const { bid: b } = await inTx((tx) => placeBid(tx, buyer, { name: res, count: 50, price: 10 }));
+    expect(b).toMatchObject({ marketId: bishkek, count: 50n, total: 50n, price: 10 });
+    expect(await money(buyer)).toBe(500n);
+
+    // A seller with goods in the same market: the buyer has them at once.
+    await inTx((tx) => addToTrade(tx, near1, bishkek, res, 30, 0));
+    const offers = await itemOffers(db, near1, res);
+    expect(offers.bids[0]).toMatchObject({ id: b.id, price: 10, count: 50n, buyer: { id: buyer } });
+    const lot = offers.bids[0].lot!;
+    expect(lot).toMatchObject({ mode: "here", count: 30n });
+    expect(await code(inTx((tx, fx) => sellToBid(tx, fx, buyer, b.id, lot.tradeId, 1)))).toBe("ownBid");
+    expect(await code(inTx((tx, fx) => sellToBid(tx, fx, near1, b.id, lot.tradeId, 31)))).toBe("notEnoughResources");
+    const before = await money(near1);
+    const sold = await inTx((tx, fx) => sellToBid(tx, fx, near1, b.id, lot.tradeId, 20));
+    expect(sold).toMatchObject({ earned: 200n, left: 30n });
+    expect(sold.order.mode).toBe("here");
+    expect(await money(near1)).toBe(before + 200n);
+    const got = (await me(db, buyer))!.inventory.market.find((g) => g.name === res)!;
+    expect(got).toMatchObject({ count: 20n, market: "Bishkek Bazaar" });
+
+    // A seller up north: their goods go by truck, and the offer can't take more than is left.
+    await inTx((tx) => addToTrade(tx, far1, north, res, 100, 0));
+    const farLot = (await itemOffers(db, far1, res)).bids.find((x) => x.id === b.id)!.lot!;
+    expect(farLot.mode).toBe("truck");
+    expect(await code(inTx((tx, fx) => sellToBid(tx, fx, far1, b.id, farLot.tradeId, 31)))).toBe("bidTooSmall");
+    const shipped = await inTx((tx, fx) => sellToBid(tx, fx, far1, b.id, farLot.tradeId, 10));
+    expect(shipped.order.mode).toBe("truck");
+    expect((await myOrders(db, buyer))[0]).toMatchObject({ arrived: false, count: 10n, price: 10 });
+    await db.update(job).set({ runAt: new Date(0) }).where(eq(job.key, `order:${shipped.order.id}`));
+    await drain();
+    expect((await me(db, buyer))!.inventory.market.find((g) => g.name === res)!.count).toBe(30n);
+
+    // The rest is refunded on cancel; only the owner can cancel.
+    expect((await myBids(db, buyer))[0]).toMatchObject({ id: b.id, count: 20n, total: 50n });
+    expect((await myShop(db, far1)).listings.find((l) => l.name === res)!.bid).toBe(10);
+    expect(await code(inTx((tx) => cancelBid(tx, far1, b.id)))).toBe("bidNotFound");
+    expect(await inTx((tx) => cancelBid(tx, buyer, b.id))).toEqual({ refund: 200n });
+    expect(await money(buyer)).toBe(700n);
+    expect(await code(inTx((tx, fx) => sellToBid(tx, fx, far1, b.id, farLot.tradeId, 1)))).toBe("bidNotFound");
+
+    // Filled in full, the offer closes.
+    const { bid: small } = await inTx((tx) => placeBid(tx, buyer, { name: res, count: 5, price: 2, marketId: north }));
+    await inTx((tx, fx) => sellToBid(tx, fx, far1, small.id, farLot.tradeId, 5));
+    expect((await db.select().from(bid).where(eq(bid.id, small.id))).length).toBe(0);
+
+    // A limit on open offers.
+    await setMoney(buyer, 1_000_000);
+    for (let i = 0; i < BIDS.maxOpen; i++) await inTx((tx) => placeBid(tx, buyer, { name: res, count: 1, price: 1 }));
+    expect(await code(inTx((tx) => placeBid(tx, buyer, { name: res, count: 1, price: 1 })))).toBe("tooManyBids");
   });
 });
 

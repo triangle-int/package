@@ -8,6 +8,7 @@ import { assertInPlayArea } from "./area";
 import { listBoosters } from "./boosters";
 import { playerPosition, pointAt } from "./entities";
 import { playerInventory } from "./inventory";
+import { myBids } from "./markets";
 import { assertNotBanned, getPlayer, lockPlayer, startingPlayer } from "./player";
 import { taxiOrder, travelMode } from "./travel";
 import { telegramIdOf } from "../telegram/notify";
@@ -46,12 +47,13 @@ export async function me(q: Q, userId: string) {
   const p = await getPlayer(q, userId);
   if (!p) return null;
   await assertNotBanned(q, userId);
-  const [inventory, boosters, at, taxi, tgId] = await Promise.all([
+  const [inventory, boosters, at, taxi, tgId, bids] = await Promise.all([
     playerInventory(q, userId),
     listBoosters(q, userId),
     playerPosition(q, userId),
     taxiOrder(q, userId),
     telegramIdOf(userId),
+    myBids(q, userId),
   ]);
   const travel =
     at?.arrivesAt && at.departsAt
@@ -64,7 +66,7 @@ export async function me(q: Q, userId: string) {
           mode: await travelMode(q, at.id),
         }
       : null;
-  return { ...p, telegram: tgId !== null, lat: at?.lat ?? 0, lng: at?.lng ?? 0, travel, taxi, inventory, boosters };
+  return { ...p, telegram: tgId !== null, lat: at?.lat ?? 0, lng: at?.lng ?? 0, travel, taxi, inventory, boosters, bids };
 }
 
 /**

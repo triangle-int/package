@@ -1,4 +1,4 @@
-import { MAX_VIEW_M, TRUCK_TYPES, config, taxiClass } from "@package/game";
+import { BIDS, MAX_VIEW_M, TRUCK_TYPES, config, taxiClass } from "@package/game";
 import { requireUser, type AuthUser } from "../auth";
 import { db, type Tx } from "../db";
 import { getBuilding } from "./entities";
@@ -23,12 +23,16 @@ import { claimCave, getCave } from "./caves";
 import { buildingStock } from "./inventory";
 import {
   buyTrade,
+  cancelBid,
   catalog,
   getMarket,
   homeMarket,
   itemOffers,
+  myBids,
   myOrders,
   myShop,
+  placeBid,
+  sellToBid,
   listShops,
   rateOrder,
   setFollow,
@@ -384,6 +388,26 @@ export const gameRoutes = {
       const b = await body();
       return buyTrade(tx, fx, user.id, id(), count(b.count), b.toMarketId == null ? undefined : int(b.toMarketId, "toMarketId", 1));
     }, t("trade_bought", (b) => ({ count: b.count, delivered: b.toMarketId != null }))),
+  },
+  // Buy offers: money held up front, others sell into them from goods in any market.
+  "/api/bids": {
+    GET: read(({ user }) => myBids(db, user.id)),
+    POST: act(async ({ tx, user, body }) => {
+      const b = await body();
+      return placeBid(tx, user.id, {
+        name: str(b.name, "name", 64),
+        count: int(b.count, "count", 1, BIDS.maxCount),
+        price: int(b.price, "price", 1, 1_000_000_000),
+        marketId: b.marketId == null ? undefined : int(b.marketId, "marketId", 1),
+      });
+    }, t("bid_placed", (b) => ({ name: b.name, count: b.count, price: b.price }))),
+  },
+  "/api/bids/:id/cancel": { POST: act(({ tx, user, id }) => cancelBid(tx, user.id, id()), t("bid_cancelled")) },
+  "/api/bids/:id/sell": {
+    POST: act(async ({ tx, fx, user, id, body }) => {
+      const b = await body();
+      return sellToBid(tx, fx, user.id, id(), int(b.tradeId, "tradeId", 1), count(b.count));
+    }, t("bid_sold", (b) => ({ count: b.count }))),
   },
   "/api/solo": { GET: read(() => soloCatalogWithRates(db)) },
   "/api/solo/buy": {
