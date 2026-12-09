@@ -22,6 +22,8 @@ export type Me = {
 	/** Game notifications as Telegram bot messages (Telegram players only). */
 	telegramNotify: boolean;
 	inventory: { storages: { id: number; slot: number; items: Stack[] }[]; market: MarketGoods[] };
+	/** Your open buy offers. */
+	bids: Bid[];
 	boosters: { type: string; endsAt: string }[];
 	/** A walk, taxi ride or flight in progress. A plane waits at the gate until `departsAt`. */
 	travel: {
@@ -178,7 +180,24 @@ export type Offer = {
 	seller: Owner & SellerStats;
 };
 
-export type ItemOffers = { name: string; to: Market; offers: Offer[]; average: number; min: number; statePrice: number };
+/** A buy offer: someone wants a good at their price, delivered to their market. */
+export type Bid = {
+	id: number;
+	name: string;
+	/** Still wanted. */
+	count: number;
+	total: number;
+	price: number;
+	marketId: number;
+	market: string | null;
+	city: string | null;
+	createdAt: string;
+	buyer: Owner;
+	/** Your goods that would fill it soonest (null if you have none in a market, or it's yours). */
+	lot: { tradeId: number; count: number; market: string | null; mode: DeliveryMode; seconds: number } | null;
+};
+
+export type ItemOffers = { name: string; to: Market; offers: Offer[]; bids: Bid[]; average: number; min: number; statePrice: number };
 
 export type DeliveryLeg = { kind: 'truck' | 'plane'; from: Coords; to: Coords; seconds: number; airport?: string; route?: string | null };
 
@@ -199,7 +218,8 @@ export type MarketOrder = {
 	seller: Owner | null;
 };
 
-export type Listing = ShopGood & { min: number; average: number; max: number; sellers: number; rank: number };
+/** `bid`: the best buy offer from someone else for this good, 0 if none. */
+export type Listing = ShopGood & { min: number; average: number; max: number; sellers: number; rank: number; bid: number };
 export type MyShop = SellerStats & { listings: Listing[]; earnedToday: number; soldToday: number };
 
 export type PostTemplate = 'fresh' | 'deal' | 'bulk' | 'local';

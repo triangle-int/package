@@ -1,4 +1,4 @@
-import { PLANE } from '@package/game';
+import { BIDS, PLANE } from '@package/game';
 
 // Server error codes (kept from the original game) to readable messages.
 const messages: Record<string, string> = {
@@ -63,6 +63,11 @@ const messages: Record<string, string> = {
 	accountExists: 'You already have a player.',
 	ownTrade: "That's your own listing.",
 	tradeNotFound: 'That listing is gone.',
+	bidNotFound: 'That buy offer is gone.',
+	ownBid: "That's your own buy offer.",
+	bidTooSmall: 'That offer wants fewer now. Sell less.',
+	wrongResource: "Those aren't the goods this offer wants.",
+	tooManyBids: `You can have ${BIDS.maxOpen} buy offers at once. Cancel one first.`,
 	offerNotFound: "That offer isn't yours to answer.",
 	offerClosed: 'That offer was already answered.',
 	offerGone: "They don't have those goods any more.",

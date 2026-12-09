@@ -173,3 +173,18 @@ export function mixFeed<T>(promoted: T[], fresh: T[], organic: T[], size = 30) {
 	}
 	return out;
 }
+
+// ---- Buy offers ------------------------------------------------------------------
+
+/**
+ * Buy offers: a player asks for a good at a price, delivered to a market of
+ * their choice. The money is held when the offer is placed; anyone with that
+ * good in a market sells into it and is paid at once, and the goods travel to
+ * the buyer like any purchase (free, takes time).
+ */
+export const BIDS = {
+	/** Open offers per player. */
+	maxOpen: 10,
+	/** Most goods one offer can ask for. */
+	maxCount: 1_000_000
+};

@@ -76,6 +76,7 @@
 	const onTheWay = $derived((orders ?? []).filter((o) => !o.arrived));
 	const toRate = $derived((orders ?? []).filter((o) => o.arrived && o.rating == null && o.seller && o.mode).slice(0, 5));
 	const goods = $derived(game.me?.inventory.market ?? []);
+	const bids = $derived(game.me?.bids ?? []);
 	// Re-read the list when a delivery is due.
 	$effect(() => {
 		const next = onTheWay.reduce((m, o) => Math.min(m, new Date(o.arrivesAt).getTime()), Infinity);
@@ -253,7 +254,13 @@
 					<span class="e">{emoji(l.name)}</span>
 					<span class="grow">
 						<b>{itemLabel(l.name)} x{num(l.count)}</b>
-						<small class={st.tone}>{st.text}</small>
+						{#if l.bid > 0}
+							<button class="wanted" onclick={() => game.open({ kind: 'item', name: l.name, tab: 'bids' })}>
+								📥 Wanted at ${num(l.bid)}, tap to sell
+							</button>
+						{:else}
+							<small class={st.tone}>{st.text}</small>
+						{/if}
 						<small>{l.market ?? 'Market'}{l.city ? `, ${l.city}` : ''}</small>
 					</span>
 					<label class="price"><span>$</span><input type="number" min="1" bind:value={prices[l.id]} /></label>
@@ -272,6 +279,18 @@
 				</div>
 			</div>
 		{/each}
+		{#if bids.length}
+			<h3>Your buy offers</h3>
+			{#each bids as b (b.id)}
+				<button class="line tile offerline" onclick={() => game.open({ kind: 'item', name: b.name, tab: 'bids' })}>
+					<span class="e">{emoji(b.name)}</span>
+					<span class="grow">
+						<b>{itemLabel(b.name)}, {num(b.total - b.count)} of {num(b.total)} bought</b>
+						<small>${num(b.price)} each, to {b.market ?? 'Market'}</small>
+					</span>
+				</button>
+			{/each}
+		{/if}
 	{/if}
 </Sheet>
 
@@ -319,6 +338,36 @@
 	small.bad {
 		color: var(--c-bad);
 		font-weight: 700;
+	}
+	.wanted {
+		min-height: 0;
+		padding: 0;
+		border: 0;
+		background: none;
+		box-shadow: none;
+		color: var(--c-good);
+		font-size: var(--t-xs);
+		line-height: inherit;
+		font-weight: 700;
+		text-align: left;
+		white-space: nowrap;
+		overflow: hidden;
+		text-overflow: ellipsis;
+	}
+	button.offerline {
+		width: 100%;
+		min-height: 0;
+		border: 0;
+		text-align: left;
+		font-weight: inherit;
+		font-size: inherit;
+		color: inherit;
+	}
+	button.offerline b,
+	button.offerline small {
+		white-space: nowrap;
+		overflow: hidden;
+		text-overflow: ellipsis;
 	}
 	button.card.watch {
 		width: 100%;

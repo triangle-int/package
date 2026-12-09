@@ -1,5 +1,6 @@
 import { and, asc, desc, eq, gt, gte, inArray, isNull, ne, sql } from "drizzle-orm";
 import {
+  BIDS,
   cityAt,
   deliveryPlan,
   itemByName,
@@ -17,7 +18,7 @@ import airportRows from "@package/game/airports.json";
 import cityRows from "@package/game/cities.json";
 import marketRows from "@package/game/markets.json";
 import type { Q, Tx } from "../db";
-import { building, entity, follow, inventoryItem, marketOrder, player, STATIC_KINDS_SQL, trade, truck } from "../db/schema";
+import { bid, building, entity, follow, inventoryItem, marketOrder, player, STATIC_KINDS_SQL, trade, truck } from "../db/schema";
 import { fail } from "../http";
 import { placeAt } from "./entities";
 import { notify } from "./events";
@@ -433,6 +434,7 @@ export async function itemOffers(q: Q, playerId: string, name: string, toMarketI
     name,
     to: publicMarket(to),
     offers,
+    bids: await bidsFor(q, playerId, name),
     average: rate?.average ?? 0,
     min: rate?.min ?? 0,
     statePrice: soloSellPrice(item.group ?? 1, item.level ?? 1),
@@ -472,9 +474,25 @@ export async function sellFromTrade(
   if (t.count < BigInt(count)) fail("notEnoughResources");
   const to = toMarketId ? await getMarketRow(tx, toMarketId) : (await homeMarket(tx, p.id))[0];
   if (!to) fail("marketNotFound", 404);
-  const from = await getMarketRow(tx, t.marketId!);
   const cost = BigInt(count) * BigInt(price);
   await charge(tx, p, cost);
+  const r = await shipSale(tx, p.id, t, count, price, to);
+  await giveExperience(tx, p, tradeExp(itemByName.get(t.name)?.level ?? 1), fx);
+  const emoji = itemByName.get(t.name)?.emoji ?? t.name;
+  fx.push(() => refresh(t.ownerId));
+  fx.push(() => notify(t.ownerId, "💵 New Sale!", `${p.nickname} bought ${count} ${emoji} from you.`));
+  return { cost, order: r.order };
+}
+
+/**
+ * The paid-for part of a sale: takes the goods from the seller's lot, pays the
+ * seller, and sends the goods to the buyer's market (at once if it's the same
+ * market, else a free delivery that arrives later). The buyer's money is
+ * already taken; the trade row must be locked.
+ */
+async function shipSale(tx: Tx, buyerId: string, t: typeof trade.$inferSelect, count: number, price: number, to: Market) {
+  const from = await getMarketRow(tx, t.marketId!);
+  const cost = BigInt(count) * BigInt(price);
   await tx.update(trade).set({ count: sql`${trade.count} - ${count}` }).where(eq(trade.id, t.id));
   await credit(tx, t.ownerId, cost);
 
@@ -483,7 +501,7 @@ export async function sellFromTrade(
   const [o] = await tx
     .insert(marketOrder)
     .values({
-      buyerId: p.id,
+      buyerId,
       sellerId: t.ownerId,
       name: t.name,
       count: BigInt(count),
@@ -496,14 +514,9 @@ export async function sellFromTrade(
       arrived: plan.mode === "here",
     })
     .returning();
-  if (plan.mode === "here") await addToTrade(tx, p.id, to.id, t.name, count);
+  if (plan.mode === "here") await addToTrade(tx, buyerId, to.id, t.name, count);
   else await schedule(tx, "orderArrive", orderKey(o.id), arrivesAt, { orderId: o.id });
-
-  await giveExperience(tx, p, tradeExp(itemByName.get(t.name)?.level ?? 1), fx);
-  const emoji = itemByName.get(t.name)?.emoji ?? t.name;
-  fx.push(() => refresh(t.ownerId));
-  fx.push(() => notify(t.ownerId, "💵 New Sale!", `${p.nickname} bought ${count} ${emoji} from you.`));
-  return { cost, order: { ...o, from: publicMarket(from), to: publicMarket(to) } };
+  return { order: { ...o, from: publicMarket(from), to: publicMarket(to) } };
 }
 
 onJob("orderArrive", async (tx, fx, { orderId }) => {
@@ -578,7 +591,8 @@ export async function myShop(q: Q, playerId: string) {
     .innerJoin(building, eq(building.id, trade.marketId))
     .where(and(eq(trade.ownerId, playerId), gt(trade.count, 0n)))
     .orderBy(desc(trade.price), asc(trade.name));
-  const rates = await priceStats(q, [...new Set(mine.map((t) => t.name))]);
+  const names = [...new Set(mine.map((t) => t.name))];
+  const [rates, bids] = await Promise.all([priceStats(q, names), bestBids(q, names, playerId)]);
   const today = new Date();
   today.setUTCHours(0, 0, 0, 0);
   const [[day], stats] = await Promise.all([
@@ -601,7 +615,7 @@ export async function myShop(q: Q, playerId: string) {
           .where(and(eq(trade.name, t.name), gt(trade.price, 0), gt(trade.count, 0n), sql`${trade.price} < ${t.price}`));
         rank = n + 1;
       }
-      return { ...t, city: cityName(cityId), min: r?.min ?? 0, average: r?.average ?? 0, max: r?.max ?? 0, sellers, rank };
+      return { ...t, city: cityName(cityId), min: r?.min ?? 0, average: r?.average ?? 0, max: r?.max ?? 0, sellers, rank, bid: bids.get(t.name) ?? 0 };
     }),
   );
   return { listings, earnedToday: day.earned, soldToday: day.sold, ...(stats.get(playerId) ?? { sales: 0, sold: 0, rating: null, ratings: 0 }) };
@@ -631,6 +645,139 @@ export async function catalog(q: Q) {
     .where(and(gt(trade.price, 0), gt(trade.count, 0n)))
     .groupBy(trade.name);
   return rows;
+}
+
+
+// ---- Buy offers: ask for goods at your price, others sell into it ---------------------
+
+/** Places a buy offer. The money for all of it is held now and comes back for whatever is cancelled. */
+export async function placeBid(tx: Tx, playerId: string, b: { name: string; count: number; price: number; marketId?: number }) {
+  const item = itemByName.get(b.name);
+  if (!item || item.type !== "resource") fail("resourceNotFound", 400);
+  const p = await lockPlayer(tx, playerId);
+  const [{ open }] = await tx.select({ open: sql<number>`count(*)::int` }).from(bid).where(eq(bid.ownerId, p.id));
+  if (open >= BIDS.maxOpen) fail("tooManyBids");
+  const to = b.marketId ? await getMarketRow(tx, b.marketId) : (await homeMarket(tx, p.id))[0];
+  if (!to) fail("marketNotFound", 404);
+  await charge(tx, p, BigInt(b.count) * BigInt(b.price));
+  const [row] = await tx
+    .insert(bid)
+    .values({ ownerId: p.id, marketId: to.id, name: b.name, count: BigInt(b.count), total: BigInt(b.count), price: b.price })
+    .returning();
+  return { bid: { ...row, market: publicMarket(to).name }, money: p.money };
+}
+
+/** Takes a buy offer down and gives back the money held for what nobody sold yet. */
+export async function cancelBid(tx: Tx, playerId: string, id: number) {
+  const [b] = await tx.delete(bid).where(and(eq(bid.id, id), eq(bid.ownerId, playerId))).returning();
+  if (!b) fail("bidNotFound", 404);
+  const refund = b.count * BigInt(b.price);
+  await credit(tx, playerId, refund);
+  return { refund };
+}
+
+/**
+ * Sells goods from one of your lots into someone's buy offer at their price.
+ * You're paid at once; the goods go to the market they asked for, carried
+ * over for free like any purchase.
+ */
+export async function sellToBid(tx: Tx, fx: Effects, playerId: string, id: number, tradeId: number, count: number) {
+  const seller = await lockPlayer(tx, playerId);
+  const [b] = await tx.select().from(bid).where(eq(bid.id, id)).for("update");
+  if (!b || b.count <= 0n) fail("bidNotFound", 404);
+  if (b!.ownerId === playerId) fail("ownBid");
+  if (BigInt(count) > b!.count) fail("bidTooSmall");
+  const [t] = await tx.select().from(trade).where(and(eq(trade.id, tradeId), eq(trade.ownerId, playerId))).for("update");
+  if (!t || !t.marketId) fail("tradeNotFound", 404);
+  if (t!.name !== b!.name) fail("wrongResource");
+  if (t!.count < BigInt(count)) fail("notEnoughResources");
+  const to = await getMarketRow(tx, b!.marketId);
+  const { order } = await shipSale(tx, b!.ownerId, t!, count, b!.price, to);
+  const left = b!.count - BigInt(count);
+  if (left > 0n) await tx.update(bid).set({ count: left }).where(eq(bid.id, b!.id));
+  else await tx.delete(bid).where(eq(bid.id, b!.id));
+  await giveExperience(tx, seller, tradeExp(itemByName.get(b!.name)?.level ?? 1), fx);
+  const emoji = itemByName.get(b!.name)?.emoji ?? b!.name;
+  const when = order.mode === "here" ? "They're waiting at the market." : "They're on the way to your market.";
+  fx.push(() => refresh(b!.ownerId));
+  fx.push(() =>
+    notify(b!.ownerId, left > 0n ? "📥 Buy offer filled in part" : "📥 Buy offer filled", `${seller.nickname} sold you ${count} ${emoji}. ${when}`),
+  );
+  return { earned: BigInt(count) * BigInt(b!.price), left, order };
+}
+
+const bidCols = {
+  id: bid.id,
+  name: bid.name,
+  count: bid.count,
+  total: bid.total,
+  price: bid.price,
+  marketId: bid.marketId,
+  market: building.name,
+  cityId: building.cityId,
+  lat: entity.lat,
+  lng: entity.lng,
+  createdAt: bid.createdAt,
+  buyer: { id: player.id, nickname: player.nickname, avatar: player.avatar },
+};
+
+/**
+ * Open buy offers for a good, best price first. Each one says which of your
+ * lots of that good would fill it soonest, so you can sell with one tap.
+ */
+export async function bidsFor(q: Q, playerId: string, name: string) {
+  const [rows, lots] = await Promise.all([
+    q
+      .select(bidCols)
+      .from(bid)
+      .innerJoin(building, eq(building.id, bid.marketId))
+      .innerJoin(entity, eq(entity.id, bid.marketId))
+      .innerJoin(player, eq(player.id, bid.ownerId))
+      .where(and(eq(bid.name, name), gt(bid.count, 0n)))
+      .orderBy(desc(bid.price), asc(bid.createdAt))
+      .limit(40),
+    q
+      .select({ id: trade.id, count: trade.count, marketId: trade.marketId, market: building.name, cityId: building.cityId, lat: entity.lat, lng: entity.lng })
+      .from(trade)
+      .innerJoin(building, eq(building.id, trade.marketId))
+      .innerJoin(entity, eq(entity.id, trade.marketId))
+      .where(and(eq(trade.ownerId, playerId), eq(trade.name, name), gt(trade.count, 0n))),
+  ]);
+  return rows.map(({ lat, lng, cityId, ...b }) => {
+    let lot: { tradeId: number; count: bigint; market: string | null; mode: "here" | "truck" | "plane"; seconds: number } | null = null;
+    if (b.buyer.id !== playerId) {
+      for (const l of lots) {
+        const plan = deliveryPlan({ id: l.marketId!, lat: l.lat, lng: l.lng, cityId: l.cityId }, { id: b.marketId, lat, lng, cityId }, airports);
+        if (!lot || plan.seconds < lot.seconds || (plan.seconds === lot.seconds && l.count > lot.count))
+          lot = { tradeId: l.id, count: l.count, market: l.market, mode: plan.mode, seconds: plan.seconds };
+      }
+    }
+    return { ...b, city: cityName(cityId), lot };
+  });
+}
+
+/** Your open buy offers. */
+export async function myBids(q: Q, playerId: string) {
+  const rows = await q
+    .select(bidCols)
+    .from(bid)
+    .innerJoin(building, eq(building.id, bid.marketId))
+    .innerJoin(entity, eq(entity.id, bid.marketId))
+    .innerJoin(player, eq(player.id, bid.ownerId))
+    .where(eq(bid.ownerId, playerId))
+    .orderBy(desc(bid.createdAt));
+  return rows.map(({ lat: _a, lng: _b, cityId, ...b }) => ({ ...b, city: cityName(cityId), lot: null }));
+}
+
+/** Best buy offer price per good. */
+async function bestBids(q: Q, names: string[], except?: string) {
+  if (names.length === 0) return new Map<string, number>();
+  const rows = await q
+    .select({ name: bid.name, best: sql<number>`max(${bid.price})::int` })
+    .from(bid)
+    .where(and(inArray(bid.name, names), gt(bid.count, 0n), except ? ne(bid.ownerId, except) : undefined))
+    .groupBy(bid.name);
+  return new Map(rows.map((r) => [r.name, r.best]));
 }
 
 export { cityCountry };

@@ -237,6 +237,33 @@ export const marketOrder = pgTable(
   ],
 ).enableRLS();
 
+/**
+ * A buy offer: a player wants `count` of a good at `price` each, delivered to
+ * `marketId`. The money for what's left is held when it's placed (refunded on
+ * cancel). Other players sell into it from goods they have in any market; the
+ * goods travel like a purchase (a market_order) and the seller is paid at once.
+ */
+export const bid = pgTable(
+  "bid",
+  {
+    id: serial("id").primaryKey(),
+    ownerId: uuid("owner_id")
+      .notNull()
+      .references(() => player.id, { onDelete: "cascade" }),
+    marketId: bigint("market_id", { mode: "number" })
+      .notNull()
+      .references(() => entity.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    /** Still wanted. The offer closes when it reaches 0. */
+    count: money("count").notNull(),
+    /** Asked for at first, to show progress. */
+    total: money("total").notNull(),
+    price: integer("price").notNull(),
+    createdAt: ts("created_at").notNull().defaultNow(),
+  },
+  (t) => [index("bid_name_idx").on(t.name, t.price), index("bid_owner_idx").on(t.ownerId)],
+).enableRLS();
+
 /** Who follows which shop (a shop is a player who sells). */
 export const follow = pgTable(
   "follow",

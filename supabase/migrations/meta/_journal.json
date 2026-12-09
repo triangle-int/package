@@ -197,6 +197,13 @@
       "when": 1796625498035,
       "tag": "20261207063818_caves_and_upgraders",
       "breakpoints": true
+    },
+    {
+      "idx": 28,
+      "version": "7",
+      "when": 1796825023352,
+      "tag": "20261209140343_buy_offers",
+      "breakpoints": true
     }
   ]
 }

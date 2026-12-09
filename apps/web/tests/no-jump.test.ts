@@ -25,6 +25,7 @@ const panels: [string, object][] = [
 	['my shop', { kind: 'bazaar', tab: 'mine' }],
 	['shop', { kind: 'shop', id: 'u2' }],
 	['item', { kind: 'item', name: 'wheel' }],
+	['item buy offers', { kind: 'item', name: 'wheel', tab: 'bids' }],
 	['player', { kind: 'player', id: 'u2' }],
 	['letters', { kind: 'letters' }],
 	['letters with a player', { kind: 'letters', id: 'u2' }],

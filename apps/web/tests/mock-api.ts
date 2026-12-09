@@ -6,6 +6,10 @@ const ME = 'u1';
 const owner = { id: ME, nickname: 'Defuser', avatar: '🤔' };
 const other = { id: 'u2', nickname: 'Vasya', avatar: '🤓' };
 const iso = (ms: number) => new Date(Date.now() + ms).toISOString();
+const bidOf = (id: number, buyer: { id: string; nickname: string; avatar: string }) => ({
+	id, name: 'wheel', count: 30, total: 50, price: 250, marketId: 5, market: 'Danilovsky Market', city: 'Moscow', createdAt: iso(-60e3), buyer,
+	lot: buyer.id === ME ? null : { tradeId: 41, count: 12, market: 'Danilovsky Market', mode: 'here', seconds: 0 }
+});
 // Filled from the game rules once the page has loaded them (the test runner can't import them).
 export const state = { solo: [] as { sellPrice: number }[] };
 export const off = (a: number, b: number) => ({ lat: C.lat + a, lng: C.lng + b });
@@ -28,6 +32,7 @@ export const me = {
 	id: ME, nickname: 'Defuser', avatar: '🤔', ...C, money: 4_900_000, gems: 500, level: 4, experience: 140, tutorial: 'done',
 	telegram: false, telegramNotify: false,
 	inventory: { storages: [{ id: 3, slot: 0, items: inv }], market: [{ id: 41, marketId: 5, market: 'Danilovsky Market', name: 'radio', count: 12, price: 0 }] },
+	bids: [bidOf(9, owner)],
 	boosters: [], travel: null, taxi: null
 };
 const stats = { sales: 12, sold: 40, rating: 4.6, ratings: 9 };
@@ -103,13 +108,14 @@ export function api(url: string): unknown {
 			arrivesAt: iso(9 * 60e3), arrived: false, rating: null, from: 'Danilovsky Market', fromCityName: 'Moscow', to: 'Danilovsky Market', seller: other
 		}];
 	if (p === '/api/bazaar/mine')
-		return { ...stats, listings: [{ ...good(41, 'radio'), min: 200, average: 240, max: 300, sellers: 3, rank: 2 }], earnedToday: 1200, soldToday: 4 };
+		return { ...stats, listings: [{ ...good(41, 'radio'), min: 200, average: 240, max: 300, sellers: 3, rank: 2, bid: 250 }], earnedToday: 1200, soldToday: 4 };
 	if (p === '/api/bazaar/home') return [market];
 	if ((m = p.match(/^\/api\/bazaar\/shops\/(\w+)$/))) return { ...shop(m[1], 'Vasya'), vsAverage: -5, badges: [], review: null };
 	if (p.startsWith('/api/bazaar/items/'))
 		return {
 			name: 'wheel', to: market, average: 240, min: 230, statePrice: 150,
-			offers: [1, 2, 3].map((i) => ({ id: i, count: 20, price: 230, marketId: 5, market: 'Danilovsky Market', city: 'Moscow', mode: 'here', seconds: 0, seller: { ...other, ...stats } }))
+			offers: [1, 2, 3].map((i) => ({ id: i, count: 20, price: 230, marketId: 5, market: 'Danilovsky Market', city: 'Moscow', mode: 'here', seconds: 0, seller: { ...other, ...stats } })),
+			bids: [bidOf(9, owner), bidOf(10, other), bidOf(11, other)]
 		};
 	if ((m = p.match(/^\/api\/players\/(\w+)$/)))
 		return {
