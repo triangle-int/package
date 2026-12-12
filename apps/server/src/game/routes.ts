@@ -1,3 +1,4 @@
+import { sql } from "drizzle-orm";
 import { BIDS, MAX_VIEW_M, TRUCK_TYPES, config, taxiClass } from "@package/game";
 import { requireUser, type AuthUser } from "../auth";
 import { db, type Tx } from "../db";
@@ -186,6 +187,17 @@ export const gameRoutes = {
         return p;
       },
       { needsAccount: false, ...t("account_created", (b, p) => ({ city_id: b.cityId, avatar: b.avatar, $set: { nickname: p?.nickname, avatar: p?.avatar } })) },
+    ),
+  },
+  /** Deletes the player's sign-in and everything they own (every table cascades from auth.users). */
+  "/api/me/delete": {
+    POST: act(
+      async ({ tx, user, body }) => {
+        if ((await body()).confirm !== "DELETE") fail("confirm_required", 400);
+        await tx.execute(sql`delete from auth.users where id = ${user.id}`);
+        return { ok: true };
+      },
+      { needsAccount: false, ...t("account_deleted") },
     ),
   },
   /** { telegram: boolean }: game notifications as Telegram bot messages. */
