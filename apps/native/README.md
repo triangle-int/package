@@ -17,21 +17,20 @@ native APIs listed in `src-tauri/capabilities/default.json`, and only from the o
 cd apps/native
 bun install
 bun tauri ios init        # creates src-tauri/gen/apple (commit it)
-bun tauri android init    # creates src-tauri/gen/android (commit it)
 ```
 
 Needs Xcode, CocoaPods, Rust targets (`rustup target add aarch64-apple-ios aarch64-apple-ios-sim
 aarch64-linux-android armv7-linux-androideabi i686-linux-android x86_64-linux-android`),
 Android Studio with the NDK, and `JAVA_HOME`, `ANDROID_HOME`, `NDK_HOME` set.
 
-After `android init`:
+Android uses the old Play listing's id `com.TriangleInteractive.Package`, set in
+`src-tauri/tauri.android.conf.json` (Android doesn't allow the dash in the iOS bundle id, and
+`package` is a reserved word in Java package names). `gen/android` is already generated and committed.
 
-- set `applicationId = "com.TriangleInteractive.Package"` in `gen/android/app/build.gradle.kts`
-  (the old Play listing's id; Tauri's `identifier` is the iOS bundle id with a dash, which
-  Android doesn't allow);
-- put Firebase's `google-services.json` in `gen/android/app/` and apply the Google Services
-  Gradle plugin, as in the
-  [notifications plugin README](https://github.com/Choochmeque/tauri-plugin-notifications#android-setup).
+For Android push, put Firebase's `google-services.json` in `gen/android/app/` and apply the Google
+Services Gradle plugin, as in the
+[notifications plugin README](https://github.com/Choochmeque/tauri-plugin-notifications#android-setup).
+Until then, tapping "Turn on notifications" in the Android app fails.
 
 After `ios init`, in Xcode turn on the Push Notifications capability (adds `aps-environment`).
 
