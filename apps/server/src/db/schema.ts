@@ -390,6 +390,20 @@ export const pushSubscription = pgTable(
   (t) => [index("push_user_idx").on(t.userId)],
 ).enableRLS();
 
+// Native app push tokens (iOS APNs device tokens, Android FCM registration tokens).
+export const nativePushToken = pgTable(
+  "native_push_token",
+  {
+    token: text("token").primaryKey(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => authUsers.id, { onDelete: "cascade" }),
+    platform: text("platform").$type<"ios" | "android">().notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("native_push_user_idx").on(t.userId)],
+).enableRLS();
+
 /**
  * Gem purchases paid with Telegram Stars. A row is created when the invoice is
  * made (`pending`) and flips to `paid` exactly once, on Telegram's

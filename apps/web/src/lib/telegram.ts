@@ -8,6 +8,7 @@ import type { EmailOtpType } from '@supabase/supabase-js';
 import { writable } from 'svelte/store';
 import { post } from '#lib/api.ts';
 import { supabase } from '#lib/auth.ts';
+import { isNative, openExternal } from '#lib/native.ts';
 
 type WebApp = {
 	initData: string;
@@ -293,5 +294,6 @@ export function haptic(kind: 'light' | 'medium' | 'heavy' | 'success' | 'error' 
 /** Opens a t.me link: inside Telegram without leaving the Mini App, elsewhere in a new tab. */
 export function openTelegramLink(url: string) {
 	if (app?.openTelegramLink) app.openTelegramLink(url);
+	else if (isNative()) openExternal(url);
 	else window.open(url, '_blank', 'noopener');
 }

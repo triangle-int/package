@@ -27,9 +27,11 @@
 		"vite": "^8.3.8"
 	},
 	"dependencies": {
+		"@choochmeque/tauri-plugin-notifications-api": "0.4.6",
 		"@fontsource-variable/inter": "^5.3.1",
 		"@package/game": "workspace:*",
 		"@supabase/supabase-js": "^2.120.0",
+		"@tauri-apps/plugin-opener": "^2.7.3",
 		"h3-js": "^4.5.0",
 		"maplibre-gl": "^6.21.0",
 		"posthog-js": "^1.457.11"

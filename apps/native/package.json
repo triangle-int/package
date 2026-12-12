@@ -1,0 +1,17 @@
+{
+	"name": "native",
+	"version": "0.0.1",
+	"private": true,
+	"type": "module",
+	"scripts": {
+		"tauri": "tauri",
+		"ios:dev": "tauri ios dev",
+		"ios:build": "tauri ios build --export-method app-store-connect",
+		"android:dev": "tauri android dev",
+		"android:build": "tauri android build --aab",
+		"icons": "tauri icon app-icon.png"
+	},
+	"devDependencies": {
+		"@tauri-apps/cli": "^2.13.0"
+	}
+}

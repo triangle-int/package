@@ -1,0 +1,19 @@
+[package]
+name = "package-native"
+version = "0.1.0"
+description = "Package for iOS and Android"
+edition = "2021"
+publish = false
+
+[lib]
+name = "package_native_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2.8", features = [] }
+
+[dependencies]
+tauri = { version = "2.13", features = [] }
+tauri-plugin-opener = "2.7"
+tauri-plugin-haptics = "2.4"
+tauri-plugin-notifications = { version = "0.4.6", features = ["push-notifications"] }
