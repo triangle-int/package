@@ -1,13 +1,16 @@
 import { api } from '#lib/auth.ts';
+import { enableNativePush, isNative, nativePushOn } from '#lib/native.ts';
 
 export type PushState = 'unsupported' | 'needs-install' | 'default' | 'denied' | 'granted';
 
 export const isIOS = () => /iPad|iPhone|iPod/.test(navigator.userAgent);
 export const isStandalone = () =>
+	isNative() ||
 	window.matchMedia('(display-mode: standalone)').matches ||
 	(navigator as unknown as { standalone?: boolean }).standalone === true;
 
 export function pushState(): PushState {
+	if (isNative()) return nativePushOn() ? 'granted' : 'default';
 	if (!('serviceWorker' in navigator) || !('PushManager' in window) || !('Notification' in window)) {
 		// iOS only exposes web push to apps added to the home screen.
 		return isIOS() && !isStandalone() ? 'needs-install' : 'unsupported';
@@ -23,6 +26,7 @@ function urlBase64ToUint8Array(base64: string) {
 
 // Must be called from a user tap (iOS requires a gesture for the prompt).
 export async function enablePush(): Promise<PushState> {
+	if (isNative()) return enableNativePush();
 	const permission = await Notification.requestPermission();
 	if (permission !== 'granted') return permission as PushState;
 

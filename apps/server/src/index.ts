@@ -11,6 +11,7 @@ import { warmRouter } from "./game/router";
 import { PUBLIC_TOPIC, startPulse, worldSnapshot } from "./game/live";
 import { errorResponse, json } from "./http";
 import { saveSubscription, vapidPublicKey } from "./push";
+import { saveNativeToken } from "./native-push";
 import { setupBot } from "./telegram/bot";
 import { telegramRoutes } from "./telegram/routes";
 // Job handlers register themselves on import.
@@ -64,6 +65,22 @@ const server = Bun.serve<SocketData | PendingSocket>({
           const sub = (await req.json()) as any;
           if (!sub?.endpoint || !sub?.keys?.p256dh || !sub?.keys?.auth) return json({ error: "badSubscription" }, 400);
           await saveSubscription(user.id, sub, req.headers.get("user-agent"));
+          return json({ ok: true });
+        } catch (e) {
+          return errorResponse(e);
+        }
+      },
+    },
+    // The iOS/Android app's device token (apps/native), for native push.
+    "/api/push/native": {
+      POST: async (req: Request) => {
+        try {
+          const user = await requireUser(req);
+          if (!user) return json({ error: "unauthorized" }, 401);
+          const { token, platform } = ((await req.json()) ?? {}) as { token?: unknown; platform?: unknown };
+          if (typeof token !== "string" || token.length < 20 || token.length > 4096) return json({ error: "badToken" }, 400);
+          if (platform !== "ios" && platform !== "android") return json({ error: "badPlatform" }, 400);
+          await saveNativeToken(user.id, token, platform);
           return json({ ok: true });
         } catch (e) {
           return errorResponse(e);

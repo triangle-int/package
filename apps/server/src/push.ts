@@ -2,6 +2,7 @@ import * as webpush from "web-push";
 import { eq } from "drizzle-orm";
 import { db } from "./db";
 import { pushSubscription } from "./db/schema";
+import { sendNativeToUser } from "./native-push";
 
 const publicKey = process.env.VAPID_PUBLIC_KEY;
 const privateKey = process.env.VAPID_PRIVATE_KEY;
@@ -27,7 +28,13 @@ export async function saveSubscription(userId: string, sub: SubscriptionJSON, us
     });
 }
 
+/** Sends to every browser and app install of this player. */
 export async function sendToUser(userId: string, payload: { title: string; body: string; url?: string }) {
+  const [web, native] = await Promise.all([sendWebToUser(userId, payload), sendNativeToUser(userId, payload)]);
+  return { sent: web.sent + native.sent, failed: web.failed + native.failed };
+}
+
+async function sendWebToUser(userId: string, payload: { title: string; body: string; url?: string }) {
   if (!pushEnabled) return { sent: 0, failed: 0 };
   const subs = await db.select().from(pushSubscription).where(eq(pushSubscription.userId, userId));
   let sent = 0;

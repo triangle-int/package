@@ -24,6 +24,26 @@
 		if (r) track('telegram_notifications', { on });
 	}
 
+	// Two taps: the first arms the button, the second deletes.
+	let deleteArmed = $state(false);
+	let deleting = $state(false);
+	async function deleteAccount() {
+		if (!deleteArmed) {
+			deleteArmed = true;
+			setTimeout(() => (deleteArmed = false), 5000);
+			return;
+		}
+		deleting = true;
+		try {
+			await post('/api/me/delete', { confirm: 'DELETE' });
+			await supabase.auth.signOut({ scope: 'local' }).catch(() => {});
+			location.reload();
+		} catch {
+			deleting = false;
+			game.toast('Could not delete the account. Try again.', 'error');
+		}
+	}
+
 	async function turnOn() {
 		try {
 			push = await enablePush();
@@ -86,6 +106,13 @@
 		</button>
 	</div>
 	<button class="secondary" onclick={() => supabase.auth.signOut().then(() => location.reload())}>Sign out</button>
+	<div class="card">
+		<b>Delete account</b>
+		<small class="muted">Removes your player, buildings, money and messages for good. This can't be undone.</small>
+		<button class="danger" disabled={deleting} onclick={deleteAccount}>
+			{deleting ? 'Deleting...' : deleteArmed ? 'Tap again to delete for good' : 'Delete my account'}
+		</button>
+	</div>
 </Sheet>
 
 <style>
@@ -97,5 +124,10 @@
 	}
 	small {
 		opacity: 0.75;
+	}
+	.danger {
+		background: transparent;
+		color: var(--c-bad, #ff5a5a);
+		box-shadow: inset 0 0 0 1px currentColor;
 	}
 </style>
