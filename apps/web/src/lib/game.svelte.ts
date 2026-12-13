@@ -64,6 +64,8 @@ class Game {
 	changedLetter = $state<Letter | null>(null);
 	/** Zoomed out: every building in the view, merged into dots of [lng, lat, buildings, mine, markets]. */
 	far = $state<FarDot[]>([]);
+	/** Zoomed out: every cave in the view, one by one, with the good it digs. */
+	farCaves = $state<FarCave[]>([]);
 	/** Pixels at the bottom of the screen covered by UI, so the map centres above them. */
 	mapInset = $state(0);
 	/** The last satellite Collect, played on the map as beams to each satellite and a pulse over its area. */
@@ -378,8 +380,9 @@ class Game {
 		const ctl = (this.farLoad = new AbortController());
 		try {
 			const q = new URLSearchParams([...Object.entries(b).map(([k, v]) => [k, v.toFixed(4)]), ['zoom', zoom.toFixed(1)]]);
-			const data = await get<{ dots: FarDot[] }>(`/api/map/far?${q}`, ctl.signal);
+			const data = await get<{ dots: FarDot[]; caves?: FarCave[] }>(`/api/map/far?${q}`, ctl.signal);
 			this.far = data.dots;
+			this.farCaves = data.caves ?? [];
 		} catch (e) {
 			if (!(e instanceof ApiError && e.code === 'aborted')) throw e;
 		}
@@ -561,6 +564,8 @@ function socketUrl() {
 
 /** [lng, lat, buildings, mine, markets] */
 type FarDot = [number, number, number, number, number];
+/** [id, lng, lat, resource, 0 free / 1 mine / 2 someone else's] */
+export type FarCave = [number, number, number, string, 0 | 1 | 2];
 
 function debounce(fn: () => void, ms: number) {
 	let t: ReturnType<typeof setTimeout> | undefined;

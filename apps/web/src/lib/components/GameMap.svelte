@@ -125,26 +125,55 @@
 			g.scale(scale, scale);
 			g.translate(-px / 2, -px / 2);
 			g.globalAlpha = dim ? 0.45 : 1;
-			g.textAlign = 'center';
-			g.textBaseline = 'alphabetic';
-			// Fit the glyph into the art's 64 px box and stand it on the bar, whatever the font.
-			g.font = `64px ${emojiFontStack}`;
-			let m = g.measureText(char);
-			const w = m.actualBoundingBoxLeft + m.actualBoundingBoxRight;
-			const h = m.actualBoundingBoxAscent + m.actualBoundingBoxDescent;
-			const size = w > 0 && h > 0 ? Math.round((64 * 64) / Math.max(w, h)) : 64;
-			g.font = `${size}px ${emojiFontStack}`;
-			m = g.measureText(char);
-			g.fillText(char, px / 2 + (m.actualBoundingBoxLeft - m.actualBoundingBoxRight) / 2, 96 - m.actualBoundingBoxDescent);
-			if (side !== 'free') {
-				g.fillStyle = side === 'mine' ? 'rgb(151, 214, 70)' : 'rgb(234, 65, 35)';
-				g.fillRect(30, 98, 68, 6);
-			}
+			drawBuildingEmoji(g, char, side);
 			return g.getImageData(0, 0, px, px);
 		});
 	}
 
-	/** A bare emoji, no frame or background: the resource a business needs for its next level, or a cave digs. */
+	/** Draws `buildingEmojiImage`'s 128 px picture onto `g`, `at` px in from the top-left. */
+	function drawBuildingEmoji(g: CanvasRenderingContext2D, char: string, side: 'mine' | 'theirs' | 'free', at = 0) {
+		g.save();
+		g.translate(at, at);
+		g.textAlign = 'center';
+		g.textBaseline = 'alphabetic';
+		// Fit the glyph into the art's 64 px box and stand it on the bar, whatever the font.
+		g.font = `64px ${emojiFontStack}`;
+		let m = g.measureText(char);
+		const w = m.actualBoundingBoxLeft + m.actualBoundingBoxRight;
+		const h = m.actualBoundingBoxAscent + m.actualBoundingBoxDescent;
+		const size = w > 0 && h > 0 ? Math.round((64 * 64) / Math.max(w, h)) : 64;
+		g.font = `${size}px ${emojiFontStack}`;
+		m = g.measureText(char);
+		g.fillText(char, 64 + (m.actualBoundingBoxLeft - m.actualBoundingBoxRight) / 2, 96 - m.actualBoundingBoxDescent);
+		if (side !== 'free') {
+			g.fillStyle = side === 'mine' ? 'rgb(151, 214, 70)' : 'rgb(234, 65, 35)';
+			g.fillRect(30, 98, 68, 6);
+		}
+		g.restore();
+	}
+
+	/**
+	 * A cave: the ⛏️ building with the good it digs in its top-right corner, as one picture, so the
+	 * two always show together (also zoomed far out, where symbols that collide are hidden).
+	 * 160 px with the 128 px art in the middle, so it sits on its point like the other buildings.
+	 */
+	function caveImage(name: string, side: 'mine' | 'theirs' | 'free', good: string) {
+		emojiMapImage(name, () => {
+			const px = 160;
+			const c = document.createElement('canvas');
+			c.width = c.height = px;
+			const g = c.getContext('2d')!;
+			drawBuildingEmoji(g, '⛏️', side, 16);
+			// The same 52 px badge the businesses wear, 40 px right of and above the art's centre.
+			g.font = `${52 * 0.8}px ${emojiFontStack}`;
+			g.textAlign = 'center';
+			g.textBaseline = 'middle';
+			g.fillText(good, px / 2 + 40, px / 2 - 40 + 2);
+			return g.getImageData(0, 0, px, px);
+		});
+	}
+
+	/** A bare emoji, no frame or background: the resource a business needs for its next level. */
 	function needImage(name: string, char: string, px = 104) {
 		emojiMapImage(
 			name,
@@ -408,6 +437,22 @@
 					'circle-opacity': farFade(0.95)
 				}
 			}, 'airports');
+			// Caves when zoomed out: each one with its good, so you can find them from anywhere.
+			// They hand over to the close-up icons as those fade in. Yours win when they collide.
+			map.addSource('far-caves', { type: 'geojson', data: empty });
+			map.addLayer({
+				id: 'far-caves',
+				type: 'symbol',
+				source: 'far-caves',
+				maxzoom: MIN_ZOOM + 0.2,
+				paint: { 'icon-opacity': ['interpolate', ['linear'], ['zoom'], MIN_ZOOM - 0.4, 1, MIN_ZOOM + 0.2, 0] },
+				layout: {
+					'icon-image': ['get', 'icon'],
+					'icon-size': ['interpolate', ['linear'], ['zoom'], 4, 0.22, 11, 0.25, 12.5, 0.19],
+					'icon-allow-overlap': ['step', ['zoom'], false, 11, true],
+					'symbol-sort-key': ['get', 'sort']
+				}
+			});
 			// Ruins of 2021, under the buildings and a little faded: places to rebuild.
 			map.addLayer({
 				id: 'ruins',
@@ -621,6 +666,14 @@
 				game.open({ kind: 'army' });
 				return;
 			}
+			// Zoomed out, a tap on a cave flies down to it.
+			const farCave = zoomedOut ? nearestAt(e.point, ['far-caves']) : null;
+			if (farCave) {
+				const [lng, lat] = (farCave.geometry as unknown as { coordinates: [number, number] }).coordinates;
+				follow = false;
+				map.flyTo({ center: [lng, lat], zoom: 15.5, pitch: PITCH, duration: 1200 });
+				return;
+			}
 			const near = nearestAt(e.point, ['players', 'buildings', 'airports']);
 			if (near?.layer.id === 'players') {
 				sfx.play('click');
@@ -662,7 +715,7 @@
 			if (game.travel?.flight || distance(game.position, at) > BUILD_RADIUS_M) game.open({ kind: 'travel', to: at });
 			else game.open({ kind: 'build', at });
 		});
-		for (const layer of ['buildings', 'airports', 'send-dots', 'players']) {
+		for (const layer of ['buildings', 'far-caves', 'airports', 'send-dots', 'players']) {
 			map.on('mouseenter', layer, () => (map.getCanvas().style.cursor = 'pointer'));
 			map.on('mouseleave', layer, () => (map.getCanvas().style.cursor = ''));
 		}
@@ -740,12 +793,12 @@
 		const myId = game.me?.id;
 		const now = Date.now();
 		// Caves are a ⛏️ on a bar like the building art: green yours, red someone else's, no bar when free.
-		const caveState = (b: Building) => (!b.owner ? 'free' : b.owner.id === myId ? 'mine' : 'taken');
+		const caveState = (b: Building) => (!b.owner ? 'free' : b.owner.id === myId ? 'mine' : 'theirs');
 		const list = game.buildings.map((b) => ({
 			b,
 			icon:
 				b.kind === 'cave'
-					? `c:${caveState(b)}`
+					? `c:${caveState(b)}:${b.resource}`
 					: b.kind === 'wall'
 						? `w:${b.owner?.id === myId ? 'mine' : 'theirs'}:${(b.hp ?? 0) > 0 ? 'up' : 'down'}`
 						: b.kind === 'workbench'
@@ -768,13 +821,8 @@
 			}
 		source('walls')?.setData(fc(links));
 		// What each of your businesses needs right now to reach its next level.
-		// A cave wears the same badge with the good it digs.
-		const needOf = (b: Building) =>
-			b.kind === 'cave'
-				? b.resource
-				: b.kind === 'business' && b.owner?.id === myId && b.upgrade1 && b.level < businessMaxLevel
-					? b.upgrade1
-					: null;
+		// (A cave's good is part of its picture, so it shows at every zoom.)
+		const needOf = (b: Building) => (b.kind === 'business' && b.owner?.id === myId && b.upgrade1 && b.level < businessMaxLevel ? b.upgrade1 : null);
 		for (const b of game.buildings) {
 			const n = needOf(b);
 			if (n) needImage('need:' + n, emoji(n));
@@ -786,7 +834,7 @@
 				buildingEmojiImage(icon, '🧱', b.owner?.id === myId ? 'mine' : 'theirs', { dim: (b.hp ?? 0) <= 0, scale: 0.75 });
 			if (b.kind === 'workbench') buildingEmojiImage(icon, '🛠️', b.owner?.id === myId ? 'mine' : 'theirs');
 			if (b.kind === 'gas_station') buildingEmojiImage(icon, '⛽', b.owner?.id === myId ? 'mine' : 'theirs');
-			if (b.kind === 'cave') buildingEmojiImage(icon, '⛏️', caveState(b) === 'mine' ? 'mine' : caveState(b) === 'taken' ? 'theirs' : 'free');
+			if (b.kind === 'cave') caveImage(icon, caveState(b), emoji(b.resource ?? ''));
 		}
 		Promise.all(list.map(({ b, icon }) => (drawn(b) ? null : ensureImage(icon, buildingImage(icon.slice(2)))))).then(() =>
 			source('buildings')?.setData(
@@ -802,6 +850,21 @@
 						});
 					})
 				)
+			)
+		);
+	});
+
+	// Zoomed out, caves stay as their own icons with their good (there are only a few hundred).
+	$effect(() => {
+		if (!ready) return;
+		const sides = ['free', 'mine', 'theirs'] as const;
+		source('far-caves')?.setData(
+			fc(
+				game.farCaves.map(([id, lng, lat, resource, side]) => {
+					const icon = `c:${sides[side]}:${resource}`;
+					caveImage(icon, sides[side], emoji(resource));
+					return pt(lng, lat, { id, icon, sort: side === 1 ? 0 : 1 });
+				})
 			)
 		);
 	});
