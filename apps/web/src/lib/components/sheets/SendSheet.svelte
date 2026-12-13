@@ -47,6 +47,8 @@
 	const name = (b: Building) =>
 		b.kind === 'market'
 			? (b.name ?? 'Market')
+			: b.kind === 'workbench'
+				? 'Workbench'
 			: b.kind === 'storage'
 				? `Storage ${b.level + 1}`
 				: b.kind === 'cave'
@@ -220,10 +222,10 @@
 	}
 </script>
 
-<!-- Building art; caves and gas stations have none, so they show their emoji at the same size. -->
+<!-- Building art; caves, gas stations and workbenches have none, so they show their emoji at the same size. -->
 {#snippet art(b: Building)}
-	{#if b.kind === 'cave' || b.kind === 'gas_station'}
-		<span class="art" aria-hidden="true">{b.kind === 'cave' ? '⛏️' : '⛽'}</span>
+	{#if b.kind === 'cave' || b.kind === 'gas_station' || b.kind === 'workbench'}
+		<span class="art" aria-hidden="true">{b.kind === 'cave' ? '⛏️' : b.kind === 'workbench' ? '🛠️' : '⛽'}</span>
 	{:else}
 		<img src={buildingImage(buildingIcon({ ...b, mine: true }))} alt="" />
 	{/if}
