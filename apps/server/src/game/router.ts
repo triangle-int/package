@@ -30,11 +30,15 @@ const cache = new Map<string, Road | null>();
 const CACHE_MAX = 5000;
 const key = (a: Coords, b: Coords) => [a.lat, a.lng, b.lat, b.lng].map((n) => n.toFixed(5)).join(",");
 
-export async function roadRoute(from: Coords, to: Coords): Promise<Road | null> {
+/**
+ * `avoid`: areas the road must not enter (closed rings of [lng, lat]), such as
+ * other players' walls. With them, null also means every road is blocked.
+ */
+export async function roadRoute(from: Coords, to: Coords, avoid: Path[] = []): Promise<Road | null> {
   if (!base() || distance(from, to) < 1 || Date.now() < downUntil) return null;
-  const k = key(from, to);
+  const k = key(from, to) + (avoid.length ? `|${Bun.hash(JSON.stringify(avoid))}` : "");
   if (cache.has(k)) return cache.get(k)!;
-  const road = await ask(from, to);
+  const road = await ask(from, to, avoid);
   // Don't remember a failure (router down or slow); "no road here" (null) is kept.
   if (road === undefined) return null;
   if (cache.size >= CACHE_MAX) cache.delete(cache.keys().next().value!);
@@ -43,7 +47,7 @@ export async function roadRoute(from: Coords, to: Coords): Promise<Road | null> 
 }
 
 /** A road, null when there is no road between the points, undefined when the router failed. */
-async function ask(from: Coords, to: Coords): Promise<Road | null | undefined> {
+async function ask(from: Coords, to: Coords, avoid: Path[]): Promise<Road | null | undefined> {
   try {
     const res = await fetch(`${base()}/route`, {
       method: "POST",
@@ -54,6 +58,7 @@ async function ask(from: Coords, to: Coords): Promise<Road | null | undefined> {
           { lat: to.lat, lon: to.lng },
         ],
         costing: "auto",
+        ...(avoid.length ? { exclude_polygons: avoid } : {}),
         directions_type: "none",
         units: "kilometers",
       }),
@@ -126,7 +131,7 @@ const WARM: [Coords, Coords][] = [
 export function warmRouter(everyMs = 5 * 60_000) {
   if (!base()) return;
   const run = async () => {
-    for (const [a, b] of WARM) await ask(a, b);
+    for (const [a, b] of WARM) await ask(a, b, []);
   };
   run();
   setInterval(run, everyMs).unref?.();

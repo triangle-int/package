@@ -211,6 +211,13 @@ export const RAID = {
 	/** The first goods of each kind in a storage can't be taken. */
 	/** Units stationed at any of your storages, businesses or workbench within this distance help defend a building, walls or not. */
 	guardRadiusM: 400,
+	/**
+	 * How far out of its way a crew drives to go round one wall instead of
+	 * breaking it, by the wall's hit points: base + per hit point. A level 1
+	 * wall (300 HP) is worth a 1.1 km detour, level 3 (2,500 HP) 5.5 km.
+	 */
+	wallDetourBaseM: 500,
+	wallDetourPerHpM: 2,
 	stash: 500,
 	/** One raid takes at most this share of a storage's goods above the stash... */
 	storageCap: 0.3,
@@ -363,3 +370,6 @@ export function goodsValue(goods: { name: string; count: number }[]) {
 		return s + (r ? soloSellPrice(r.group!, r.level!) * g.count : 0);
 	}, 0);
 }
+
+/** Extra metres a crew will drive to avoid breaking walls with these hit points. */
+export const wallDetourM = (hps: number[]) => hps.reduce((m, hp) => m + RAID.wallDetourBaseM + RAID.wallDetourPerHpM * Math.max(0, hp), 0);

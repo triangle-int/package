@@ -36,6 +36,9 @@ import {
   type Path,
   type Stack,
   type UnitType,
+  cellOutlines,
+  cellsAlong,
+  wallDetourM,
 } from "@package/game";
 import type { Q, Tx } from "../db";
 import { building, crew, entity, job, player, raid, unitCraft, unitStack } from "../db/schema";
@@ -47,7 +50,7 @@ import { addToBuilding, buildingStock, storageTotals, takeFromBuilding, takeFrom
 import { cancel, onJob, schedule } from "./jobs";
 import { activeBoosters, charge, credit, getPlayer, lockPlayer, type Player } from "./player";
 import { pvpEnabled } from "./pvpflag";
-import { roadRoute } from "./router";
+import { roadRoute, type Road } from "./router";
 import { addHeld, addRaided } from "./season";
 import { refresh } from "./sync";
 import type { Effects } from "./tx";
@@ -57,9 +60,9 @@ import type { Effects } from "./tx";
  * trucked to it. Units are counted per place (`unit_stack`): stationed at a
  * workbench, storage or business, or out in a crew. A crew is a map entity that
  * drives the roads like a truck; an attack crew gears up, the defender gets the
- * alarm, and it fights on arrival, breaches the ring of walls if there is one,
- * loads loot and drives home. Walls are buildings, one per cell; the owner's
- * intact walls that fully surround a building shut it in (H3 flood fill).
+ * alarm, and it fights on arrival, breaks the walls on its road (crewRoute
+ * goes round them when that's not too far), loads loot and drives home. Walls
+ * are buildings, one per cell.
  */
 
 const DAY_MS = 24 * 3600_000;
@@ -70,6 +73,79 @@ const homeKey = (id: number) => `crewHome:${id}`;
 /** Where units can be stationed. */
 const POSTS = ["workbench", "storage", "business"] as const;
 const isPost = (kind: string) => (POSTS as readonly string[]).includes(kind);
+
+/** Standing walls of anyone but `walkerId` around a trip: cell -> hit points. */
+async function wallsAround(q: Q, a: Coords, b: Coords, walkerId: string) {
+  const mid = { lat: (a.lat + b.lat) / 2, lng: (a.lng + b.lng) / 2 };
+  const rows = await q
+    .select({ cell: sql<string>`to_hex(${entity.cell})`, hp: building.hp })
+    .from(entity)
+    .innerJoin(building, eq(building.id, entity.id))
+    .where(and(eq(entity.kind, "wall"), sql`${entity.ownerId} <> ${walkerId}`, gt(building.hp, 0), near(mid, distance(a, b) / 2 + 1500)));
+  return new Map(rows.map((r) => [r.cell.replace(/^0+/, ""), r.hp ?? 0]));
+}
+
+/** The router takes about 10 km of outline in all; keep the shapes closest to the way. */
+const AVOID_MAX_M = 9_000;
+function avoidShapes(cells: string[], way: Path): Path[] {
+  const shapes = cellOutlines(cells).map((ring) => {
+    const len = ring.reduce((m, p, i) => (i ? m + distance({ lng: ring[i - 1][0], lat: ring[i - 1][1] }, { lng: p[0], lat: p[1] }) : 0), 0);
+    const [lng, lat] = ring[0];
+    const gap = Math.min(...way.map(([x, y]) => distance({ lat, lng }, { lat: y, lng: x })));
+    return { ring, len, gap };
+  });
+  shapes.sort((x, y) => x.gap - y.gap);
+  const out: Path[] = [];
+  let total = 0;
+  for (const s of shapes) {
+    if (total + s.len > AVOID_MAX_M) break;
+    out.push(s.ring);
+    total += s.len;
+  }
+  return out;
+}
+
+/**
+ * How a crew drives from a to b: real roads. Other players' walls on the way
+ * have a weight (wallDetourM, by hit points). If a road round them is no more
+ * than that much longer, the crew takes it; otherwise it drives the short
+ * road and breaks through the walls on it when it gets there.
+ * Without the router the crew goes in a straight line, walls and all.
+ */
+export async function crewRoute(q: Q, a: Coords, b: Coords, walkerId: string): Promise<Road | null> {
+  const direct = await roadRoute(a, b);
+  const way: Path = direct?.path ?? [[a.lng, a.lat], [b.lng, b.lat]];
+  const walls = await wallsAround(q, a, b, walkerId);
+  if (!walls.size) return direct;
+  const ends = new Set([cellOf(a), cellOf(b)]);
+  const blocking = cellsAlong(way).filter((c) => !ends.has(c) && walls.has(c));
+  if (!blocking.length || !direct) return direct;
+  const around = await roadRoute(a, b, avoidShapes([...walls.keys()], way));
+  if (!around) return direct;
+  const extra = around.metres - direct.metres;
+  // The way round must really miss them (shapes can be dropped for the size limit).
+  const stillHits = cellsAlong(around.path).some((c) => !ends.has(c) && walls.has(c));
+  return !stillHits && extra <= wallDetourM(blocking.map((c) => walls.get(c)!)) ? around : direct;
+}
+
+/** Standing walls (not the walker's) on the cells of a crew's path, in the order it reaches them. */
+async function wallsOnPath(q: Q, way: Path, walkerId: string, target: Coords) {
+  const cells = cellsAlong(way);
+  const end = cellOf(target);
+  const inner = cells.slice(1).filter((c) => c !== end);
+  if (!inner.length) return [];
+  const rows = await q
+    .select({ id: entity.id, cell: sql<string>`to_hex(${entity.cell})`, hp: building.hp, lat: entity.lat, lng: entity.lng })
+    .from(entity)
+    .innerJoin(building, eq(building.id, entity.id))
+    .where(and(eq(entity.kind, "wall"), sql`${entity.ownerId} <> ${walkerId}`, gt(building.hp, 0), inArray(entity.cell, inner.map(h3ToBig))))
+    .for("update", { of: building });
+  const at = new Map(rows.map((r) => [r.cell, r]));
+  return inner.flatMap((c) => {
+    const w = at.get(c);
+    return w ? [{ id: w.id, hp: w.hp ?? 0, lat: w.lat, lng: w.lng }] : [];
+  });
+}
 
 export async function assertPvp(userId: string) {
   if (!(await pvpEnabled(userId))) fail("pvpOff");
@@ -401,7 +477,7 @@ export async function sendCrew(tx: Tx, fx: Effects, playerId: string, o: CrewOrd
   }
 
   await takeUnits(tx, { buildingId: from!.id }, o.units);
-  const road = await roadRoute(from!, target);
+  const road = await crewRoute(tx, from!, target, p.id);
   const seconds = crewSeconds(o.units, road?.metres ?? distance(from!, target));
   const t = o.mission === "attack" ? raidTimes(now, seconds) : { departsAt: now, arrivesAt: now + seconds * 1000 };
   const departsAt = new Date(t.departsAt);
@@ -489,7 +565,7 @@ export async function recallCrew(tx: Tx, fx: Effects, playerId: string, id: numb
     return { recalled: true, home: true };
   }
   const here = crewNow(c, now);
-  const road = await roadRoute(here, origin);
+  const road = await crewRoute(tx, here, origin, p.id);
   const seconds = crewSeconds(units, road?.metres ?? distance(here, origin));
   const arrivesAt = new Date(now + seconds * 1000);
   await tx
@@ -562,7 +638,7 @@ onJob("crewArrive", async (tx, fx, { crewId }) => {
 async function resolveRaid(
   tx: Tx,
   fx: Effects,
-  c: { id: number; ownerId: string | null; raidId: number | null },
+  c: { id: number; ownerId: string | null; raidId: number | null; route: string | null; lat: number; lng: number },
   target: Building,
   units: Stack,
 ) {
@@ -585,22 +661,34 @@ async function resolveRaid(
   let survivors = f.attackers;
   await tx.delete(unitStack).where(eq(unitStack.crewId, c.id));
 
+  // Walls standing on the crew's path now (built or repaired during the warning count too):
+  // its breachers hit them one after another, and every one must fall to get through.
+  const onPath = await wallsOnPath(tx, c.route ? decodePath(c.route) : [[c.lng, c.lat], [target.lng, target.lat]], attackerId, target);
   let wall: { id: number; before: number; after: number; breached: boolean } | null = null;
+  const walls: { id: number; before: number; after: number }[] = [];
   let through = f.outcome === "won";
-  if (through && comp.enclosed && comp.weakest) {
-    // Every surviving breacher hits the weakest segment and is used up.
-    const dmg = breachDamage(survivors);
-    const before = comp.weakest.hp ?? 0;
-    const after = Math.max(0, before - dmg);
-    wall = { id: comp.weakest.id, before, after, breached: after === 0 };
-    if (dmg > 0) {
-      await tx.update(building).set({ hp: after }).where(eq(building.id, comp.weakest.id));
-      survivors = { ...survivors, breacher: 0 };
-      delete survivors.breacher;
-      const wc = await getBuilding(tx, comp.weakest.id);
-      if (wc) fx.push(() => toAreas([wc], "buildingsChanged", { ids: [wc.id] }));
+  if (through && onPath.length) {
+    let dmg = breachDamage(survivors);
+    for (const w of onPath) {
+      const hit = Math.min(dmg, w.hp);
+      dmg -= hit;
+      walls.push({ id: w.id, before: w.hp, after: w.hp - hit });
+      if (hit > 0) await tx.update(building).set({ hp: w.hp - hit }).where(eq(building.id, w.id));
+      if (w.hp - hit > 0) break;
     }
-    through = wall.breached;
+    const stopped = walls.find((w) => w.after > 0);
+    through = !stopped;
+    const shown = stopped ?? walls[walls.length - 1];
+    wall = { id: shown.id, before: walls.reduce((n, w) => n + w.before, 0), after: walls.reduce((n, w) => n + w.after, 0), breached: through };
+    if (breachDamage(survivors) > 0) {
+      survivors = { ...survivors };
+      delete survivors.breacher;
+    }
+    const hitIds = walls.filter((w) => w.after !== w.before).map((w) => w.id);
+    if (hitIds.length) {
+      const hit = onPath.filter((w) => hitIds.includes(w.id));
+      fx.push(() => toAreas(hit, "buildingsChanged", { ids: hitIds }));
+    }
   }
 
   let taken: { name: string; count: number }[] = [];
@@ -635,6 +723,7 @@ async function resolveRaid(
     garrison: comp.garrison,
     enclosed: comp.enclosed,
     wall,
+    walls,
     taken,
     home,
     cash,
@@ -687,7 +776,7 @@ async function sendHome(
   }
   await tx.delete(unitStack).where(eq(unitStack.crewId, c.id));
   await addUnits(tx, ownerId, { crewId: c.id }, units);
-  const road = await roadRoute(from, home);
+  const road = await crewRoute(tx, from, home, ownerId);
   const now = Date.now();
   const arrivesAt = new Date(now + crewSeconds(units, road?.metres ?? distance(from, home)) * 1000);
   await tx
