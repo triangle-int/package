@@ -469,6 +469,7 @@ export const gameRoutes = {
   },
   "/api/travel": { POST: act(async ({ tx, fx, user, body }) => travel(tx, fx, user.id, trip(await body())), t("travel_started", (b) => ({ mode: b.mode, class: b.class, airport: b.airport }))) },
   "/api/travel/stop": { POST: act(({ tx, fx, user }) => stopWalk(tx, fx, user.id), t("walk_stopped")) },
+  // Players get in on their own now; kept for app versions that still show a Get in button.
   "/api/travel/board": { POST: act(({ tx, fx, user }) => boardTaxi(tx, fx, user.id), t("taxi_boarded")) },
   "/api/travel/cancel": { POST: act(({ tx, fx, user }) => cancelTaxi(tx, fx, user.id), t("taxi_cancelled")) },
 
