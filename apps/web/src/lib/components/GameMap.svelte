@@ -564,7 +564,7 @@
 				paint: { 'text-color': '#f0f0f0', 'text-halo-color': 'rgba(0, 0, 0, 0.85)', 'text-halo-width': 1.4 }
 			});
 			// Units: every one a figure on the map, standing at its building or out in the open.
-			for (const t of UNIT_TYPES) emojiImage(`u:${t}`, UNITS[t].emoji);
+			for (const t of UNIT_TYPES) emojiImage(`u:${t}`, UNITS[t].emoji, 96);
 			map.addLayer({ id: 'unit-range-fill', type: 'fill', source: 'unit-range', paint: { 'fill-color': ['get', 'color'], 'fill-opacity': 0.12 } });
 			map.addLayer({ id: 'unit-range-line', type: 'line', source: 'unit-range', paint: { 'line-color': ['get', 'color'], 'line-width': 2, 'line-dasharray': [2, 1.5] } });
 			// Blows in a fight: a quick streak from each group to the one it hits.
@@ -583,7 +583,7 @@
 				minzoom: 13,
 				layout: {
 					'icon-image': ['concat', 'u:', ['get', 'type']],
-					'icon-size': ['interpolate', ['linear'], ['zoom'], 13, 0.22, 16, 0.4, 19, 0.6],
+					'icon-size': ['interpolate', ['linear'], ['zoom'], 13, 0.3, 16, 0.45, 19, 0.65],
 					'icon-allow-overlap': true,
 					'icon-ignore-placement': true,
 					'text-field': ['get', 'more'],
@@ -1377,7 +1377,7 @@
 			});
 		};
 		// Around a building: on a ring just outside it, wandering a little.
-		for (const p of game.posts) place(p, p.units, { post: p.buildingId }, p.buildingId, 28, 8);
+		for (const p of game.posts) place(p, p.units, { post: p.buildingId }, p.buildingId, 40, 10);
 		// In the open: wandering up to 30 m around their spot. On the move: bunched up.
 		for (const c of game.crews) place(crewAt(c, now), c.units, { group: c.id }, c.id, c.phase === 'idle' ? 8 : 4, c.phase === 'idle' ? 22 : 2);
 		source('units')?.setData(fc(out));
