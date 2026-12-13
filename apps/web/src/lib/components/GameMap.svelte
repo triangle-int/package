@@ -2,7 +2,7 @@
 	import { onMount, untrack } from 'svelte';
 	import { sfx } from '#lib/sfx.ts';
 	import * as maplibregl from 'maplibre-gl';
-	import { cellToBoundary, cellToLatLng, directedEdgeToBoundary, getDirectedEdgeDestination, gridDisk, gridDiskDistances, originToDirectedEdges } from 'h3-js';
+	import { areNeighborCells, cellToBoundary, cellToLatLng, directedEdgeToBoundary, getDirectedEdgeDestination, gridDisk, gridDiskDistances, originToDirectedEdges } from 'h3-js';
 	import 'maplibre-gl/dist/maplibre-gl.css';
 	// Bundle MapLibre's worker so it loads from our own origin.
 	import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url';
@@ -88,6 +88,8 @@
 			first = false;
 		});
 	}
+
+	const CREW_EMOJI = { gear: '🚨', attack: '⚔️', move: '🚶', home: '🎒' } as const;
 
 	/** An emoji drawn to a map image, so symbol layers can use it. */
 	function emojiImage(name: string, char: string, px = 64) {
@@ -261,6 +263,8 @@
 			map.addSource('buildings', { type: 'geojson', data: empty });
 			map.addSource('ruins', { type: 'geojson', data: empty });
 			map.addSource('trucks', { type: 'geojson', data: empty });
+			map.addSource('crews', { type: 'geojson', data: empty });
+			map.addSource('walls', { type: 'geojson', data: empty });
 			map.addSource('players', { type: 'geojson', data: empty });
 			map.addSource('airports', { type: 'geojson', data: empty });
 			map.addLayer({
@@ -407,6 +411,19 @@
 					'icon-ignore-placement': true
 				}
 			});
+			// Links between touching wall segments of one owner: amber for yours, red for a rival's.
+			map.addLayer({
+				id: 'walls',
+				type: 'line',
+				source: 'walls',
+				minzoom: MIN_ZOOM - 0.4,
+				layout: { 'line-cap': 'round' },
+				paint: {
+					'line-color': ['case', ['get', 'mine'], '#ffc46b', '#ff6b6b'],
+					'line-width': ['interpolate', ['linear'], ['zoom'], 14, 3, 18, 8],
+					'line-opacity': ['interpolate', ['linear'], ['zoom'], MIN_ZOOM - 0.4, 0, MIN_ZOOM + 0.2, 0.75]
+				}
+			});
 			map.addLayer({
 				id: 'buildings',
 				type: 'symbol',
@@ -467,6 +484,25 @@
 					'icon-allow-overlap': true,
 					'icon-ignore-placement': true
 				}
+			});
+			// PvP crews: an emoji for what they're doing and how many they are.
+			for (const [k, c] of Object.entries(CREW_EMOJI)) emojiImage(`crew:${k}`, c);
+			map.addLayer({
+				id: 'crews',
+				type: 'symbol',
+				source: 'crews',
+				layout: {
+					'icon-image': ['concat', 'crew:', ['get', 'state']],
+					'icon-size': ['interpolate', ['linear'], ['zoom'], 12, 0.4, 16, 0.6, 19, 0.8],
+					'icon-allow-overlap': true,
+					'icon-ignore-placement': true,
+					'text-field': ['to-string', ['get', 'size']],
+					'text-font': ['Noto Sans Bold'],
+					'text-size': 11,
+					'text-offset': [0, 1.4],
+					'text-allow-overlap': true
+				},
+				paint: { 'text-color': '#f0f0f0', 'text-halo-color': 'rgba(0, 0, 0, 0.85)', 'text-halo-width': 1.4 }
 			});
 			// The Send sheet's choices: a ring under every building it can pick, and the chosen
 			// start and end in amber with a dashed line between them.
@@ -569,6 +605,11 @@
 			}
 			// A finger is wide and the icons are small, so take the closest marker around the tap,
 			// not only the one right under it.
+			const crewHit = map.queryRenderedFeatures(e.point, { layers: ['crews'] })[0];
+			if (crewHit?.properties?.mine) {
+				game.open({ kind: 'army' });
+				return;
+			}
 			const near = nearestAt(e.point, ['players', 'buildings', 'airports']);
 			if (near?.layer.id === 'players') {
 				sfx.play('click');
@@ -630,6 +671,7 @@
 		};
 		frame = requestAnimationFrame(tick);
 		movers.add(drawTrucks);
+		movers.add(drawCrews);
 		movers.add(drawPlayers);
 		movers.add(drawBubbles);
 		movers.add(drawLetters);
@@ -690,8 +732,30 @@
 		const caveState = (b: Building) => (!b.owner ? 'free' : b.owner.id === myId ? 'mine' : 'taken');
 		const list = game.buildings.map((b) => ({
 			b,
-			icon: b.kind === 'cave' ? `c:${caveState(b)}` : 'b:' + buildingIcon({ ...b, mine: b.owner?.id === myId }, now)
+			icon:
+				b.kind === 'cave'
+					? `c:${caveState(b)}`
+					: b.kind === 'wall'
+						? `w:${b.owner?.id === myId ? 'mine' : 'theirs'}:${(b.hp ?? 0) > 0 ? 'up' : 'down'}`
+						: b.kind === 'workbench'
+							? `wb:${b.owner?.id === myId ? 'mine' : 'theirs'}`
+							: 'b:' + buildingIcon({ ...b, mine: b.owner?.id === myId }, now)
 		}));
+		// Touching wall segments of the same owner link up into a line (both standing).
+		const walls = game.buildings.filter((b) => b.kind === 'wall' && (b.hp ?? 0) > 0);
+		const links: Feature[] = [];
+		for (let i = 0; i < walls.length; i++)
+			for (let j = i + 1; j < walls.length; j++) {
+				const a = walls[i],
+					c = walls[j];
+				if (a.owner?.id !== c.owner?.id || !areNeighborCells(a.cell, c.cell)) continue;
+				links.push({
+					type: 'Feature',
+					properties: { mine: a.owner?.id === myId },
+					geometry: { type: 'LineString', coordinates: [[a.lng, a.lat], [c.lng, c.lat]] }
+				});
+			}
+		source('walls')?.setData(fc(links));
 		// What each of your businesses needs right now to reach its next level.
 		// A cave wears the same badge with the good it digs.
 		const needOf = (b: Building) =>
@@ -705,8 +769,10 @@
 			if (n) needImage('need:' + n, emoji(n));
 		}
 		// Gas stations and caves have no art: they're drawn from emoji.
-		const drawn = (b: Building) => b.kind === 'gas_station' || b.kind === 'cave';
+		const drawn = (b: Building) => b.kind === 'gas_station' || b.kind === 'cave' || b.kind === 'wall' || b.kind === 'workbench';
 		for (const { b, icon } of list) {
+			if (b.kind === 'wall') discImage(icon, '🧱', b.owner?.id === myId, (b.hp ?? 0) <= 0, 96);
+			if (b.kind === 'workbench') discImage(icon, '🛠️', b.owner?.id === myId);
 			if (b.kind === 'gas_station') discImage(icon, '⛽', b.owner?.id === myId);
 			if (b.kind === 'cave') discImage(icon, '⛏️', caveState(b) === 'mine', caveState(b) === 'taken');
 		}
@@ -1083,6 +1149,31 @@
 
 	// Everything that moves registers here and is called once per animation frame.
 	const movers = new Set<(now: number) => void>();
+
+	let hadCrews = false;
+	function drawCrews(now: number) {
+		if (!ready) return;
+		if (!game.crews.length && !hadCrews) return;
+		hadCrews = game.crews.length > 0;
+		const myId = game.me?.id;
+		source('crews')?.setData(
+			fc(
+				game.crews.map((c) => {
+					const start = new Date(c.startedAt).getTime();
+					const end = new Date(c.arrivesAt).getTime();
+					const k = Math.min(1, Math.max(0, (now - start) / Math.max(1, end - start)));
+					const state = c.phase === 'returning' ? 'home' : c.mission === 'move' ? 'move' : now < start ? 'gear' : 'attack';
+					const props = { state, size: c.size, mine: c.ownerId === myId };
+					if (c.route) {
+						const r = road(c.route);
+						const g = pointAlong(r.path, k, r.stops);
+						return pt(g.lng, g.lat, props);
+					}
+					return pt(c.from.lng + (c.to.lng - c.from.lng) * k, c.from.lat + (c.to.lat - c.from.lat) * k, props);
+				})
+			)
+		);
+	}
 
 	let hadTrucks = false;
 	function drawTrucks(now: number) {

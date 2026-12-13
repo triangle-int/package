@@ -1,5 +1,5 @@
 // Shapes the Bun server returns (bigints arrive as numbers, dates as ISO strings).
-export type Kind = 'business' | 'upgrader' | 'cave' | 'storage' | 'satellite' | 'market' | 'gas_station';
+export type Kind = 'business' | 'upgrader' | 'cave' | 'storage' | 'satellite' | 'market' | 'gas_station' | 'workbench' | 'wall';
 export type Coords = { lat: number; lng: number };
 /** The satellites one Collect reached: the tapped one, and the lower-level ones it triggered. */
 export type SatelliteNode = { id: number; cell: string; level: number; children?: SatelliteNode[] };
@@ -70,6 +70,10 @@ export type Building = {
 	tickedAt: string;
 	/** Caves: units still in the ground. */
 	reserve?: number | null;
+	/** Walls: hit points left (0 = breached). */
+	hp?: number | null;
+	/** Storages and businesses: can't be raided until then. */
+	shieldUntil?: string | null;
 	ownerId?: string | null;
 	owner?: Owner | null;
 };
@@ -309,3 +313,101 @@ export type LetterThread = {
 	last: { text: string; mine: boolean; sentAt: number };
 };
 
+
+// ---- PvP ----------------------------------------------------------------------------
+
+/** Units by type, e.g. { raider: 10, breacher: 4 }. */
+export type Units = Partial<Record<'raider' | 'guard' | 'breacher' | 'biker', number>>;
+
+/** Units on the road: an attack crew (gearing up until `startedAt`) or a move to another of your buildings. */
+export type Crew = {
+	id: number;
+	ownerId: string | null;
+	nickname?: string | null;
+	mission: 'attack' | 'move';
+	phase: 'outbound' | 'returning';
+	targetId: number | null;
+	from: Coords;
+	to: Coords;
+	route: string | null;
+	startedAt: string;
+	arrivesAt: string;
+	size: number;
+	/** Only for your own crews. */
+	units: Units;
+	loot: boolean;
+};
+
+export type RaidStatus = 'coming' | 'won' | 'lost' | 'retreat' | 'held' | 'recalled' | 'gone';
+export type RaidRow = {
+	id: number;
+	side: 'attacker' | 'defender';
+	attacker: Owner | null;
+	defender: Owner | null;
+	targetId: number | null;
+	targetKind: string;
+	status: RaidStatus;
+	crew: Units;
+	launchedAt: string;
+	arrivesAt: string;
+	stolen: number;
+};
+
+export type Army = {
+	pvp: boolean;
+	workbenchId: number | null;
+	posts: { id: number; kind: Kind; level: number; lat: number; lng: number; units: Units }[];
+	crews: Crew[];
+	raids: RaidRow[];
+	raidsLeft: number;
+	protectedUntil: string | null;
+	incoming: { raidId: number; crewId: number; targetId: number | null; attacker: string; size: number; arrivesAt: string }[];
+};
+
+export type Defense = {
+	id: number;
+	kind: 'storage' | 'business';
+	mine: boolean;
+	/** Both you and the owner have PvP on. */
+	pvp: boolean;
+	enclosed: boolean;
+	ring: { id: number; level: number; hp: number; maxHp: number }[];
+	weakest: { id: number; hp: number; level: number } | null;
+	garrison: Units | null;
+	defenders: number;
+	here: Units | null;
+	shieldUntil: string | null;
+	protectedUntil: string | null;
+	incoming: { id: number; mine: boolean; departsAt: string; arrivesAt: string }[];
+};
+
+export type Workbench = Building & {
+	stock: Stack[];
+	queue: { id: number; type: string; count: number; startsAt: string; doneAt: string }[];
+	units: Units;
+	upgradeCost: number | null;
+};
+
+export type Round = { attack: number; defense: number; attackers: Units; defenders: Units };
+export type RaidReplay = {
+	id: number;
+	attackerId: string;
+	defenderId: string;
+	attacker: Owner | null;
+	defender: Owner | null;
+	targetKind: string;
+	status: RaidStatus;
+	crew: Units;
+	launchedAt: string;
+	arrivesAt: string;
+	result: {
+		fight: { outcome: 'won' | 'lost' | 'retreat'; rounds: Round[]; attackers: Units; defenders: Units; attackersLost: Units; defendersLost: Units };
+		garrison: Units;
+		enclosed: boolean;
+		wall: { id: number; before: number; after: number; breached: boolean } | null;
+		taken: Stack[];
+		home: Stack[];
+		cash: { taken: number; home: number };
+		stolen: number;
+	} | null;
+};

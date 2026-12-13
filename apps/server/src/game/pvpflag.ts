@@ -7,6 +7,10 @@
  * Only players who have it can build workbenches and walls, send crews, and be
  * raided, so testers never raid players who can't see the feature.
  */
+import { eq } from "drizzle-orm";
+import { db } from "../db";
+import { player } from "../db/schema";
+
 export const PVP_FLAG = "pvp";
 const TTL_MS = 60_000;
 
@@ -19,10 +23,13 @@ async function load(userId: string): Promise<boolean> {
   const host = (process.env.POSTHOG_HOST ?? "https://us.i.posthog.com").replace(/\/$/, "");
   const prev = cache.get(userId);
   try {
+    // The nickname goes along so the flag can be targeted by nickname in PostHog
+    // (release condition: person property "nickname" equals ...), as well as by distinct id.
+    const [me] = await db.select({ nickname: player.nickname }).from(player).where(eq(player.id, userId));
     const res = await fetch(`${host}/flags?v=2`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ api_key: key, distinct_id: userId, flag_keys_to_evaluate: [PVP_FLAG] }),
+      body: JSON.stringify({ api_key: key, distinct_id: userId, flag_keys_to_evaluate: [PVP_FLAG], person_properties: me ? { nickname: me.nickname } : {} }),
       signal: AbortSignal.timeout(4000),
     });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);

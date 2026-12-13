@@ -3,6 +3,7 @@
 	import { game } from '#lib/game.svelte.ts';
 	import type { Building, Stack } from '#lib/types.ts';
 	import Sheet from '../Sheet.svelte';
+	import DefenseBlock from '../pvp/DefenseBlock.svelte';
 	import ItemRow from '../ItemRow.svelte';
 	import Demolish from './Demolish.svelte';
 
@@ -49,4 +50,5 @@
 		</div>
 		<Demolish onConfirm={() => game.act(del(`/api/buildings/${id}`), 'Demolished').then((r) => r && game.close())} />
 	{/if}
+	<DefenseBlock {id} />
 </Sheet>

@@ -25,7 +25,8 @@
 		{ id: 2, label: 'Music' },
 		{ id: 3, label: 'Electronics' },
 		{ id: 4, label: 'Boats' },
-		{ id: 5, label: 'Food' }
+		{ id: 5, label: 'Food' },
+		{ id: 6, label: 'Military' }
 	];
 
 	const totals = $derived.by(() => {

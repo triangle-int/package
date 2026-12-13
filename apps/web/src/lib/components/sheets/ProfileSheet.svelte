@@ -44,6 +44,9 @@
 			<small class="muted xp">{num(me.experience)} / {num(config.expreienceForLevel[me.level] ?? 0)} XP</small>
 		</span>
 	</div>
+	{#if me.pvp}
+		<button class="secondary" onclick={() => game.open({ kind: 'army' })}>⚔️ Army and raids</button>
+	{/if}
 	{#if me.telegram}
 		<div class="card">
 			<b>Telegram notifications</b>

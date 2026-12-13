@@ -466,6 +466,7 @@ export async function recallCrew(tx: Tx, fx: Effects, playerId: string, id: numb
   if (c.defenderId) {
     const d = c.defenderId;
     fx.push(() => notify(d, "🏳️ Raid called off", `${p.nickname} turned their crew around.`));
+    fx.push(() => toUser(d, "raidCalledOff", { raidId: c.raidId }));
     fx.push(() => refresh(d));
   }
   const origin = c.fromId ? await getBuilding(tx, c.fromId) : null;
@@ -788,7 +789,7 @@ export async function crewsInView(q: Q, viewerId: string, b: Bounds) {
 export async function army(q: Q, playerId: string) {
   const now = Date.now();
   const since = new Date(now - DAY_MS);
-  const [p, on, posts, stacks, crews, crewStacks, raids, [today], workbench] = await Promise.all([
+  const [p, on, posts, stacks, crews, crewStacks, raids, [today], workbench, incoming] = await Promise.all([
     getPlayer(q, playerId),
     pvpEnabled(playerId),
     selectBuildings(q).where(and(eq(entity.ownerId, playerId), inArray(entity.kind, [...POSTS]))),
@@ -798,6 +799,12 @@ export async function army(q: Q, playerId: string) {
     raidHistory(q, playerId),
     q.select({ n: count() }).from(raid).where(and(eq(raid.attackerId, playerId), gt(raid.launchedAt, since))),
     q.select({ id: entity.id }).from(entity).where(and(eq(entity.ownerId, playerId), eq(entity.kind, "workbench"))).limit(1),
+    q
+      .select({ raidId: raid.id, crewId: crew.id, targetId: raid.targetId, attacker: player.nickname, crew: raid.crew, arrivesAt: raid.arrivesAt })
+      .from(raid)
+      .innerJoin(crew, eq(crew.raidId, raid.id))
+      .innerJoin(player, eq(player.id, raid.attackerId))
+      .where(and(eq(raid.defenderId, playerId), eq(raid.status, "coming"), eq(crew.phase, "outbound"))),
   ]);
   const units = (posts as Building[])
     .map((b) => ({ id: b.id, kind: b.kind, level: b.level, lat: b.lat, lng: b.lng, units: toStack(stacks.filter((s) => s.buildingId === b.id)) }))
@@ -810,6 +817,8 @@ export async function army(q: Q, playerId: string) {
     crews: crews.map((c) => publicCrew({ ...c, units: toStack(crewStacks.filter((s) => s.crewId === c.id)) })),
     raids,
     raidsLeft: Math.max(0, RAID.perDay - today.n),
+    /** Raids on their way to you. */
+    incoming: incoming.map((r) => ({ ...r, size: stackSize(r.crew as Stack) })),
     protectedUntil,
   };
 }

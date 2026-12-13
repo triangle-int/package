@@ -2,7 +2,7 @@ import { areasForView, BOOSTER, BUBBLE_MS, itemByName, inPlayArea, type QuickLin
 import { supabase } from './auth';
 import { ApiError, get, post } from './api';
 import { errorText } from './errors';
-import type { Building, Contract, Kind, Letter, MarketOrder, Me, OnlinePlayer, Ruin, Said, SatelliteNode, Truck } from './types';
+import type { Army, Building, Contract, Crew, Kind, Letter, MarketOrder, Me, OnlinePlayer, Ruin, Said, SatelliteNode, Truck } from './types';
 import { sfx, type Sound } from './sfx';
 import { setPlayer } from './analytics';
 
@@ -25,7 +25,10 @@ export type Panel =
 	| { kind: 'profile' }
 	| { kind: 'player'; id: string }
 	| { kind: 'letters'; id?: string }
-	| { kind: 'orders'; tab?: 'orders' | 'board' };
+	| { kind: 'orders'; tab?: 'orders' | 'board' }
+	| { kind: 'army' }
+	| { kind: 'crew'; targetId: number; fromId?: number; mission: 'attack' | 'move' }
+	| { kind: 'raid'; id: number };
 
 export type SendPoint = { id: number; lat: number; lng: number; name: string; role: 'from' | 'to' | 'option' };
 export type SendPick = { points: SendPoint[]; focus: { lat: number; lng: number }[]; pick: (id: number) => void };
@@ -37,6 +40,10 @@ class Game {
 	banned = $state(false);
 	buildings = $state<Building[]>([]);
 	trucks = $state<Truck[]>([]);
+	/** Crews on the road in view (PvP): attack crews gearing up or driving, and units moving between buildings. */
+	crews = $state<Crew[]>([]);
+	/** Raids coming at my buildings: crew id -> arrival time, for the alarm pill. */
+	alarms = $state<{ crewId: number; raidId: number; targetId: number; attacker: string; size: number; arrivesAt: number }[]>([]);
 	players = $state<OnlinePlayer[]>([]);
 	ruins = $state<Ruin[]>([]);
 	/** Bubbles over players: the latest thing each one said, until it fades. */
@@ -305,9 +312,17 @@ class Game {
 		return inPlayArea(this.areas, at);
 	}
 
+	/** Raids coming at me, for the alarm pill (PvP players only). */
+	async loadAlarms() {
+		if (!this.me?.pvp) return;
+		const a = await get<Army>('/api/army');
+		this.alarms = a.incoming.map((r) => ({ ...r, targetId: r.targetId ?? 0, arrivesAt: new Date(r.arrivesAt).getTime() }));
+	}
+
 	async loadMe() {
 		try {
 			this.me = await get<Me | null>('/api/me');
+			this.loadAlarms().catch(() => {});
 			if (this.me) setPlayer({ nickname: this.me.nickname, avatar: this.me.avatar, level: this.me.level });
 			this.banned = false;
 		} catch (e) {
@@ -326,10 +341,11 @@ class Game {
 		const ctl = (this.mapLoad = new AbortController());
 		try {
 			const q = new URLSearchParams(Object.entries(b).map(([k, v]) => [k, v.toFixed(5)]));
-			const data = await get<{ buildings: Building[]; trucks: Truck[]; players: OnlinePlayer[]; ruins?: Ruin[] }>(`/api/map?${q}`, ctl.signal);
+			const data = await get<{ buildings: Building[]; trucks: Truck[]; players: OnlinePlayer[]; ruins?: Ruin[]; crews?: Crew[] }>(`/api/map?${q}`, ctl.signal);
 			this.buildings = data.buildings;
 			this.ruins = data.ruins ?? [];
 			this.trucks = data.trucks;
+			this.crews = data.crews ?? [];
 			this.players = data.players;
 			this.version++;
 		} catch (e) {
@@ -443,6 +459,40 @@ class Game {
 				break;
 			case 'truckArrived':
 				this.trucks = this.trucks.filter((t) => t.id !== data.id);
+				this.version++;
+				break;
+			case 'crewChanged': {
+				const i = this.crews.findIndex((c) => c.id === data.id);
+				if (i >= 0) this.crews[i] = data;
+				else this.crews.push(data);
+				break;
+			}
+			case 'crewGone':
+				this.crews = this.crews.filter((c) => c.id !== data.id);
+				this.version++;
+				break;
+			case 'raidAlarm':
+				this.alarms = [...this.alarms.filter((a) => a.crewId !== data.crewId), { ...data, arrivesAt: new Date(data.arrivesAt).getTime() }];
+				this.toast(`🚨 ${data.attacker} is sending a crew of ${data.size}. Get your defense ready.`, 'error');
+				this.version++;
+				break;
+			case 'raidDone': {
+				this.alarms = this.alarms.filter((a) => a.raidId !== data.raidId);
+				const won = data.outcome === 'won';
+				const text =
+					data.side === 'attacker'
+						? won ? '💰 Raid won. Your crew is bringing the loot home.' : data.outcome === 'held' ? '🧱 The wall held.' : data.outcome === 'lost' ? '💀 Your crew was wiped out.' : '🏃 Your crew retreated.'
+						: won ? '🚨 You were raided.' : '🛡️ You held off the raid.';
+				this.toast(text, (data.side === 'attacker') === won ? 'good' : 'error');
+				this.version++;
+				break;
+			}
+			case 'raidCalledOff':
+				this.alarms = this.alarms.filter((a) => a.raidId !== data.raidId);
+				this.toast('🏳️ The raid was called off.', 'good');
+				break;
+			case 'unitsReady':
+				this.toast(`Units ready at your workbench: ${data.count}`, 'good');
 				this.version++;
 				break;
 			case 'buildingsChanged':

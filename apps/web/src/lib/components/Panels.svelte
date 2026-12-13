@@ -22,6 +22,11 @@
 	import LettersSheet from './sheets/LettersSheet.svelte';
 	import GasStationSheet from './sheets/GasStationSheet.svelte';
 	import OrdersSheet from './sheets/OrdersSheet.svelte';
+	import WorkbenchSheet from './sheets/WorkbenchSheet.svelte';
+	import WallSheet from './sheets/WallSheet.svelte';
+	import ArmySheet from './sheets/ArmySheet.svelte';
+	import CrewSheet from './sheets/CrewSheet.svelte';
+	import RaidSheet from './sheets/RaidSheet.svelte';
 
 	const p = $derived(game.panel);
 </script>
@@ -37,6 +42,8 @@
 			{:else if p.type === 'storage'}<StorageSheet id={p.id} />
 			{:else if p.type === 'satellite'}<SatelliteSheet id={p.id} />
 			{:else if p.type === 'gas_station'}<GasStationSheet id={p.id} />
+			{:else if p.type === 'workbench'}<WorkbenchSheet id={p.id} />
+			{:else if p.type === 'wall'}<WallSheet id={p.id} />
 			{:else}<MarketSheet id={p.id} />{/if}
 		{:else if p.kind === 'send'}
 			<SendSheet fromId={p.fromId} toId={p.toId} contractId={p.contractId} />
@@ -66,6 +73,12 @@
 			<LettersSheet id={p.id} />
 		{:else if p.kind === 'orders'}
 			<OrdersSheet tab={p.tab} />
+		{:else if p.kind === 'army'}
+			<ArmySheet />
+		{:else if p.kind === 'crew'}
+			<CrewSheet targetId={p.targetId} fromId={p.fromId} mission={p.mission} />
+		{:else if p.kind === 'raid'}
+			<RaidSheet id={p.id} />
 		{/if}
 	{/key}
 {/if}
