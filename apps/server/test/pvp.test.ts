@@ -104,6 +104,10 @@ describe("pvp", () => {
     expect(await stackAt(db, { buildingId: w.id })).toEqual({ raider: 2 });
     await inTx((tx, fx) => upgradeWorkbench(tx, fx, a, w.id));
     expect((await getWorkbench(db, a, w.id)).level).toBe(2);
+    // Someone else's workbench shows whose it is, not what's in it.
+    const seen = await getWorkbench(db, await veteran(), w.id);
+    expect(seen.mine).toBe(false);
+    expect("stock" in seen).toBe(false);
     expect(await code(inTx((tx, fx) => upgradeWorkbench(tx, fx, a, w.id)))).toBe("maxLevelReached");
     // Units stationed: it can't be removed.
     expect(await code(inTx((tx, fx) => removeBuilding(tx, fx, a, w.id)))).toBe("unitsStationed");

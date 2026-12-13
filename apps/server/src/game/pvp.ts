@@ -165,7 +165,12 @@ async function lockOwn(tx: Tx, id: number, ownerId: string, kind: string) {
 
 export async function getWorkbench(q: Q, playerId: string, id: number) {
   const w = await getBuilding(q, id);
-  if (!w || w.kind !== "workbench" || w.ownerId !== playerId) fail("workbenchNotFound", 404);
+  if (!w || w.kind !== "workbench") fail("workbenchNotFound", 404);
+  // Someone else's: only whose it is and its level.
+  if (w!.ownerId !== playerId) {
+    const [owner] = await q.select(publicOwner).from(player).where(eq(player.id, w!.ownerId!));
+    return { ...w!, owner: owner ?? null, mine: false as const };
+  }
   const [stock, queue, units] = await Promise.all([
     buildingStock(q, [w!.id]),
     q.select().from(unitCraft).where(eq(unitCraft.workbenchId, w!.id)).orderBy(asc(unitCraft.doneAt)),
@@ -177,6 +182,7 @@ export async function getWorkbench(q: Q, playerId: string, id: number) {
     queue,
     units,
     upgradeCost: w!.level < WORKBENCH.maxLevel ? workbenchUpgradeCost(w!.level) : null,
+    mine: true as const,
   };
 }
 

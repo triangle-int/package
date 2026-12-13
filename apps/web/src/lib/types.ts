@@ -382,6 +382,9 @@ export type Defense = {
 };
 
 export type Workbench = Building & {
+	/** False for another player's: then only `owner` and the level come with it. */
+	mine: boolean;
+	owner?: Owner | null;
 	stock: Stack[];
 	queue: { id: number; type: string; count: number; startsAt: string; doneAt: string }[];
 	units: Units;
