@@ -4,6 +4,7 @@
 	import { game } from '#lib/game.svelte.ts';
 	import { clock, duration, metres, num } from '#lib/format.ts';
 	import type { Army, Units } from '#lib/types.ts';
+	import Select from '../Select.svelte';
 	import Sheet from '../Sheet.svelte';
 	import UnitChips from '../pvp/UnitChips.svelte';
 
@@ -67,14 +68,17 @@
 		<p class="muted">You have no units to send. Make them at a Workbench first.</p>
 		{#if army.workbenchId}<button class="secondary" onclick={() => game.open({ kind: 'building', id: army!.workbenchId!, type: 'workbench' })}>🛠️ Open workbench</button>{/if}
 	{:else}
-		<label class="from">
-			<span class="muted">Send from</span>
-			<select bind:value={from}>
-				{#each posts as p (p.id)}
-					<option value={p.id}>{p.kind === 'workbench' ? '🛠️ Workbench' : p.kind === 'storage' ? '📦 Storage' : '🏪 Business'} ({stackSize(p.units)} units{target ? `, ${metres(distance(p, target))}` : ''})</option>
-				{/each}
-			</select>
-		</label>
+		<Select
+			label="Send from"
+			value={from}
+			options={posts.map((p) => ({
+				value: p.id as number | null,
+				label: p.kind === 'workbench' ? 'Workbench' : p.kind === 'storage' ? 'Storage' : 'Business',
+				emoji: p.kind === 'workbench' ? '🛠️' : p.kind === 'storage' ? '📦' : '🏪',
+				hint: `${stackSize(p.units)} units${target ? `, ${metres(distance(p, target))}` : ''}`
+			}))}
+			onchange={(v) => (from = v)}
+		/>
 		{#each types as t (t)}
 			{@const u = UNITS[t]}
 			<div class="unit">
@@ -109,11 +113,6 @@
 </Sheet>
 
 <style>
-	.from {
-		display: flex;
-		flex-direction: column;
-		gap: 4px;
-	}
 	.unit {
 		display: flex;
 		align-items: center;

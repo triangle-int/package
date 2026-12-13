@@ -715,3 +715,85 @@ export const raid = pgTable(
   },
   (t) => [index("raid_attacker_idx").on(t.attackerId, t.launchedAt), index("raid_defender_idx").on(t.defenderId, t.launchedAt)],
 ).enableRLS();
+
+/**
+ * The ideas board: players suggest things and vote for them. The team sets the
+ * status and answers from the support chat in Telegram (see game/feedback.ts).
+ * `votes` and `comments` are counters kept in step with their tables.
+ */
+export const idea = pgTable(
+  "idea",
+  {
+    id: serial("id").primaryKey(),
+    authorId: uuid("author_id")
+      .notNull()
+      .references(() => player.id, { onDelete: "cascade" }),
+    title: text("title").notNull(),
+    body: text("body").notNull().default(""),
+    status: text("status").$type<"open" | "planned" | "started" | "done" | "declined">().notNull().default("open"),
+    /** The team's answer, shown under the status. */
+    reply: text("reply"),
+    votes: integer("votes").notNull().default(0),
+    comments: integer("comments").notNull().default(0),
+    /** Taken off the board by the team (spam, duplicate). */
+    hidden: boolean("hidden").notNull().default(false),
+    /** The bot's post about it in the support chat, so a reply there becomes a team comment. */
+    tgMessageId: integer("tg_message_id"),
+    createdAt: ts("created_at").notNull().defaultNow(),
+    statusAt: ts("status_at"),
+  },
+  (t) => [index("idea_votes_idx").on(t.votes), index("idea_author_idx").on(t.authorId, t.createdAt), index("idea_tg_idx").on(t.tgMessageId)],
+).enableRLS();
+
+export const ideaVote = pgTable(
+  "idea_vote",
+  {
+    ideaId: integer("idea_id")
+      .notNull()
+      .references(() => idea.id, { onDelete: "cascade" }),
+    playerId: uuid("player_id")
+      .notNull()
+      .references(() => player.id, { onDelete: "cascade" }),
+    createdAt: ts("created_at").notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.ideaId, t.playerId] }), index("idea_vote_player_idx").on(t.playerId)],
+).enableRLS();
+
+/** A comment under an idea. `authorId` is null for the team's comments. */
+export const ideaComment = pgTable(
+  "idea_comment",
+  {
+    id: serial("id").primaryKey(),
+    ideaId: integer("idea_id")
+      .notNull()
+      .references(() => idea.id, { onDelete: "cascade" }),
+    authorId: uuid("author_id").references(() => player.id, { onDelete: "cascade" }),
+    text: text("text").notNull(),
+    createdAt: ts("created_at").notNull().defaultNow(),
+  },
+  (t) => [index("idea_comment_idea_idx").on(t.ideaId, t.createdAt)],
+).enableRLS();
+
+/**
+ * The support chat: one conversation per player with the Package team.
+ * The player's messages are forwarded to the team's Telegram chat (`tgMessageId`
+ * is the bot's copy there); a reply to that copy comes back as a `staff` message.
+ */
+export const supportMessage = pgTable(
+  "support_message",
+  {
+    id: serial("id").primaryKey(),
+    playerId: uuid("player_id")
+      .notNull()
+      .references(() => player.id, { onDelete: "cascade" }),
+    staff: boolean("staff").notNull().default(false),
+    text: text("text").notNull(),
+    /** What the app sent along with a player's message: version, device, screen. */
+    context: jsonb("context").$type<Record<string, string>>(),
+    tgMessageId: integer("tg_message_id"),
+    createdAt: ts("created_at").notNull().defaultNow(),
+    /** Staff messages: when the player saw it. */
+    readAt: ts("read_at"),
+  },
+  (t) => [index("support_player_idx").on(t.playerId, t.createdAt), index("support_tg_idx").on(t.tgMessageId)],
+).enableRLS();

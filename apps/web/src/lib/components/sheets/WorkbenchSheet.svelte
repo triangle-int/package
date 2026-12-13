@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { UNITS, UNIT_TYPES, WORKBENCH, craftSeconds, type UnitType } from '@package/game';
+	import { UNITS, UNIT_TYPES, WORKBENCH, craftSeconds, craftSpeed, type UnitType } from '@package/game';
 	import { del, get, post } from '#lib/api.ts';
 	import { game } from '#lib/game.svelte.ts';
 	import { duration, emoji, num } from '#lib/format.ts';
@@ -74,7 +74,7 @@
 						{#each u.recipe as r (r.name)}
 							<span class:err={!locked && stock(r.name) < r.count * n(t)}>{emoji(r.name)} {num(stock(r.name))}/{num(r.count * n(t))}</span>
 						{/each}
-						<span>{duration(craftSeconds(t) * n(t))}</span>
+						<span>{duration(Math.ceil((craftSeconds(t) * n(t)) / craftSpeed(game.boosters)))}</span>
 					</small>
 				</span>
 				{#if locked}

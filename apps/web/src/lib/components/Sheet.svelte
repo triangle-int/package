@@ -93,7 +93,7 @@
 
 	// A hub's sheets (Cargo, Market, Social) swap the title for the hub's tabs.
 	const hub = $derived(hubTabsFor(game.panel, game.history.length > 0));
-	const tabBadge = (t: HubTab) => (t.kind === 'orders' ? game.contracts.length : t.kind === 'letters' ? game.unread : 0);
+	const tabBadge = (t: HubTab) => (t.kind === 'orders' ? game.contracts.length : t.kind === 'letters' ? game.unread : t.kind === 'support' ? game.supportUnread : 0);
 	function pickTab(t: HubTab) {
 		if (t.kind === game.panel?.kind) return;
 		if (t.kind === 'talk') {

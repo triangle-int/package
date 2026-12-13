@@ -8,6 +8,7 @@ import { verifyInitData } from "./initdata";
 import { clientId, exchangeLoginCode, loginRedirectUri, telegramLoginEnabled } from "./login";
 import { capture } from "../analytics";
 import { playerForTelegram, setTelegramNotify } from "./notify";
+import { handleStaffUpdate } from "./support";
 import { checkPreCheckout, completePayment, createInvoice, GEM_PACKS, type SuccessfulPayment } from "./stars";
 
 // Telegram requires a /paysupport answer for bots that sell with Stars.
@@ -17,6 +18,8 @@ const SUPPORT_TEXT =
   "Gems are added to your account right after payment.";
 
 async function handleUpdate(update: any) {
+  // The team's chat: answers to support messages and idea statuses (support.ts).
+  if (await handleStaffUpdate(update)) return;
   const q = update.pre_checkout_query;
   if (q) {
     const error = await checkPreCheckout(String(q.invoice_payload), String(q.currency), Number(q.total_amount));
@@ -57,6 +60,9 @@ async function handleUpdate(update: any) {
         ? "🔕 Notifications off. Send /notifications to turn them back on."
         : "🔔 Notifications on: deliveries, sales, taxis, flights and level ups.",
     });
+  } else if (text.startsWith("/chatid")) {
+    // For setting TELEGRAM_SUPPORT_CHAT_ID: works in any chat the bot is in.
+    await callBot("sendMessage", { chat_id: msg.chat.id, text: `This chat's id: ${msg.chat.id}` });
   } else if (text.startsWith("/paysupport")) {
     await callBot("sendMessage", { chat_id: msg.chat.id, text: SUPPORT_TEXT });
   }

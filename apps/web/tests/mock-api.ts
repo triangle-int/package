@@ -64,6 +64,15 @@ export function api(url: string): unknown {
 	if (p === '/api/buildings') return buildings.filter((b) => b.ownerId === ME);
 	if (p === '/api/blocks') return { ids: [] };
 	if (p === '/api/play-area') return { areas: [] };
+	const idea = (i: number) => ({
+		id: i, title: ['Trucks that carry two goods at once', 'Night mode for the map', 'Zeppelins between cities'][i % 3], body: 'Like a mixed load.',
+		status: i === 3 ? 'planned' : 'open', reply: null, votes: 40 - i, comments: i, voted: i === 1, mine: false, author: other, createdAt: Date.now() - i * 3600e3
+	});
+	if (p === '/api/ideas') return [1, 2, 3, 4].map(idea);
+	if ((m = p.match(/^\/api\/ideas\/(\d+)$/)))
+		return { idea: idea(+m[1]), comments: [1, 2].map((i) => ({ id: i, text: 'Yes please', team: i === 2, author: i === 2 ? null : other, mine: false, createdAt: Date.now() - 60e3 })) };
+	if (p === '/api/support') return { messages: [1, 2, 3].map((i) => ({ id: i, text: i % 2 ? 'My truck is stuck' : 'Thanks, we are looking into it', team: i % 2 === 0, createdAt: Date.now() - i * 60e3 })) };
+	if (p === '/api/support/unread') return { unread: 0 };
 	if (p === '/api/letters')
 		return {
 			threads: [1, 2, 3].map((i) => ({

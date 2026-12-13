@@ -20,7 +20,9 @@ export const hubs: Record<Hub, HubTab[]> = {
 	],
 	social: [
 		{ kind: 'letters', label: 'Letters' },
-		{ kind: 'talk', label: 'Talk' }
+		{ kind: 'talk', label: 'Talk' },
+		{ kind: 'ideas', label: 'Ideas' },
+		{ kind: 'support', label: 'Help' }
 	]
 };
 
@@ -34,5 +36,6 @@ export function hubOf(kind: string | undefined): Hub | null {
 export function hubTabsFor(p: Panel | null, nested: boolean): Hub | null {
 	if (!p || nested) return null;
 	if (p.kind === 'letters' && p.id) return null;
+	if (p.kind === 'ideas' && (p.id || p.write)) return null;
 	return hubOf(p.kind);
 }

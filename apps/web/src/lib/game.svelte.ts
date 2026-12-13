@@ -2,7 +2,7 @@ import { areasForView, BOOSTER, BUBBLE_MS, itemByName, inPlayArea, type QuickLin
 import { supabase } from './auth';
 import { ApiError, get, post } from './api';
 import { errorText } from './errors';
-import type { Army, Building, Contract, Crew, Kind, Letter, MarketOrder, Me, OnlinePlayer, Ruin, Said, SatelliteNode, Truck } from './types';
+import type { Army, Building, Contract, Crew, Kind, Letter, MarketOrder, Me, OnlinePlayer, Ruin, Said, SatelliteNode, SupportMessage, Truck } from './types';
 import { sfx, type Sound } from './sfx';
 import { setPlayer } from './analytics';
 
@@ -28,7 +28,9 @@ export type Panel =
 	| { kind: 'orders'; tab?: 'orders' | 'board' }
 	| { kind: 'army' }
 	| { kind: 'crew'; targetId: number; fromId?: number; mission: 'attack' | 'move' }
-	| { kind: 'raid'; id: number };
+	| { kind: 'raid'; id: number }
+	| { kind: 'ideas'; id?: number; tab?: 'top' | 'new' | 'planned' | 'done' | 'mine'; write?: boolean }
+	| { kind: 'support' };
 
 export type SendPoint = { id: number; lat: number; lng: number; name: string; role: 'from' | 'to' | 'option' };
 export type SendPick = { points: SendPoint[]; focus: { lat: number; lng: number }[]; pick: (id: number) => void };
@@ -56,6 +58,10 @@ class Game {
 	flying = $state<Letter[]>([]);
 	/** Letters that landed and haven't been opened. */
 	unread = $state(0);
+	/** Answers from the team in the support chat that the player hasn't opened yet. */
+	supportUnread = $state(0);
+	/** The newest support message that came in over the socket (the open Help sheet adds it). */
+	lastSupport = $state<SupportMessage | null>(null);
 	/** The newest letter that landed for me, shown as a card for a few seconds. */
 	landed = $state<Letter | null>(null);
 	/** Every letter as it's sent or lands, so an open conversation can add it. */
@@ -269,6 +275,9 @@ class Game {
 	async loadUnread() {
 		this.unread = (await get<{ unread: number }>('/api/letters')).unread;
 	}
+	async loadSupportUnread() {
+		this.supportUnread = (await get<{ unread: number }>('/api/support/unread')).unread;
+	}
 	/** A letter took off (mine or to me): fly it, and when one to me lands, show it. */
 	private letterSent(l: Letter) {
 		if (this.blocked.includes(l.from.id)) return;
@@ -454,6 +463,7 @@ class Game {
 				this.loadMe().catch(() => {});
 				this.loadBlocks().catch(() => {});
 				this.loadUnread().catch(() => {});
+				this.loadSupportUnread().catch(() => {});
 				this.loadContracts().catch(() => {});
 				this.reloadSoon();
 				break;
@@ -537,6 +547,13 @@ class Game {
 			case 'letter':
 				this.letterSent(data);
 				break;
+			case 'support': {
+				this.lastSupport = data as SupportMessage;
+				if (this.panel?.kind === 'support') break;
+				this.supportUnread++;
+				this.toast('📦 Support answered you. Open Social, then Help.', 'good');
+				break;
+			}
 			case 'letterChanged': {
 				const l = data as Letter;
 				this.changedLetter = l;
