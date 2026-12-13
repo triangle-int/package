@@ -64,7 +64,7 @@ bun run start                  # http://localhost:3000
 
 For UI work, run `bun run dev` in `apps/web` too (Vite on :5173 proxies `/api` to :3000).
 
-To work on the UI against live data without a local server, run `bun run dev:prod` in `apps/web` instead. It proxies `/api` and the game socket to https://packagegame-api.fly.dev. Sign in with the email code (Apple needs localhost in Supabase's redirect URLs). Everything you do there is real: it acts on your prod account and other players see it.
+To work on the UI against live data without a local server, run `bun run dev:prod` in `apps/web` instead. It proxies `/api` and the game socket to https://packagegame-api.fly.dev. Telegram and email-code sign-in both work on localhost (Apple needs localhost in Supabase's redirect URLs). Everything you do there is real: it acts on your prod account and other players see it.
 
 ## Test on your phones
 
