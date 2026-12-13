@@ -1,14 +1,18 @@
 import { config } from '@package/game';
 import type { Building } from './types';
 
+export function businessStage(tickedAt: string, now: number) {
+	const hours = (now - new Date(tickedAt).getTime()) / 3600_000;
+	return hours >= 12 ? 4 : hours >= 6 ? 3 : hours >= 1 ? 2 : 1;
+}
+
 // Map icons from the original game's art (static/img), picked the same way the Flutter app did.
 export function buildingIcon(b: Pick<Building, 'kind' | 'level' | 'tickedAt'> & { mine: boolean }, now = Date.now()) {
 	const side = b.mine ? 'friend' : 'enemy';
 	switch (b.kind) {
 		case 'business': {
 			const level = Math.min(100, Math.floor(b.level / 5) * 5);
-			const hours = (now - new Date(b.tickedAt).getTime()) / 3600_000;
-			const stage = hours >= 12 ? 4 : hours >= 6 ? 3 : hours >= 1 ? 2 : 1;
+			const stage = businessStage(b.tickedAt, now);
 			return `business${level}_stage${stage}_${side}`;
 		}
 		case 'satellite':
