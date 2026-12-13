@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { untrack } from 'svelte';
 	import { sfx } from '#lib/sfx.ts';
-	import { cityAt, config, distance, gasPercent, itemByName, scheduleChoices, truckRoute, validRoute, type CityRow, type Discriminator } from '@package/game';
+	import { cityAt, config, distance, gasPercent, itemByName, scheduleChoices, truckFlies, truckRoute, validRoute, type CityRow, type Discriminator } from '@package/game';
 	import { get, post } from '#lib/api.ts';
 	import { game } from '#lib/game.svelte.ts';
 	import { buildingIcon, buildingImage } from '#lib/images.ts';
@@ -181,7 +181,8 @@
 			() => {}
 		);
 	});
-	const quotes = $derived([0, 1, 2].map((t) => truckRoute(metresApart, t, count, game.boosters, roadMetres, stations)));
+	// A plane flies straight over the city: no road, no gas stations.
+	const quotes = $derived([0, 1, 2].map((t) => (truckFlies(t) ? truckRoute(metresApart, t, count, game.boosters) : truckRoute(metresApart, t, count, game.boosters, roadMetres, stations))));
 	const quote = $derived(quotes[type]);
 
 	/** Trucks a repeating delivery sends in a day, and what that costs and moves. */
@@ -364,7 +365,7 @@
 					{/each}
 				</div>
 
-				{#if stations > 0}
+				{#if stations > 0 && !truckFlies(type)}
 					<p class="gas">⛽ {stations} gas {stations === 1 ? 'station' : 'stations'} on the way: <b>+{gasPercent(stations)}%</b> speed</p>
 				{/if}
 
