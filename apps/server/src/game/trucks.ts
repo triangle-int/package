@@ -6,6 +6,7 @@ import {
   itemByName,
   MARKET_REACH_M,
   scheduleIntervalMs,
+  truckFlies,
   truckRoute,
   validRoute,
   type Discriminator,
@@ -48,12 +49,18 @@ async function endpoints(tx: Tx, p: Player, o: Order) {
   return { from: from!, to: to! };
 }
 
+/** The road a truck drives and the gas stations on it. A plane flies straight over the city, so it has neither. */
+async function wayFor(tx: Tx, from: Building, to: Building, type: number) {
+  if (truckFlies(type)) return { road: null, stations: 0 };
+  const road = await roadRoute(from, to);
+  return { road, stations: await stationsAlong(tx, from, to, road) };
+}
+
 /** Route preview: cost and duration, without sending anything. */
 export async function quote(tx: Tx, playerId: string, o: Order) {
   const p = await lockPlayer(tx, playerId);
   const { from, to } = await endpoints(tx, p, o);
-  const road = await roadRoute(from, to);
-  const stations = await stationsAlong(tx, from, to, road);
+  const { road, stations } = await wayFor(tx, from, to, o.type);
   const r = truckRoute(distance(from, to), o.type, o.count, await activeBoosters(tx, p.id), road?.metres, stations);
   return { ...r, from: { lat: from.lat, lng: from.lng }, to: { lat: to.lat, lng: to.lng }, route: road?.route ?? null };
 }
@@ -67,9 +74,8 @@ export async function sendTruck(tx: Tx, fx: Effects, playerId: string, o: Order,
   if (!item) fail("invalid_resource", 400);
   if ((to.kind === "market" || to.kind === "upgrader") && item!.type !== "resource") fail("invalidMarketResource");
 
-  const road = await roadRoute(from, to);
   // Gas stations along the road at departure speed it up; the ETA is fixed from here.
-  const stations = await stationsAlong(tx, from, to, road);
+  const { road, stations } = await wayFor(tx, from, to, o.type);
   const route = truckRoute(distance(from, to), o.type, o.count, await activeBoosters(tx, p.id), road?.metres, stations);
   const now = new Date();
   const arrivesAt = new Date(now.getTime() + route.duration * 1000);

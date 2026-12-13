@@ -26,4 +26,6 @@ export const BOOSTER = raw.boosterTypes;
 /** Truck types: 0 doggy, 1 truck, 2 plane. */
 export const TRUCK_NAMES = ['doggy', 'truck', 'plane'] as const;
 export const TRUCK_EMOJI = ['🦮', '🚚', '🛩'] as const;
+/** Planes fly straight over the city: no roads, no gas stations. */
+export const truckFlies = (type: number) => TRUCK_NAMES[type] === 'plane';
 export const truckLabel = (type: number) => [TRUCK_EMOJI[type] ?? '🚚', TRUCK_NAMES[type] ?? 'truck'] as const;

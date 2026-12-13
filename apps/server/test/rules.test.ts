@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { areaOf, areasForView, inPlayArea, isArea, MOSCOW, parsePlayAreas, truckRoute } from "@package/game";
+import { areaOf, areasForView, inPlayArea, isArea, MOSCOW, parsePlayAreas, truckFlies, truckRoute } from "@package/game";
 
 test("a city-sized view maps to a few dozen live-update areas", () => {
   const view = { minLat: 42.82, minLng: 74.52, maxLat: 42.92, maxLng: 74.66 };
@@ -100,4 +100,8 @@ test("an order on its way loads, then drives, then flies", async () => {
   expect(end.lat).toBeCloseTo(59);
   expect(end.lng).toBeCloseTo(30);
   expect(deliveryPosition([], 0, 0)).toBeNull();
+});
+
+test("only planes fly straight over the city", () => {
+  expect([0, 1, 2].map(truckFlies)).toEqual([false, false, true]);
 });
