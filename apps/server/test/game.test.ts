@@ -571,7 +571,7 @@ describe("travel", () => {
     await drain();
   };
 
-  test("a taxi drives to you first; get in to go, or cancel for your money back", async () => {
+  test("a taxi drives to you first; you get in on your own, or cancel for your money back", async () => {
     const id = await newPlayer();
     const to = near(0.05, 0.31);
     const before = await money(id);
@@ -592,14 +592,15 @@ describe("travel", () => {
     expect((await me(db, id))!.taxi).toBeNull();
     expect((await db.select().from(entity).where(and(eq(entity.ownerId, id), eq(entity.kind, "taxi")))).length).toBe(0);
 
-    // Order again, it arrives, get in: now you're riding.
-    await inTx((tx, fx) => travel(tx, fx, id, { mode: "taxi", to }));
+    // Order again: when it arrives you get in on your own, no button.
+    const o2 = await inTx((tx, fx) => travel(tx, fx, id, { mode: "taxi", to }));
     await taxiHere(id);
-    const t = await inTx((tx, fx) => boardTaxi(tx, fx, id));
-    expect(t.mode).toBe("taxi");
+    await db.update(job).set({ runAt: new Date(0) }).where(eq(job.key, `taxiHere:${id}`));
+    await drain();
     const after = (await me(db, id))!;
     expect(after.taxi).toBeNull();
     expect(after.travel!.mode).toBe("taxi");
+    expect(await money(id)).toBe(before - BigInt(o2.cost));
     expect(await code(inTx((tx, fx) => boardTaxi(tx, fx, id)))).toBe("noTaxi");
   });
 

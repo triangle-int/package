@@ -168,26 +168,21 @@
 			<span class="car">{c.emoji}</span>
 			<div class="grow">
 				<b>{t.here ? 'Your taxi is here' : `${c.name} is on the way`}</b>
-				<span class="muted">
-					{t.here ? `Waits until ${clock(t.waitUntil)}` : `Arrives at ${clock(t.arrivesAt)}`}
-				</span>
+				<span class="muted">{t.here ? 'Getting in' : `Arrives at ${clock(t.arrivesAt)}`}</span>
 			</div>
-			<span class="eta">{t.here ? minutes((t.waitUntil - game.now) / 1000) : minutes((t.arrivesAt - game.now) / 1000)}</span>
+			{#if !t.here}<span class="eta">{minutes((t.arrivesAt - game.now) / 1000)}</span>{/if}
 		</div>
 		{#if !t.here}
 			<div class="bar">
 				<i style:width="{Math.min(1, Math.max(0, (game.now - t.departsAt) / Math.max(1, t.arrivesAt - t.departsAt))) * 100}%"></i>
 			</div>
 		{/if}
-		<div class="order">
-			<button class="secondary cancel" disabled={busy} onclick={async () => { busy = true; await game.cancelTaxi(); busy = false; }}>
+		{#if !t.here}
+			<button class="secondary" disabled={busy} onclick={async () => { busy = true; await game.cancelTaxi(); busy = false; }}>
 				Cancel
 			</button>
-			<button disabled={busy || !t.here} data-tut="travel-board" onclick={async () => { busy = true; const r = await game.boardTaxi(); busy = false; if (r) game.close(); }}>
-				{t.here ? 'Get in' : 'Waiting for the taxi'}
-			</button>
-		</div>
-		<p class="muted small">You paid ${num(t.cost)}. Cancel before you get in to get it back.</p>
+		{/if}
+		<p class="muted small">You paid ${num(t.cost)}. You get in on your own when it arrives. Cancel before then to get your money back.</p>
 	{:else if game.travel}
 		<div class="ride">
 			<span class="car">{rideIcon}</span>
@@ -440,11 +435,6 @@
 		flex: 1;
 		min-height: 54px;
 		font-size: 17px;
-	}
-	.order .cancel {
-		flex: none;
-		width: auto;
-		padding: 0 16px;
 	}
 	.wallet {
 		padding: 0 12px;

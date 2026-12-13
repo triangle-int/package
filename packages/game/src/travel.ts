@@ -103,7 +103,7 @@ export const TAXI = {
 	/** A taxi you order starts this far away and drives to you first. */
 	pickupMinM: 200,
 	pickupMaxM: 800,
-	/** How long it waits for you once it's there before it leaves (and you get your money back). */
+	/** You get in on your own when it arrives; if that keeps failing, it leaves after this long and refunds you. */
 	waitS: 120
 };
 

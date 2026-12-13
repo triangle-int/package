@@ -89,7 +89,7 @@ const STEPS: Step[] = [
 	},
 	{
 		id: 'cave',
-		point: ['cave-claim', 'cave-go', 'travel-board', 'travel-go', { map: 'freeCave' }],
+		point: ['cave-claim', 'cave-go', 'travel-go', { map: 'freeCave' }],
 		done: (c) => more(c, 'cave'),
 		text: (c) => {
 			const r = suggestedResource(c.mine);

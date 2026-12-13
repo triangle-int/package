@@ -42,9 +42,10 @@ import { announce } from "./presence";
  * on arrival. While travelling you can't build or walk with GPS.
  *
  * A taxi doesn't leave at once, like a real one: it appears a few hundred
- * metres away and drives to you (its own `taxi` entity), waits there, and the
- * ride starts when you get in (`boardTaxi`). You pay when you order and get it
- * back if you cancel before getting in or let it wait too long.
+ * metres away and drives to you (its own `taxi` entity), and you get in on
+ * your own the moment it's there (the `taxiHere` job runs `boardTaxi`). You pay
+ * when you order and get it back if you cancel before it arrives, or if getting
+ * in keeps failing and the taxi gives up (`taxiLeave`).
  *
  * Planes unlock at `PLANE.minLevel` and only fly between airports: get to one on foot or by taxi, call a
  * plane, and it lands at the airport you picked. It waits at the gate for
@@ -156,7 +157,7 @@ export async function taxiOrder(q: Q, playerId: string) {
   };
 }
 
-/** Get in the taxi that's waiting for you: the ride starts now. */
+/** Get in the taxi that's waiting for you: the ride starts now. Runs on its own when the taxi arrives. */
 export async function boardTaxi(tx: Tx, fx: Effects, userId: string) {
   const p = await lockPlayer(tx, userId);
   const j = (await taxiOrderJob(tx, p.id)) ?? fail("noTaxi", 404);
@@ -186,12 +187,13 @@ async function endTaxi(tx: Tx, playerId: string, entityId: number) {
   await cancel(tx, taxiHereKey(playerId));
 }
 
-onJob("taxiHere", async (tx, fx, { entityId }, row) => {
+// The taxi is at your door: you get in by yourself, no button to press.
+onJob("taxiHere", async (tx, fx, _payload, row) => {
   const playerId = row.key!.slice("taxiHere:".length);
-  const [t] = await tx.select({ id: entity.id }).from(entity).where(and(eq(entity.id, entityId), eq(entity.kind, "taxi")));
-  if (!t) return;
-  const mins = Math.round(TAXI.waitS / 60);
-  fx.push(() => notify(playerId, "🚕 Your taxi is here", `It waits ${mins} ${mins === 1 ? "minute" : "minutes"}. Get in before it leaves.`));
+  if (!(await taxiOrderJob(tx, playerId))) return;
+  const t = await boardTaxi(tx, fx, playerId);
+  const mins = Math.max(1, Math.round((t.arrivesAt.getTime() - Date.now()) / 60_000));
+  fx.push(() => notify(playerId, "🚕 You're in the taxi", `It picked you up. You'll be there in ${mins} ${mins === 1 ? "minute" : "minutes"}.`));
 });
 
 onJob("taxiLeave", async (tx, fx, o: TaxiOrder, row) => {
@@ -199,7 +201,7 @@ onJob("taxiLeave", async (tx, fx, o: TaxiOrder, row) => {
   await tx.delete(entity).where(and(eq(entity.id, o.entityId), eq(entity.kind, "taxi")));
   if (o.cost > 0) await credit(tx, playerId, o.cost);
   fx.push(() => refresh(playerId));
-  fx.push(() => notify(playerId, "🚕 Your taxi left", "It waited, but you didn't get in. Your money is back."));
+  fx.push(() => notify(playerId, "🚕 Your taxi left", "It couldn't pick you up. Your money is back."));
 });
 
 async function startTrip(

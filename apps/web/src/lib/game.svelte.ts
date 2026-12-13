@@ -96,7 +96,7 @@ class Game {
 			arrivesAt: new Date(t.arrivesAt).getTime()
 		};
 	});
-	/** A taxi you ordered, driving to you (`here` false) or waiting for you to get in. */
+	/** A taxi you ordered, driving to you (`here` true for the moment it pulls up and you get in). */
 	taxi = $derived.by(() => {
 		const t = this.me?.taxi;
 		if (!t) return null;
@@ -159,8 +159,8 @@ class Game {
 		setInterval(() => {
 			this.now = Date.now();
 			if (this.me?.taxi) {
-				// The taxi gives up waiting: pick up the refund.
-				if (this.now > new Date(this.me.taxi.waitUntil).getTime() + 2000 && this.now % 5000 < 1000) this.loadMe().catch(() => {});
+				// The taxi pulls up and you get in on the server: pick up the ride (or the refund if it gave up).
+				if (this.now > new Date(this.me.taxi.arrivesAt).getTime() + 2000 && this.now % 5000 < 1000) this.loadMe().catch(() => {});
 			}
 			if (!this.travel) return;
 			if (this.now > this.travel.arrivesAt + 2000 && this.now % 5000 < 1000) this.loadMe().catch(() => {});
@@ -240,10 +240,6 @@ class Game {
 	/** Stop walking where you are now. */
 	stopWalk() {
 		return this.act(post('/api/travel/stop', {}), 'Stopped');
-	}
-	/** Get in the taxi that's waiting for you. */
-	boardTaxi() {
-		return this.act(post('/api/travel/board', {}), '🚕 On your way');
 	}
 	cancelTaxi() {
 		return this.act(post('/api/travel/cancel', {}), 'Taxi cancelled, money back');

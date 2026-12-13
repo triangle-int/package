@@ -66,14 +66,11 @@
 		<button class="secondary" onclick={() => game.open({ kind: 'travel' })}>
 			<Icon name="taxi" size={16} />
 			{#if game.taxi.here}
-				Your taxi is here
+				Getting in
 			{:else}
 				Taxi arrives in <span class="eta">{duration((game.taxi.arrivesAt - game.now) / 1000)}</span>
 			{/if}
 		</button>
-		{#if game.taxi.here}
-			<button class="stop" onclick={() => game.boardTaxi()}>Get in</button>
-		{/if}
 	</div>
 {:else if game.travel}
 	<div class="trip">
