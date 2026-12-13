@@ -1,5 +1,15 @@
+<script lang="ts" module>
+	// When one sheet replaces another (hub tabs, Back, a tap on another building) the new one
+	// shows in place instead of sliding up again.
+	let lastGone = 0;
+	let live = 0;
+	// How much of the last sheet showed: a replacing sheet starts there until it's measured.
+	let lastPx = '0px';
+</script>
+
 <script lang="ts">
-	import { flushSync, type Snippet } from 'svelte';
+	import { onDestroy, onMount, type Snippet } from 'svelte';
+	import { Drawer } from 'vaul-svelte';
 	import { game, type Panel } from '#lib/game.svelte.ts';
 	import Icon from './Icon.svelte';
 	import { viewport } from '#lib/viewport.svelte.ts';
@@ -7,6 +17,11 @@
 	import { tutorial } from '#lib/tutorial.svelte.ts';
 	import { slidingTabs } from '#lib/tabs.ts';
 
+	// A bottom sheet on vaul-svelte. The drawer is a full-height glass panel; vaul slides it so only
+	// its top part shows, and the snap points are pixel heights measured from the content:
+	// - plain sheet: one snap point, its content height (capped; the body scrolls past that).
+	// - `more`: a compact sheet with two: compact (header + children) and open (plus `more`).
+	//   All of it is always rendered, parked below, so nothing pops in.
 	// `bare`: no title bar; a round close button floats above the sheet instead (the taxi screen).
 	let {
 		title,
@@ -17,78 +32,78 @@
 		height = $bindable(0)
 	}: { title: string; children: Snippet; closable?: boolean; bare?: boolean; more?: Snippet; height?: number } = $props();
 
-	// `more`: a compact sheet you can drag. The `more` part is always there, hanging below the
-	// compact part (out of layout, so its height never moves the sheet) and off the screen edge;
-	// dragging slides the whole sheet up with the finger, and it snaps open or shut on release.
-	// Dragging down from shut closes it. Shut needs no measuring at all: content loading into
-	// either part can't make the sheet jump.
-	let open = $state(false);
-	let drag = $state<number | null>(null);
+	// Open from the start: until the content is measured the only snap point is 0px (hidden below
+	// the edge), so the first real snap point slides it up, which is the opening animation.
+	let open = $state(true);
+	let level = $state(0);
+	let panelH = $state(0);
 	let moreH = $state(0);
 	let safe = $state(0);
-	let moreEl = $state<HTMLElement>();
-	let startY = 0;
-	let pointer = -1;
-	let moved = false;
-	// The `more` height, applied before the browser paints (a ResizeObserver runs after layout and
-	// before paint, and flushSync puts the new offset on right there), so an open sheet whose
-	// content grows doesn't show a frame at the old offset.
-	function measure(el: HTMLElement) {
-		const ro = new ResizeObserver(() => flushSync(() => (moreH = el.offsetHeight)));
-		ro.observe(el);
-		return { destroy: () => ro.disconnect() };
-	}
-	// Only a release or a handle tap animates; content loading in must never move the sheet on its own.
-	let snapping = $state(false);
-	let snapTimer: ReturnType<typeof setTimeout> | undefined;
-	function snap(to: boolean) {
-		snapping = true;
-		open = to;
-		clearTimeout(snapTimer);
-		snapTimer = setTimeout(() => (snapping = false), 300);
-	}
-	// How far the sheet rises to open: all of `more` except the safe area it already sits above.
-	const hide = $derived(Math.max(0, moreH - safe));
-	const base = $derived(open ? 0 : hide);
-	// Above fully open it only stretches a little. `offset` counts from fully open; the sheet sits
-	// shut at rest, so it moves by `offset - hide`.
-	const offset = $derived(drag === null ? base : drag < 0 ? -Math.sqrt(-drag) * 2 : drag);
-	const shift = $derived(offset - hide);
+	let winH = $state(typeof window === 'undefined' ? 800 : window.innerHeight);
+	const replacing = live > 0 || (typeof performance !== 'undefined' && performance.now() - lastGone < 150);
+	let instant = $state(replacing);
+	const startPx = replacing ? lastPx : '0px';
+	live++;
+
+	// With the keyboard open, sit on top of it: lift the drawer to the visible area's bottom edge.
+	viewport.start();
+	const kb = $derived(viewport.keyboard);
+	const lift = $derived(kb ? Math.max(0, winH - (viewport.top + viewport.height)) : 0);
+	// The gap under the sheet (6px, plus the home bar) is part of what shows.
+	const gap = $derived(6 + (kb ? 0 : safe));
+	const cap = $derived(Math.round((kb ? viewport.height - 12 : winH * 0.74) - gap));
+	const points = $derived.by(() => {
+		if (!panelH) return [startPx];
+		const lo = `${Math.round(panelH + gap)}px`;
+		if (!more || moreH < 1) return [lo];
+		return [lo, `${Math.round(Math.min(panelH + moreH, cap) + gap)}px`];
+	});
+	const active = $derived(points[Math.min(level, points.length - 1)]);
 	$effect(() => {
-		if (!more) return;
+		height = panelH ? parseInt(active) - gap : 0;
+		if (panelH && open) lastPx = active;
+	});
+
+	onMount(() => {
 		const probe = document.createElement('div');
 		probe.style.cssText = 'position:fixed;visibility:hidden;padding-bottom:env(safe-area-inset-bottom)';
 		document.body.append(probe);
 		safe = parseFloat(getComputedStyle(probe).paddingBottom) || 0;
 		probe.remove();
+		const resize = () => (winH = window.innerHeight);
+		window.addEventListener('resize', resize);
+		const t = replacing ? setTimeout(() => (instant = false), 600) : undefined;
+		return () => {
+			clearTimeout(t);
+			window.removeEventListener('resize', resize);
+		};
 	});
-	function down(e: PointerEvent) {
-		if (!more || (e.target as Element).closest('button, input, select, a')) return;
-		// Inside a scrolled `more`, the finger scrolls it instead.
-		if (open && moreEl?.contains(e.target as Node) && moreEl.scrollTop > 0) return;
-		pointer = e.pointerId;
-		startY = e.clientY;
-		moved = false;
+	onDestroy(() => {
+		live--;
+		lastGone = performance.now();
+	});
+
+	// Closing: vaul slides it down, then the panel goes away (game.close unmounts us).
+	let closing = false;
+	function close() {
+		if (closing || !closable) return;
+		closing = true;
+		open = false;
+		const p = game.panel;
+		setTimeout(() => game.panel === p && game.close(), 450);
 	}
-	function move(e: PointerEvent) {
-		if (e.pointerId !== pointer) return;
-		const d = e.clientY - startY;
-		if (!moved && Math.abs(d) < 6) return;
-		if (!moved) (e.currentTarget as Element).setPointerCapture(e.pointerId);
-		moved = true;
-		drag = base + d;
+
+	// vaul only closes from the lowest snap point on a fast flick; a slow pull well below it
+	// closes too.
+	let startY: number | null = null;
+	function down(e: PointerEvent) {
+		startY = e.target instanceof Element && e.target.closest('[data-vaul-no-drag], button, input, textarea, select, a') ? null : e.pageY;
 	}
 	function up(e: PointerEvent) {
-		if (e.pointerId !== pointer) return;
-		pointer = -1;
-		if (moved && drag !== null) {
-			// Snap the way the finger went; pulled well past shut, close.
-			const d = drag - base;
-			if (drag > hide + 60 && closable) game.close();
-			else snap(d < -40 ? true : d > 40 ? false : open);
-		}
-		moved = false;
-		drag = null;
+		if (startY === null) return;
+		const pulled = e.pageY - startY;
+		startY = null;
+		if (level === 0 && pulled > 60) setTimeout(close);
 	}
 
 	// A hub's sheets (Cargo, Market, Social) swap the title for the hub's tabs.
@@ -103,116 +118,137 @@
 		}
 		game.replace({ kind: t.kind } as Panel);
 	}
-
-	// With the keyboard open, sit on top of it: anchor to the visible area, not the layout viewport.
-	viewport.start();
-	const kb = $derived(viewport.keyboard);
 </script>
 
-<svelte:window onkeydown={(e) => closable && e.key === 'Escape' && game.close()} />
-
-<!-- svelte-ignore a11y_no_static_element_interactions -->
-<section
-	class="sheet glass"
-	bind:offsetHeight={height}
-	class:kb
-	class:drag={!!more}
-	class:snapping
-	class:open
-	class:moving={drag !== null || snapping}
-	style:transform={more && shift ? `translateY(${shift}px)` : null}
-	onpointerdown={down}
-	onpointermove={move}
-	onpointerup={up}
-	onpointercancel={up}
-	style:top={kb ? `${viewport.top + viewport.height - 6}px` : null}
-	style:max-height={kb ? `${viewport.height - 12}px` : null}
+<Drawer.Root
+	bind:open
+	snapPoints={points}
+	bind:activeSnapPoint={
+		() => active,
+		(v) => {
+			const i = points.indexOf(v as string);
+			if (i >= 0) level = i;
+		}
+	}
+	modal={false}
+	dismissible={closable}
+	noBodyStyles
+	repositionInputs={false}
+	fadeFromIndex={points.length}
+	onOpenChange={(o) => !o && close()}
 >
-	{#if more}
-		<div class="grab">
-			<button class="handle" onclick={() => snap(!open)} aria-label={open ? 'Show less' : 'Show more'}></button>
-			<header>
-				<h2>{title}</h2>
-				{#if closable}
-					<button class="icon secondary" onclick={() => game.close()} aria-label="Close"><Icon name="close" size={16} /></button>
-				{/if}
-			</header>
-			<div class="body compact">
-				{@render children()}
-			</div>
-		</div>
-		<div class="body more" bind:this={moreEl} use:measure inert={!open}>
-			{@render more()}
-		</div>
-	{:else if bare}
-		{#if closable}
-			<button class="icon float secondary" onclick={() => game.close()} aria-label="Close">
+	<Drawer.Content
+		class="vsheet glass{instant ? ' instant' : ''}"
+		style={lift ? `bottom:${lift}px` : undefined}
+		trapFocus={false}
+		escapeKeydownBehavior={closable ? 'close' : 'ignore'}
+		aria-describedby={undefined}
+		onpointerdown={down}
+		onpointerup={up}
+	>
+		{#if bare && closable}
+			<button class="icon float secondary" data-vaul-no-drag onclick={close} aria-label="Close">
 				<Icon name="close" size={16} />
 			</button>
 		{/if}
-	{:else}
-	<header>
-		{#if closable && game.history.length}
-			<button class="back secondary" onclick={() => game.back()}>Back</button>
-		{/if}
-		{#if hub}
-			<nav class="hub" aria-label={title} use:slidingTabs={`hub-${hub}`}>
-				{#each hubs[hub] as t (t.kind)}
-					<button
-						class:on={t.kind === game.panel?.kind}
-						class:hint={tutorial.hint === t.kind && t.kind !== game.panel?.kind}
-						data-tut={tutorial.hint === t.kind && t.kind !== game.panel?.kind ? 'hint' : undefined}
-						aria-current={t.kind === game.panel?.kind ? 'page' : undefined}
-						onclick={() => pickTab(t)}
-					>
-						{t.label}
-						{#if tabBadge(t)}<i>{tabBadge(t)}</i>{/if}
-					</button>
-				{/each}
-			</nav>
-		{:else}
-			<h2>{title}</h2>
-		{/if}
-		{#if closable}
-			<button class="icon secondary" onclick={() => game.close()} aria-label="Close"><Icon name="close" size={16} /></button>
-		{/if}
-	</header>
-	{/if}
-	{#if !more}
-		<div class="body" class:bare>
-			{@render children()}
+		<div class="sheet" class:fill={!more} style:max-height={more ? null : `${cap}px`} bind:offsetHeight={panelH}>
+			{#if !bare}
+				<Drawer.Handle class="vhandle" />
+				<header>
+					{#if closable && game.history.length && !more}
+						<button class="back secondary" onclick={() => game.back()}>Back</button>
+					{/if}
+					{#if hub && !more}
+						<nav class="hub" aria-label={title} use:slidingTabs={`hub-${hub}`}>
+							{#each hubs[hub] as t (t.kind)}
+								<button
+									class:on={t.kind === game.panel?.kind}
+									class:hint={tutorial.hint === t.kind && t.kind !== game.panel?.kind}
+									data-tut={tutorial.hint === t.kind && t.kind !== game.panel?.kind ? 'hint' : undefined}
+									aria-current={t.kind === game.panel?.kind ? 'page' : undefined}
+									onclick={() => pickTab(t)}
+								>
+									{t.label}
+									{#if tabBadge(t)}<i>{tabBadge(t)}</i>{/if}
+								</button>
+							{/each}
+						</nav>
+						<Drawer.Title class="vtitle hidden">{title}</Drawer.Title>
+					{:else}
+						<Drawer.Title class="vtitle">{title}</Drawer.Title>
+					{/if}
+					{#if closable}
+						<button class="icon secondary" onclick={close} aria-label="Close"><Icon name="close" size={16} /></button>
+					{/if}
+				</header>
+			{:else}
+				<Drawer.Title class="vtitle hidden">{title}</Drawer.Title>
+			{/if}
+			<div class="body" class:compact={!!more} class:bare>
+				{@render children()}
+			</div>
 		</div>
-	{/if}
-</section>
+		{#if more}
+			<div class="body more" bind:offsetHeight={moreH} inert={level === 0}>
+				{@render more()}
+			</div>
+		{/if}
+	</Drawer.Content>
+</Drawer.Root>
 
 <style>
-	.sheet {
+	:global(.vsheet) {
 		position: fixed;
 		left: 6px;
 		right: 6px;
-		bottom: 6px;
+		bottom: 0;
 		max-width: 520px;
 		margin: 0 auto;
-		max-height: 74dvh;
+		height: 100dvh;
 		display: flex;
 		flex-direction: column;
-		border-radius: var(--r-lg);
+		border-radius: var(--r-lg) var(--r-lg) 0 0;
+		border-bottom: 0;
 		z-index: 10;
-		animation: rise 0.18s ease-out;
+		outline: none;
+		user-select: none !important;
+		-webkit-user-select: none !important;
 	}
-	@keyframes rise {
-		from {
-			transform: translateY(16px);
-			opacity: 0;
-		}
+	/* A sheet replacing another shows in place, no slide. */
+	:global(.vsheet.instant) {
+		transition: none !important;
+	}
+	/* vaul's ::after copies the background below the drawer for overdrag; the glass covers it. */
+	:global(.vsheet::after) {
+		display: none;
+	}
+	/* Inputs keep normal text selection. */
+	:global(.vsheet input, .vsheet textarea) {
+		user-select: text;
+		-webkit-user-select: text;
+	}
+	.sheet {
+		flex-shrink: 0;
+		display: flex;
+		flex-direction: column;
+		min-height: 0;
+	}
+	:global(.vhandle) {
+		flex-shrink: 0;
+		margin: 7px auto 5px !important;
+		width: 36px !important;
+		height: 4px !important;
+		background: var(--c-line-strong, rgba(255, 255, 255, 0.25)) !important;
+		opacity: 1 !important;
 	}
 	header {
+		flex-shrink: 0;
 		display: flex;
 		align-items: center;
 		gap: var(--s-3);
-		padding: var(--s-4) var(--s-4) var(--s-1) var(--s-5);
+		padding: 0 var(--s-4) var(--s-1) var(--s-5);
 	}
-	h2 {
+	:global(.vtitle) {
 		flex: 1;
 		margin: 0;
 		font-size: var(--t-lg);
@@ -221,6 +257,13 @@
 		-webkit-background-clip: text;
 		background-clip: text;
 		color: transparent;
+	}
+	:global(.vtitle.hidden) {
+		position: absolute;
+		width: 1px;
+		height: 1px;
+		overflow: hidden;
+		clip: rect(0 0 0 0);
 	}
 	/* Hub tabs in place of the title: a pill track, the open one raised. */
 	.hub {
@@ -247,6 +290,7 @@
 		font-size: 13px;
 		font-weight: 600;
 		white-space: nowrap;
+		transition: color 0.2s ease;
 	}
 	.hub button.on {
 		background: var(--raised);
@@ -256,9 +300,6 @@
 	.hub:global(.slide) button.on {
 		background: none;
 		box-shadow: none;
-	}
-	.hub button {
-		transition: color 0.2s ease;
 	}
 	.hub button.hint {
 		color: var(--c-amber);
@@ -295,10 +336,15 @@
 	}
 	.body {
 		overflow-y: auto;
-		padding: var(--s-3) var(--s-5) calc(var(--safe-bottom) + var(--s-5));
+		touch-action: pan-y;
+		padding: var(--s-3) var(--s-5) var(--s-5);
 		display: flex;
 		flex-direction: column;
 		gap: var(--s-4);
+	}
+	.fill > .body {
+		flex: 1;
+		min-height: 0;
 	}
 	/* Rows keep their content height: when a sheet's content outgrows it, the body scrolls
 	   instead of squashing every row until its lines overlap. */
@@ -306,8 +352,23 @@
 		flex-shrink: 0;
 	}
 	.body.bare {
-		padding-top: var(--s-3);
+		padding-top: var(--s-4);
 		gap: var(--s-3);
+	}
+	.body.compact {
+		padding: var(--s-2) var(--s-5) var(--s-4);
+		gap: var(--s-3);
+		overflow: visible;
+	}
+	.body.more {
+		flex-shrink: 0;
+		max-height: 60dvh;
+		padding-top: 0;
+		gap: var(--s-3);
+	}
+	/* Nothing in `more` (someone else's building): no second snap point. */
+	.body.more:empty {
+		display: none;
 	}
 	.float {
 		position: absolute;
@@ -316,97 +377,5 @@
 		width: 44px;
 		height: 44px;
 		border-radius: 50%;
-	}
-	.sheet.drag {
-		/* The compact part alone sets the size; it sits where the parked `more` used to leave it. */
-		bottom: calc(6px + var(--safe-bottom));
-		animation: fade 0.18s ease-out;
-		touch-action: none;
-		user-select: none;
-		-webkit-user-select: none;
-		/* The glass is drawn by ::before, reaching past the screen edge to back `more` too. */
-		background: none;
-		border-color: transparent;
-		box-shadow: none;
-		-webkit-backdrop-filter: none;
-		backdrop-filter: none;
-	}
-	.sheet.drag::before {
-		content: '';
-		position: absolute;
-		inset: 0 0 -100vh;
-		z-index: -1;
-		border-radius: var(--r-lg);
-		background: linear-gradient(180deg, var(--c-surface-hi), var(--c-surface-lo) 320px);
-		border: 1px solid var(--c-line);
-		box-shadow: var(--surface-shadow);
-		-webkit-backdrop-filter: var(--blur);
-		backdrop-filter: var(--blur);
-		pointer-events: none;
-	}
-	.sheet.snapping {
-		transition: transform 0.25s cubic-bezier(0.2, 0.8, 0.2, 1);
-	}
-	@keyframes fade {
-		from {
-			opacity: 0;
-		}
-	}
-	.grab {
-		flex-shrink: 0;
-	}
-	.handle {
-		display: block;
-		width: 100%;
-		min-height: 0;
-		height: 16px;
-		padding: 0;
-		background: none;
-		box-shadow: none;
-		border: 0;
-		position: relative;
-	}
-	.handle::after {
-		content: '';
-		position: absolute;
-		left: 50%;
-		top: 7px;
-		width: 36px;
-		height: 4px;
-		margin-left: -18px;
-		border-radius: 2px;
-		background: var(--c-line-strong, rgba(255, 255, 255, 0.25));
-	}
-	.drag header {
-		padding: 0 var(--s-4) 0 var(--s-5);
-	}
-	.body.compact {
-		padding: var(--s-2) var(--s-5) var(--s-4);
-		gap: var(--s-3);
-		overflow: visible;
-	}
-	.body.more {
-		position: absolute;
-		top: 100%;
-		left: 0;
-		right: 0;
-		max-height: 60dvh;
-		padding-top: 0;
-		gap: var(--s-3);
-	}
-	/* Shut and still, its top would peek out under the compact part. */
-	.sheet:not(.open):not(.moving) .body.more {
-		visibility: hidden;
-	}
-	.open .body.more {
-		touch-action: pan-y;
-	}
-	.sheet.kb {
-		bottom: auto;
-		transform: translateY(-100%);
-		animation: none;
-	}
-	.kb .body {
-		padding-bottom: var(--s-4);
 	}
 </style>

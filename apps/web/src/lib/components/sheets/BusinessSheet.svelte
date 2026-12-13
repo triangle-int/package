@@ -12,20 +12,12 @@
 	import { duration, itemLabel, num } from '#lib/format.ts';
 	import type { Building, Owner } from '#lib/types.ts';
 	import Sheet from '../Sheet.svelte';
-	import VaulSheet from '../VaulSheet.svelte';
 	import DefenseBlock from '../pvp/DefenseBlock.svelte';
 	import ItemRow from '../ItemRow.svelte';
 	import Demolish from './Demolish.svelte';
 	import { tutorial } from '#lib/tutorial.svelte.ts';
 
 	let { id }: { id: number } = $props();
-	// Trial: the business sheet runs on vaul-svelte. Open the game with ?sheet=old to compare
-	// with our own Sheet (remembered until ?sheet=vaul).
-	const S = (() => {
-		const q = new URLSearchParams(location.search).get('sheet');
-		if (q) localStorage.setItem('sheet', q);
-		return (q ?? localStorage.getItem('sheet')) === 'old' ? Sheet : VaulSheet;
-	})();
 	let data = $state<{ business: Building; owner: Owner } | null>(null);
 	let now = $state(Date.now());
 
@@ -80,7 +72,7 @@
 {/snippet}
 
 <!-- While it loads, the same layout holds skeletons, so nothing jumps when the data comes in. -->
-<S title="Business" more={extra}>
+<Sheet title="Business" more={extra}>
 	{#if !b || !data}
 		<div class="stats"><span class="sk t">Level 1</span><span class="sk t">$1,000/min</span></div>
 	{:else}
@@ -115,7 +107,7 @@
 		{/if}
 	{/if}
 	<DefenseBlock {id} />
-</S>
+</Sheet>
 
 <style>
 	.up {
