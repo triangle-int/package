@@ -3,7 +3,7 @@
 import { BOOSTER, config, items, maxResourceLevel, resources, type BoosterType } from './config';
 import { gasSpeed } from './gas';
 
-export type Discriminator = 'business' | 'upgrader' | 'cave' | 'storage' | 'satellite' | 'market' | 'gas_station';
+export type Discriminator = 'business' | 'upgrader' | 'cave' | 'storage' | 'satellite' | 'market' | 'gas_station' | 'workbench' | 'wall';
 
 // ---- Boosters ---------------------------------------------------------------
 
@@ -160,7 +160,8 @@ export function truckRoute(metres: number, truckType: number, count: number, b: 
 /** Which building pairs a truck can drive between. */
 export function validRoute(from: Discriminator, to: Discriminator) {
 	if (!['cave', 'upgrader', 'storage', 'market'].includes(from)) return 'invalidStart';
-	if (!['storage', 'upgrader', 'market'].includes(to)) return 'invalidDestination';
+	// Workbenches only take goods in (they make units from them).
+	if (!['storage', 'upgrader', 'market', 'workbench'].includes(to)) return 'invalidDestination';
 	// Goods go through a storage or an upgrader before a market; markets don't ship to each other.
 	if (((from === 'cave' || from === 'upgrader') && to === 'market') || (from === 'market' && to === 'market')) return 'invalidTargets';
 	return null;

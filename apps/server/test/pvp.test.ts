@@ -1,0 +1,342 @@
+import { describe, expect, test } from "bun:test";
+import { and, eq } from "drizzle-orm";
+import { cellCenter, cellOf, cellsInRadius, config, RAID, UNITS, WALLS, craftSeconds, type Coords } from "@package/game";
+import { makeUser } from "./db";
+import { db } from "../src/db";
+import { building, crew, entity, inventoryItem, job, player, raid, seasonScore, unitStack } from "../src/db/schema";
+import { GameError } from "../src/http";
+import { createAccount, me, setLocation } from "../src/game/account";
+import { buildBusiness, buildStorage, buildingsInView, removeBuilding } from "../src/game/buildings";
+import { addToBuilding } from "../src/game/inventory";
+import { drain } from "../src/game/jobs";
+import { inTx } from "../src/game/tx";
+import { forcePvpForTest } from "../src/game/pvpflag";
+import {
+  addUnits,
+  army,
+  buildWall,
+  buildWorkbench,
+  compound,
+  craftUnits,
+  crewsInView,
+  defenseOf,
+  getRaid,
+  getWorkbench,
+  recallCrew,
+  repairWall,
+  runUpkeep,
+  sendCrew,
+  stackAt,
+  upgradeWall,
+  upgradeWorkbench,
+} from "../src/game/pvp";
+import { getBuilding } from "../src/game/entities";
+import { leaderboard } from "../src/game/season";
+
+// Almaty: away from the other test files' players and buildings.
+const HOME = { lat: 43.238, lng: 76.945 };
+const near = (dLat: number, dLng = 0) => ({ lat: HOME.lat + dLat, lng: HOME.lng + dLng });
+const code = async (p: Promise<unknown>) => {
+  try {
+    await p;
+  } catch (e) {
+    if (e instanceof GameError) return e.code;
+    throw e;
+  }
+  return null;
+};
+const go = (id: string, at: Coords) => inTx((tx) => setLocation(tx, id, at));
+let n = 0;
+/** A player who joined long enough ago to be raided. */
+async function veteran(at = HOME) {
+  const id = await makeUser();
+  await inTx((tx) => createAccount(tx, id, `pvp${++n}`, config.avatars[0], at));
+  await db.update(player).set({ createdAt: new Date(Date.now() - 10 * 86400_000), money: 1_000_000n }).where(eq(player.id, id));
+  return id;
+}
+const storageAt = async (id: string, at: Coords) => {
+  await go(id, at);
+  return inTx((tx, fx) => buildStorage(tx, fx, id, at));
+};
+const workbenchAt = async (id: string, at: Coords) => {
+  await go(id, at);
+  return inTx((tx, fx) => buildWorkbench(tx, fx, id, at));
+};
+/** Runs a job now. */
+const runJob = async (key: string) => {
+  await db.update(job).set({ runAt: new Date(0) }).where(eq(job.key, key));
+  await drain();
+};
+const stockOf = async (id: number, name: string) =>
+  Number((await db.select().from(inventoryItem).where(and(eq(inventoryItem.entityId, id), eq(inventoryItem.name, name))))[0]?.count ?? 0n);
+/** A ring of walls around `centre`'s cell (the 6 cells next to it at distance 2 make a closed ring at k=2). */
+async function ringAround(ownerId: string, centre: Coords, level = 1, skip = 0) {
+  const c = cellOf(centre);
+  const inner = new Set(cellsInRadius(c, 1));
+  const cells = cellsInRadius(c, 2).filter((x) => !inner.has(x));
+  const ids: number[] = [];
+  for (const [i, cell] of cells.entries()) {
+    if (i < skip) continue;
+    const at = cellCenter(cell);
+    const [e] = await db
+      .insert(entity)
+      .values({ kind: "wall", ownerId, lat: at.lat, lng: at.lng, cell: BigInt(`0x${cell}`), area: 0n, level })
+      .returning({ id: entity.id });
+    await db.insert(building).values({ id: e.id, hp: WALLS[level - 1].hp });
+    ids.push(e.id);
+  }
+  return ids;
+}
+
+describe("pvp", () => {
+  test("workbench: one each, crafts units from goods trucked to it, levels unlock units", async () => {
+    const a = await veteran();
+    const w = await workbenchAt(a, near(0.001));
+    expect(await code(workbenchAt(a, near(0.003)))).toBe("tooManyWorkbenches");
+    expect(await code(inTx((tx) => craftUnits(tx, a, w.id, "raider", 2)))).toBe("notEnoughResources");
+    await addToBuilding(db, w.id, "wheat", 60);
+    await addToBuilding(db, w.id, "gloves", 40);
+    const c = await inTx((tx) => craftUnits(tx, a, w.id, "raider", 2));
+    expect(c.doneAt.getTime() - c.startsAt.getTime()).toBe(craftSeconds("raider") * 2 * 1000);
+    expect(await stockOf(w.id, "wheat")).toBe(0);
+    expect(await code(inTx((tx) => craftUnits(tx, a, w.id, "breacher", 1)))).toBe("workbenchLevelTooLow");
+    await runJob(`unitCraft:${c.id}`);
+    expect(await stackAt(db, { buildingId: w.id })).toEqual({ raider: 2 });
+    await inTx((tx, fx) => upgradeWorkbench(tx, fx, a, w.id));
+    expect((await getWorkbench(db, a, w.id)).level).toBe(2);
+    expect(await code(inTx((tx, fx) => upgradeWorkbench(tx, fx, a, w.id)))).toBe("maxLevelReached");
+    // Units stationed: it can't be removed.
+    expect(await code(inTx((tx, fx) => removeBuilding(tx, fx, a, w.id)))).toBe("unitsStationed");
+  });
+
+  test("players without the flag can't build or be raided", async () => {
+    const a = await veteran(near(0.05));
+    forcePvpForTest(a, false);
+    expect(await code(workbenchAt(a, near(0.05)))).toBe("pvpOff");
+    expect((await me(db, a))?.pvp).toBe(false);
+    forcePvpForTest(a, null);
+    expect((await me(db, a))?.pvp).toBe(true);
+  });
+
+  test("walls: near your buildings only, cost Boats goods, upgrade and repair; a full ring shuts buildings in", async () => {
+    const a = await veteran(near(0.1));
+    const s = await storageAt(a, near(0.1));
+    await addToBuilding(db, s.id, "ring_buoy", 10_000);
+    await addToBuilding(db, s.id, "rowboat", 1_000);
+    // Too far from any of your buildings.
+    await go(a, near(0.104));
+    expect(await code(inTx((tx, fx) => buildWall(tx, fx, a, near(0.104))))).toBe("wallTooFarFromBuildings");
+    const cell = cellOf(s);
+    const spot = cellCenter(cellsInRadius(cell, 2).find((c) => !cellsInRadius(cell, 1).includes(c))!);
+    await go(a, spot);
+    const w = await inTx((tx, fx) => buildWall(tx, fx, a, spot));
+    expect(w.hp).toBe(WALLS[0].hp);
+    expect(await stockOf(s.id, "ring_buoy")).toBe(10_000 - WALLS[0].cost.count);
+    const up = await inTx((tx, fx) => upgradeWall(tx, fx, a, w.id));
+    expect(up.hp).toBe(WALLS[1].hp);
+    await db.update(building).set({ hp: 450 }).where(eq(building.id, w.id));
+    expect(await code(inTx((tx, fx) => upgradeWall(tx, fx, a, w.id)))).toBe("repairFirst");
+    const fixed = await inTx((tx, fx) => repairWall(tx, fx, a, w.id));
+    expect(fixed.cost).toEqual({ name: "rowboat", count: 50 });
+    expect(fixed.hp).toBe(WALLS[1].hp);
+    // One wall isn't a ring; the full ring is.
+    const st = (await getBuilding(db, s.id))!;
+    expect((await compound(db, st)).enclosed).toBe(false);
+    await ringAround(a, s, 1, 1);
+    const c = await compound(db, st);
+    expect(c.enclosed).toBe(true);
+    expect(c.ring.length).toBe(12);
+    expect(c.weakest?.hp).toBe(WALLS[0].hp);
+    // A breached segment (0 HP) is a gap.
+    await db.update(building).set({ hp: 0 }).where(eq(building.id, c.weakest!.id));
+    expect((await compound(db, st)).enclosed).toBe(false);
+  });
+
+  test("a raid: alarm at launch, 10 minutes' warning, fight, breach, loot, shield, boards, the way home", async () => {
+    const atk = await veteran(near(0.2));
+    const def = await veteran(near(0.2, 0.02));
+    const w = await workbenchAt(atk, near(0.2));
+    await addUnits(db, atk, { buildingId: w.id }, { raider: 10, breacher: 4 });
+    const s = await storageAt(def, near(0.2, 0.02));
+    await addToBuilding(db, s.id, "sailboat", 1_500);
+    await addToBuilding(db, s.id, "wheat", 400);
+    await addUnits(db, def, { buildingId: s.id }, { guard: 4 });
+    await ringAround(def, s, 1);
+
+    // Guards can't raid; a crew of raiders and breachers can.
+    expect(await code(inTx((tx, fx) => sendCrew(tx, fx, atk, { fromId: w.id, targetId: s.id, units: { guard: 1 }, mission: "attack" })))).toBe("guardsDontRaid");
+    const before = Date.now();
+    const sent = await inTx((tx, fx) => sendCrew(tx, fx, atk, { fromId: w.id, targetId: s.id, units: { raider: 10, breacher: 4 }, mission: "attack" }));
+    expect(new Date(sent.crew.arrivesAt).getTime() - before).toBeGreaterThanOrEqual(RAID.warningMs - 1000);
+    expect(new Date(sent.crew.startedAt).getTime() - before).toBeGreaterThanOrEqual(RAID.gearUpMs - 1000);
+    expect(await stackAt(db, { buildingId: w.id })).toEqual({});
+    // One crew out at a time.
+    expect(await code(inTx((tx, fx) => sendCrew(tx, fx, atk, { fromId: w.id, targetId: s.id, units: { raider: 1 }, mission: "attack" })))).toBe("crewAlreadyOut");
+
+    // The defender sees it coming, not what's in it; rivals on the map see the head count only.
+    const seen = await defenseOf(db, def, s.id);
+    expect(seen.incoming.length).toBe(1);
+    expect(seen.enclosed).toBe(true);
+    const box = { minLat: HOME.lat + 0.19, minLng: HOME.lng - 0.01, maxLat: HOME.lat + 0.21, maxLng: HOME.lng + 0.03 };
+    const onMap = (await crewsInView(db, def, box)).find((c) => c.id === sent.crew.id)!;
+    expect(onMap.size).toBe(14);
+    expect(onMap.units).toEqual({});
+
+    await runJob(`crew:${sent.crew.id}`);
+    const [r] = await db.select().from(raid).where(eq(raid.id, sent.raidId!));
+    expect(r.status).toBe("won");
+    const result = r.result as any;
+    // The design doc's example: 8 raiders left, 4 breachers break a level 1 wall.
+    expect(result.fight.attackers).toEqual({ raider: 8, breacher: 4 });
+    expect(result.wall.breached).toBe(true);
+    // 30% of what's above the 500 stash, up to 8 x 20 carry; wheat under the stash is safe.
+    expect(result.taken).toEqual([{ name: "sailboat", count: 160 }]);
+    expect(result.home).toEqual([{ name: "sailboat", count: 112 }]);
+    expect(await stockOf(s.id, "sailboat")).toBe(1_340);
+    expect(await stockOf(s.id, "wheat")).toBe(400);
+    expect(await stackAt(db, { buildingId: s.id })).toEqual({});
+    const sb = (await getBuilding(db, s.id))!;
+    expect(sb.shieldUntil!.getTime()).toBeGreaterThan(Date.now() + RAID.shieldMs - 60_000);
+
+    // Driving home with the loot; breachers were used up.
+    const [c] = await db.select().from(crew).where(eq(crew.id, sent.crew.id));
+    expect(c.phase).toBe("returning");
+    expect(await stackAt(db, { crewId: c.id })).toEqual({ raider: 8 });
+    await runJob(`crewHome:${sent.crew.id}`);
+    expect(await stackAt(db, { buildingId: w.id })).toEqual({ raider: 8 });
+    expect(await stockOf(w.id, "sailboat")).toBe(112);
+    expect((await db.select().from(entity).where(eq(entity.id, sent.crew.id))).length).toBe(0);
+
+    // Shielded now; the Raids board counts what was stolen.
+    expect(await code(inTx((tx, fx) => sendCrew(tx, fx, atk, { fromId: w.id, targetId: s.id, units: { raider: 8 }, mission: "attack" })))).toBe("buildingShielded");
+    const board = await leaderboard(db, atk, "raids");
+    expect(board.me?.score).toBeGreaterThan(0);
+    const replay = await getRaid(db, def, sent.raidId!);
+    expect(replay.attacker?.id).toBe(atk);
+    expect(await code(getRaid(db, await veteran(near(0.3)), sent.raidId!))).toBe("raidNotFound");
+    const history = await army(db, atk);
+    expect(history.raids[0].side).toBe("attacker");
+    expect(history.raidsLeft).toBe(RAID.perDay - 1);
+  });
+
+  test("a wall that holds and defenders who win count on the Defense board", async () => {
+    const atk = await veteran(near(0.4));
+    const def = await veteran(near(0.4, 0.02));
+    const w = await workbenchAt(atk, near(0.4));
+    await addUnits(db, atk, { buildingId: w.id }, { raider: 10, breacher: 4 });
+    const s = await storageAt(def, near(0.4, 0.02));
+    await addUnits(db, def, { buildingId: s.id }, { guard: 4 });
+    await ringAround(def, s, 2);
+    const sent = await inTx((tx, fx) => sendCrew(tx, fx, atk, { fromId: w.id, targetId: s.id, units: { raider: 10, breacher: 4 }, mission: "attack" }));
+    await runJob(`crew:${sent.crew.id}`);
+    const [r] = await db.select().from(raid).where(eq(raid.id, sent.raidId!));
+    expect(r.status).toBe("held");
+    expect((r.result as any).wall).toMatchObject({ before: 900, after: 300, breached: false });
+    const [score] = await db.select().from(seasonScore).where(eq(seasonScore.playerId, def));
+    expect(score.held).toBe(1);
+  });
+
+  test("a business outside any ring: half its uncollected cash, 70% of it reaches home", async () => {
+    const atk = await veteran(near(0.5));
+    const def = await veteran(near(0.5, 0.02));
+    const w = await workbenchAt(atk, near(0.5));
+    await addUnits(db, atk, { buildingId: w.id }, { raider: 3 });
+    await go(def, near(0.5, 0.02));
+    const b = await inTx((tx, fx) => buildBusiness(tx, fx, def, near(0.5, 0.02)));
+    await db.update(building).set({ tickedAt: new Date(Date.now() - 600 * 60_000) }).where(eq(building.id, b.id));
+    const sent = await inTx((tx, fx) => sendCrew(tx, fx, atk, { fromId: w.id, targetId: b.id, units: { raider: 3 }, mission: "attack" }));
+    const moneyBefore = (await db.select().from(player).where(eq(player.id, atk)))[0].money;
+    await runJob(`crew:${sent.crew.id}`);
+    const [r] = await db.select().from(raid).where(eq(raid.id, sent.raidId!));
+    expect(r.status).toBe("won");
+    const cash = (r.result as any).cash;
+    expect(cash.taken).toBeGreaterThan(0);
+    expect(cash.home).toBe(Math.floor(cash.taken * 0.7));
+    // The business keeps half of what it had banked, still uncollected.
+    const after = (await getBuilding(db, b.id))!;
+    expect(Math.round((Date.now() - after.tickedAt.getTime()) / 60_000)).toBe(300);
+    await runJob(`crewHome:${sent.crew.id}`);
+    const moneyAfter = (await db.select().from(player).where(eq(player.id, atk)))[0].money;
+    expect(Number(moneyAfter - moneyBefore)).toBe(cash.home);
+  });
+
+  test("protection, range and limits", async () => {
+    const atk = await veteran(near(0.6));
+    const w = await workbenchAt(atk, near(0.6));
+    await addUnits(db, atk, { buildingId: w.id }, { raider: 50 });
+    // A new player is protected...
+    const fresh = await makeUser();
+    await inTx((tx) => createAccount(tx, fresh, `pvp${++n}`, config.avatars[0], near(0.6, 0.01)));
+    await db.update(player).set({ money: 100_000n }).where(eq(player.id, fresh));
+    const fs = await storageAt(fresh, near(0.6, 0.01));
+    expect(await code(inTx((tx, fx) => sendCrew(tx, fx, atk, { fromId: w.id, targetId: fs.id, units: { raider: 1 }, mission: "attack" })))).toBe("newPlayerProtected");
+    // ...until they raid someone themselves.
+    await db.update(player).set({ pvpSince: new Date() }).where(eq(player.id, fresh));
+    // Players without the flag can't be raided.
+    forcePvpForTest(fresh, false);
+    expect(await code(inTx((tx, fx) => sendCrew(tx, fx, atk, { fromId: w.id, targetId: fs.id, units: { raider: 1 }, mission: "attack" })))).toBe("playerHasNoPvp");
+    forcePvpForTest(fresh, null);
+    // Too far.
+    const far = await veteran(near(0.7));
+    const farS = await storageAt(far, near(0.7));
+    expect(await code(inTx((tx, fx) => sendCrew(tx, fx, atk, { fromId: w.id, targetId: farS.id, units: { raider: 1 }, mission: "attack" })))).toBe("tooFarToRaid");
+    // Two raids a day on the same player (recalled ones count), then they're off limits.
+    for (let i = 0; i < RAID.samePlayerPerDay; i++) {
+      const sent = await inTx((tx, fx) => sendCrew(tx, fx, atk, { fromId: w.id, targetId: fs.id, units: { raider: 1 }, mission: "attack" }));
+      const back = await inTx((tx, fx) => recallCrew(tx, fx, atk, sent.crew.id));
+      expect(back.home).toBe(true);
+    }
+    expect(await stackAt(db, { buildingId: w.id })).toEqual({ raider: 50 });
+    expect(await code(inTx((tx, fx) => sendCrew(tx, fx, atk, { fromId: w.id, targetId: fs.id, units: { raider: 1 }, mission: "attack" })))).toBe("tooManyRaidsOnPlayer");
+    const statuses = await db.select({ s: raid.status }).from(raid).where(eq(raid.attackerId, atk));
+    expect(statuses.every((r) => r.s === "recalled")).toBe(true);
+  });
+
+  test("recall on the road turns the crew around; move stations units at another building", async () => {
+    const atk = await veteran(near(0.8));
+    const def = await veteran(near(0.8, 0.02));
+    const w = await workbenchAt(atk, near(0.8));
+    const own = await storageAt(atk, near(0.8, 0.005));
+    await addUnits(db, atk, { buildingId: w.id }, { raider: 5, guard: 3 });
+    const moved = await inTx((tx, fx) => sendCrew(tx, fx, atk, { fromId: w.id, targetId: own.id, units: { guard: 3 }, mission: "move" }));
+    await runJob(`crew:${moved.crew.id}`);
+    expect(await stackAt(db, { buildingId: own.id })).toEqual({ guard: 3 });
+    expect((await defenseOf(db, atk, own.id)).here).toEqual({ guard: 3 });
+
+    const s = await storageAt(def, near(0.8, 0.02));
+    const sent = await inTx((tx, fx) => sendCrew(tx, fx, atk, { fromId: w.id, targetId: s.id, units: { raider: 5 }, mission: "attack" }));
+    // Past gearing up: it's on the road.
+    await db.update(entity).set({ departsAt: new Date(Date.now() - 60_000) }).where(eq(entity.id, sent.crew.id));
+    const back = await inTx((tx, fx) => recallCrew(tx, fx, atk, sent.crew.id));
+    expect(back.home).toBe(false);
+    const [c] = await db.select().from(crew).where(eq(crew.id, sent.crew.id));
+    expect(c.phase).toBe("returning");
+    expect(await code(inTx((tx, fx) => recallCrew(tx, fx, atk, sent.crew.id)))).toBe("crewAlreadyReturning");
+    expect((await db.select().from(job).where(eq(job.key, `crew:${sent.crew.id}`))).length).toBe(0);
+    await runJob(`crewHome:${sent.crew.id}`);
+    expect(await stackAt(db, { buildingId: w.id })).toEqual({ raider: 5 });
+  });
+
+  test("upkeep eats wheat; without it units desert", async () => {
+    const a = await veteran(near(0.9));
+    const s = await storageAt(a, near(0.9));
+    await addUnits(db, a, { buildingId: s.id }, { guard: 10 });
+    await addToBuilding(db, s.id, "wheat", 25);
+    await inTx((tx, fx) => runUpkeep(tx, fx));
+    expect(await stockOf(s.id, "wheat")).toBe(5);
+    await inTx((tx, fx) => runUpkeep(tx, fx));
+    expect(await stockOf(s.id, "wheat")).toBe(0);
+    expect(await stackAt(db, { buildingId: s.id })).toEqual({ guard: 9 });
+  });
+
+  test("walls show on the map with their hit points", async () => {
+    const a = await veteran(near(1.0));
+    const s = await storageAt(a, near(1.0));
+    await ringAround(a, s, 1);
+    const box = { minLat: HOME.lat + 0.99, minLng: HOME.lng - 0.01, maxLat: HOME.lat + 1.01, maxLng: HOME.lng + 0.01 };
+    const walls = (await buildingsInView(db, box)).filter((b) => b.kind === "wall");
+    expect(walls.length).toBe(12);
+    expect(walls[0].hp).toBe(WALLS[0].hp);
+    expect(UNITS.guard.raids).toBe(false);
+  });
+});

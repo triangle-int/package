@@ -18,8 +18,10 @@ import "./game/upgrader";
 import "./game/trucks";
 import "./game/travel";
 import "./game/markets";
+import "./game/pvp";
 import { ensureContractJob } from "./game/contracts";
 import { ensureSeasonJob } from "./game/season";
+import { ensureUpkeepJob } from "./game/pvp";
 import { seedMarkets } from "./game/markets";
 import { topUpCaves } from "./game/caves";
 import { inTx } from "./game/tx";
@@ -162,6 +164,7 @@ if (process.env.JOBS !== "off") {
   await inTx(async (tx) => {
     await ensureContractJob(tx);
     await ensureSeasonJob(tx);
+    await ensureUpkeepJob(tx);
   }).catch((e) => console.error("[contracts] job setup failed", e));
   startWorker();
 }

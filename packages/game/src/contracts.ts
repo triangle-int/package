@@ -67,10 +67,12 @@ export const seasonId = (now: number) => new Date(seasonStart(now) + MSK_MS).toI
 /** The season before the one `now` falls in. */
 export const previousSeasonId = (now: number) => seasonId(seasonStart(now) - 1);
 
-export type Board = 'orders' | 'growth';
-export const BOARDS: { id: Board; emoji: string; title: string; what: string }[] = [
+export type Board = 'orders' | 'growth' | 'raids' | 'defense';
+export const BOARDS: { id: Board; emoji: string; title: string; what: string; pvp?: boolean }[] = [
 	{ id: 'orders', emoji: '🏁', title: 'Orders', what: 'points from city orders won' },
-	{ id: 'growth', emoji: '⭐', title: 'Growth', what: 'experience earned' }
+	{ id: 'growth', emoji: '⭐', title: 'Growth', what: 'experience earned' },
+	{ id: 'raids', emoji: '💰', title: 'Raids', what: 'dollars stolen in raids', pvp: true },
+	{ id: 'defense', emoji: '🛡️', title: 'Defense', what: 'raids held off', pvp: true }
 ];
 /** Gems for places 1 to 10 on each board when a season ends. */
 export const SEASON_PRIZES = [150, 100, 70, 50, 40, 30, 25, 20, 15, 10] as const;

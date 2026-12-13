@@ -57,6 +57,24 @@ import { blockedIds, isReason, playerCard, report, say, setBlock } from "./chat"
 import { contracts } from "./contracts";
 import { leaderboard } from "./season";
 import { answerOffer, letterbox, letters, sendLetter } from "./letters";
+import {
+  army,
+  buildWall,
+  buildWorkbench,
+  craftUnits,
+  crewsInView,
+  defenseOf,
+  getRaid,
+  getWall,
+  getWorkbench,
+  parseStack,
+  recallCrew,
+  repairWall,
+  sendCrew,
+  upgradeWall,
+  upgradeWorkbench,
+} from "./pvp";
+import { isUnitType } from "@package/game";
 
 type Ctx = {
   req: Request;
@@ -266,13 +284,14 @@ export const gameRoutes = {
   "/api/map": {
     GET: read(async ({ user, query }) => {
       const b = bounds(query);
-      const [buildings, trucks, players, ruins] = await Promise.all([
+      const [buildings, trucks, players, ruins, crews] = await Promise.all([
         buildingsInView(db, b),
         trucksInView(db, b),
         playersInView(db, user.id, b),
         ruinsInView(db, b),
+        crewsInView(db, user.id, b),
       ]);
-      return { buildings, trucks, players, ruins };
+      return { buildings, trucks, players, ruins, crews };
     }),
   },
 
@@ -462,8 +481,39 @@ export const gameRoutes = {
   // ---- City orders and weekly seasons
   "/api/contracts": { GET: read(({ user }) => contracts(db, user.id)) },
   "/api/season": {
-    GET: read(({ user, query }) => leaderboard(db, user.id, query.get("board") === "growth" ? "growth" : "orders")),
+    GET: read(({ user, query }) => {
+      const b = query.get("board");
+      return leaderboard(db, user.id, b === "growth" || b === "raids" || b === "defense" ? b : "orders");
+    }),
   },
   "/api/trucks/schedules": { GET: read(({ user }) => mySchedules(db, user.id)) },
+
+  // ---- PvP: workbench, units, walls, crews and raids (pvp.ts; only players with the `pvp` flag)
+  "/api/army": { GET: read(({ user }) => army(db, user.id)) },
+  "/api/buildings/workbench": { POST: act(async ({ tx, fx, user, body }) => buildWorkbench(tx, fx, user.id, coords(await body())), t("building_built", () => ({ kind: "workbench" }))) },
+  "/api/buildings/wall": { POST: act(async ({ tx, fx, user, body }) => buildWall(tx, fx, user.id, coords(await body())), t("building_built", () => ({ kind: "wall" }))) },
+  "/api/workbench/:id": { GET: read(({ user, id }) => getWorkbench(db, user.id, id())) },
+  "/api/workbench/:id/upgrade": { POST: act(({ tx, fx, user, id }) => upgradeWorkbench(tx, fx, user.id, id()), t("workbench_upgraded")) },
+  "/api/workbench/:id/craft": {
+    POST: act(async ({ tx, user, id, body }) => {
+      const b = await body();
+      if (!isUnitType(b.type)) fail("invalid_type", 400);
+      return craftUnits(tx, user.id, id(), b.type as never, int(b.count, "count", 1, 1000));
+    }, t("units_crafted", (b) => ({ type: b.type, count: b.count }))),
+  },
+  "/api/wall/:id": { GET: read(({ id }) => getWall(db, id())) },
+  "/api/wall/:id/upgrade": { POST: act(({ tx, fx, user, id }) => upgradeWall(tx, fx, user.id, id()), t("wall_upgraded")) },
+  "/api/wall/:id/repair": { POST: act(({ tx, fx, user, id }) => repairWall(tx, fx, user.id, id()), t("wall_repaired")) },
+  "/api/defense/:id": { GET: read(({ user, id }) => defenseOf(db, user.id, id())) },
+  /** { fromId, targetId, units: { raider: 10, ... }, mission: "attack" | "move" } */
+  "/api/crews": {
+    POST: act(async ({ tx, fx, user, body }) => {
+      const b = await body();
+      const mission = b.mission === "move" ? "move" : b.mission === "attack" ? "attack" : fail("invalid_mission", 400);
+      return sendCrew(tx, fx, user.id, { fromId: int(b.fromId, "fromId", 1), targetId: int(b.targetId, "targetId", 1), units: parseStack(b.units), mission });
+    }, t("crew_sent", (b) => ({ mission: b.mission, units: b.units }))),
+  },
+  "/api/crews/:id/recall": { POST: act(({ tx, fx, user, id }) => recallCrew(tx, fx, user.id, id()), t("crew_recalled")) },
+  "/api/raids/:id": { GET: read(({ user, id }) => getRaid(db, user.id, id())) },
   "/api/trucks/schedules/:id": { DELETE: act(({ tx, user, id }) => removeSchedule(tx, user.id, id()), t("truck_schedule_removed")) },
 };
