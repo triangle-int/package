@@ -209,6 +209,8 @@ export const RAID = {
 	warningMs: 10 * 60_000,
 	maxRounds: 5,
 	/** The first goods of each kind in a storage can't be taken. */
+	/** Units stationed at any of your storages, businesses or workbench within this distance help defend a building, walls or not. */
+	guardRadiusM: 400,
 	stash: 500,
 	/** One raid takes at most this share of a storage's goods above the stash... */
 	storageCap: 0.3,
