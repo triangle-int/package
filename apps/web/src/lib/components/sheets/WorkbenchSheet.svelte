@@ -72,7 +72,7 @@
 						{#each u.recipe as r (r.name)}
 							<span class:err={!locked && stock(r.name) < r.count * n(t)}>{emoji(r.name)} {num(stock(r.name))}/{num(r.count * n(t))}</span>
 						{/each}
-						<span>{duration(craftSeconds(t) * n(t))}</span>
+						<span>{duration(craftSeconds(t, game.boosters) * n(t))}</span>
 					</small>
 				</span>
 				{#if locked}
