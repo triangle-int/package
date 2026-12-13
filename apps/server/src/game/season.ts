@@ -8,22 +8,27 @@ import { onJob } from "./jobs";
 // Weekly seasons: scores per player per week, leaderboards, and gems for the
 // top 10 of each board when the week ends (Monday 00:00 Moscow time).
 
-const scoreCol = (board: Board) => (board === "orders" ? seasonScore.points : seasonScore.growth);
+const scoreCol = (board: Board) =>
+  board === "orders" ? seasonScore.points : board === "raids" ? seasonScore.raided : board === "defense" ? seasonScore.held : seasonScore.growth;
 
-async function bump(tx: Tx, playerId: string, set: { points?: number; wins?: number; growth?: number }) {
+async function bump(tx: Tx, playerId: string, set: { points?: number; wins?: number; growth?: number; raided?: number; held?: number }) {
   const season = seasonId(Date.now());
   const points = set.points ?? 0;
   const wins = set.wins ?? 0;
   const growth = BigInt(set.growth ?? 0);
+  const raided = BigInt(set.raided ?? 0);
+  const held = set.held ?? 0;
   await tx
     .insert(seasonScore)
-    .values({ season, playerId, points, wins, growth })
+    .values({ season, playerId, points, wins, growth, raided, held })
     .onConflictDoUpdate({
       target: [seasonScore.season, seasonScore.playerId],
       set: {
         points: sql`${seasonScore.points} + ${points}`,
         wins: sql`${seasonScore.wins} + ${wins}`,
         growth: sql`${seasonScore.growth} + ${growth}`,
+        raided: sql`${seasonScore.raided} + ${raided}`,
+        held: sql`${seasonScore.held} + ${held}`,
         updatedAt: new Date(),
       },
     });
@@ -33,6 +38,10 @@ async function bump(tx: Tx, playerId: string, set: { points?: number; wins?: num
 export const addGrowth = (tx: Tx, playerId: string, exp: number) => (exp > 0 ? bump(tx, playerId, { growth: exp }) : undefined);
 /** A city order won. */
 export const addWin = (tx: Tx, playerId: string, points: number) => bump(tx, playerId, { points, wins: 1 });
+/** Dollars stolen in a raid (the Raids board). */
+export const addRaided = (tx: Tx, playerId: string, dollars: number) => bump(tx, playerId, { raided: Math.floor(dollars) });
+/** A raid held off (the Defense board). */
+export const addHeld = (tx: Tx, playerId: string) => bump(tx, playerId, { held: 1 });
 
 /** Top of a board, best first. Ties go to whoever got there first. */
 async function top(q: Q, season: string, board: Board, limit: number) {

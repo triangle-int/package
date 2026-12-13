@@ -141,7 +141,7 @@ export async function buildSnapshot() {
       .select({ id: entity.id, kind: entity.kind, level: entity.level, lat: entity.lat, lng: entity.lng })
       .from(entity)
       // The landing's live map shows the classic buildings (it has no art for gas stations).
-      .where(inArray(entity.kind, STATIC_KINDS.filter((k) => k !== "gas_station")))
+      .where(inArray(entity.kind, STATIC_KINDS.filter((k) => k !== "gas_station" && k !== "wall" && k !== "workbench")))
       .limit(MAX_BUILDINGS),
     db
       .select({

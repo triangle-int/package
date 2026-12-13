@@ -46,6 +46,13 @@
 	const open = $derived((data?.open ?? game.contracts).filter((c) => new Date(c.endsAt).getTime() > now));
 	const medal = (place: number) => ['🥇', '🥈', '🥉'][place - 1] ?? `${place}`;
 	const info = $derived(BOARDS.find((b) => b.id === board)!);
+	const UNIT: Record<Board, string> = { orders: 'points', growth: 'XP', raids: 'stolen', defense: 'held' };
+	const HOW: Record<Board, string> = {
+		orders: 'Win a city order to get on the board.',
+		growth: 'Earn experience to get on the board.',
+		raids: 'Win a raid to get on the board.',
+		defense: 'Hold off a raid to get on the board.'
+	};
 
 	function race(c: Contract) {
 		game.open({ kind: 'send', toId: c.marketId, contractId: c.id });
@@ -127,7 +134,7 @@
 		{/if}
 	{:else}
 		<div class="chips">
-			{#each BOARDS as b (b.id)}
+			{#each BOARDS.filter((b) => !b.pvp || game.me?.pvp) as b (b.id)}
 				<button class="chip" class:on={board === b.id} onclick={() => (board = b.id)}>{b.emoji} {b.title}</button>
 			{/each}
 		</div>
@@ -149,9 +156,9 @@
 			<div class="you">
 				{#if lb.me}
 					<b>You: {medal(lb.me.place)}{lb.me.place > 3 ? ' place' : ''}</b>
-					<span>{num(lb.me.score)} {board === 'orders' ? 'points' : 'XP'}</span>
+					<span>{board === 'raids' ? '$' : ''}{num(lb.me.score)} {UNIT[board]}</span>
 				{:else}
-					<span class="muted">{board === 'orders' ? 'Win a city order to get on the board.' : 'Earn experience to get on the board.'}</span>
+					<span class="muted">{HOW[board]}</span>
 				{/if}
 			</div>
 			{#if lb.rows.length === 0}<p class="muted">Nobody yet this week. Be the first.</p>{/if}

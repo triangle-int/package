@@ -1,0 +1,913 @@
+import { and, asc, count, desc, eq, gt, gte, inArray, isNotNull, or, sql } from "drizzle-orm";
+import {
+  RAID,
+  RING_MAX_K,
+  UNITS,
+  UNIT_TYPES,
+  UPKEEP,
+  WALL_MAX_LEVEL,
+  WALL_NEAR_OWN,
+  WORKBENCH,
+  breachDamage,
+  businessIncome,
+  cashLoot,
+  cellOf,
+  cellsInRadius,
+  config,
+  craftSeconds,
+  crewSeconds,
+  decodePath,
+  distance,
+  enclosure,
+  fight,
+  goodsValue,
+  itemByName,
+  pathStops,
+  pointAlong,
+  raidTimes,
+  ringOf,
+  stackCarry,
+  stackSize,
+  storageLoot,
+  wallLevel,
+  wallRepairCost,
+  workbenchUpgradeCost,
+  type Coords,
+  type Path,
+  type Stack,
+  type UnitType,
+} from "@package/game";
+import type { Q, Tx } from "../db";
+import { building, crew, entity, job, player, raid, unitCraft, unitStack } from "../db/schema";
+import { fail } from "../http";
+import { place } from "./buildings";
+import { getBuilding, h3ToBig, near, pointAt, publicOwner, routeInBox, routeTo, selectBuildings, type Bounds, type Building } from "./entities";
+import { notify, toAreas, toUser } from "./events";
+import { addToBuilding, buildingStock, storageTotals, takeFromBuilding, takeFromStorages } from "./inventory";
+import { cancel, onJob, schedule } from "./jobs";
+import { activeBoosters, charge, credit, getPlayer, lockPlayer, type Player } from "./player";
+import { pvpEnabled } from "./pvpflag";
+import { roadRoute } from "./router";
+import { addHeld, addRaided } from "./season";
+import { refresh } from "./sync";
+import type { Effects } from "./tx";
+
+/**
+ * PvP (rules in packages/game/src/raid.ts). A workbench makes units from goods
+ * trucked to it. Units are counted per place (`unit_stack`): stationed at a
+ * workbench, storage or business, or out in a crew. A crew is a map entity that
+ * drives the roads like a truck; an attack crew gears up, the defender gets the
+ * alarm, and it fights on arrival, breaches the ring of walls if there is one,
+ * loads loot and drives home. Walls are buildings, one per cell; the owner's
+ * intact walls that fully surround a building shut it in (H3 flood fill).
+ */
+
+const DAY_MS = 24 * 3600_000;
+const craftKey = (id: number) => `unitCraft:${id}`;
+const crewKey = (id: number) => `crew:${id}`;
+/** A separate key: the arrival job that schedules the way home is deleted when it finishes. */
+const homeKey = (id: number) => `crewHome:${id}`;
+/** Where units can be stationed. */
+const POSTS = ["workbench", "storage", "business"] as const;
+const isPost = (kind: string) => (POSTS as readonly string[]).includes(kind);
+
+export async function assertPvp(userId: string) {
+  if (!(await pvpEnabled(userId))) fail("pvpOff");
+}
+
+// ---- Unit stacks ----------------------------------------------------------------------
+
+type Place = { buildingId: number } | { crewId: number };
+const at = (w: Place) => ("buildingId" in w ? eq(unitStack.buildingId, w.buildingId) : eq(unitStack.crewId, w.crewId));
+
+const toStack = (rows: { type: string; count: number }[]): Stack => {
+  const s: Stack = {};
+  for (const r of rows) if (r.count > 0 && r.type in UNITS) s[r.type as UnitType] = (s[r.type as UnitType] ?? 0) + r.count;
+  return s;
+};
+
+export async function stackAt(q: Q, w: Place): Promise<Stack> {
+  return toStack(await q.select({ type: unitStack.type, count: unitStack.count }).from(unitStack).where(at(w)));
+}
+
+export async function addUnits(tx: Tx, ownerId: string, w: Place, s: Stack) {
+  for (const t of UNIT_TYPES) {
+    const n = s[t] ?? 0;
+    if (n <= 0) continue;
+    const isBuilding = "buildingId" in w;
+    await tx
+      .insert(unitStack)
+      .values({ ownerId, type: t, count: n, ...(isBuilding ? { buildingId: w.buildingId } : { crewId: w.crewId }) })
+      .onConflictDoUpdate({
+        target: isBuilding ? [unitStack.buildingId, unitStack.type] : [unitStack.crewId, unitStack.type],
+        targetWhere: isBuilding ? sql`building_id is not null` : sql`crew_id is not null`,
+        set: { count: sql`${unitStack.count} + ${n}` },
+      });
+  }
+}
+
+/** Atomically takes units from a place; fails with `code` if any are missing. */
+export async function takeUnits(tx: Tx, w: Place, s: Stack, code = "notEnoughUnits") {
+  for (const t of UNIT_TYPES) {
+    const n = s[t] ?? 0;
+    if (n <= 0) continue;
+    const rows = await tx
+      .update(unitStack)
+      .set({ count: sql`${unitStack.count} - ${n}` })
+      .where(and(at(w), eq(unitStack.type, t), gte(unitStack.count, n)))
+      .returning({ id: unitStack.id });
+    if (rows.length === 0) fail(code);
+  }
+  await tx.delete(unitStack).where(and(at(w), sql`${unitStack.count} <= 0`));
+}
+
+const cleanStack = (raw: unknown): Stack => {
+  if (!raw || typeof raw !== "object") fail("invalid_units", 400);
+  const s: Stack = {};
+  for (const [k, v] of Object.entries(raw as Record<string, unknown>)) {
+    if (!(k in UNITS)) fail("invalid_units", 400);
+    if (typeof v !== "number" || !Number.isInteger(v) || v < 0 || v > 10_000) fail("invalid_units", 400);
+    if ((v as number) > 0) s[k as UnitType] = v as number;
+  }
+  return s;
+};
+export const parseStack = cleanStack;
+
+// ---- Workbench ------------------------------------------------------------------------
+
+export async function buildWorkbench(tx: Tx, fx: Effects, playerId: string, at: Coords) {
+  await assertPvp(playerId);
+  const p = await lockPlayer(tx, playerId);
+  const [have] = await tx.select({ n: count() }).from(entity).where(and(eq(entity.ownerId, p.id), eq(entity.kind, "workbench")));
+  if (have.n > 0) fail("tooManyWorkbenches");
+  return place(tx, fx, p, at, WORKBENCH.cost, { kind: "workbench" });
+}
+
+export async function upgradeWorkbench(tx: Tx, fx: Effects, playerId: string, id: number) {
+  await assertPvp(playerId);
+  const p = await lockPlayer(tx, playerId);
+  const w = await lockOwn(tx, id, p.id, "workbench");
+  const cost = workbenchUpgradeCost(w.level);
+  if (cost == null || w.level >= WORKBENCH.maxLevel) fail("maxLevelReached");
+  await charge(tx, p, cost!);
+  await tx.update(entity).set({ level: w.level + 1 }).where(eq(entity.id, w.id));
+  fx.push(() => toAreas([w], "buildingsChanged", { ids: [w.id] }));
+  return { ...w, level: w.level + 1 };
+}
+
+async function lockOwn(tx: Tx, id: number, ownerId: string, kind: string) {
+  const [b] = (await selectBuildings(tx)
+    .where(and(eq(entity.id, id), eq(entity.ownerId, ownerId), eq(entity.kind, kind as never)))
+    .for("update")) as Building[];
+  if (!b) fail(`${kind}NotFound`, 404);
+  return b;
+}
+
+export async function getWorkbench(q: Q, playerId: string, id: number) {
+  const w = await getBuilding(q, id);
+  if (!w || w.kind !== "workbench" || w.ownerId !== playerId) fail("workbenchNotFound", 404);
+  const [stock, queue, units] = await Promise.all([
+    buildingStock(q, [w!.id]),
+    q.select().from(unitCraft).where(eq(unitCraft.workbenchId, w!.id)).orderBy(asc(unitCraft.doneAt)),
+    stackAt(q, { buildingId: w!.id }),
+  ]);
+  return {
+    ...w!,
+    stock: stock.map(({ name, count }) => ({ name, count })),
+    queue,
+    units,
+    upgradeCost: w!.level < WORKBENCH.maxLevel ? workbenchUpgradeCost(w!.level) : null,
+  };
+}
+
+/** Queues a batch of units: their goods come out of the workbench's stock now; they're done after the batches before. */
+export async function craftUnits(tx: Tx, playerId: string, id: number, type: UnitType, n: number) {
+  await assertPvp(playerId);
+  const p = await lockPlayer(tx, playerId);
+  const w = await lockOwn(tx, id, p.id, "workbench");
+  const def = UNITS[type];
+  if (def.workbench > w.level) fail("workbenchLevelTooLow");
+  if (n < 1 || n > WORKBENCH.maxBatch) fail("invalid_count", 400);
+  const queue = await tx.select().from(unitCraft).where(eq(unitCraft.workbenchId, w.id)).orderBy(desc(unitCraft.doneAt));
+  if (queue.length >= WORKBENCH.queue) fail("craftQueueFull");
+  for (const r of def.recipe) await takeFromBuilding(tx, w.id, r.name, r.count * n);
+  const start = Math.max(Date.now(), queue[0]?.doneAt.getTime() ?? 0);
+  const doneAt = new Date(start + craftSeconds(type) * n * 1000);
+  const [c] = await tx.insert(unitCraft).values({ workbenchId: w.id, ownerId: p.id, type, count: n, startsAt: new Date(start), doneAt }).returning();
+  await schedule(tx, "unitCraft", craftKey(c.id), doneAt, { craftId: c.id });
+  return c;
+}
+
+onJob("unitCraft", async (tx, fx, { craftId }) => {
+  const [c] = await tx.delete(unitCraft).where(eq(unitCraft.id, craftId)).returning();
+  if (!c) return;
+  await addUnits(tx, c.ownerId, { buildingId: c.workbenchId }, { [c.type]: c.count });
+  const def = UNITS[c.type as UnitType];
+  fx.push(() => refresh(c.ownerId));
+  fx.push(() => toUser(c.ownerId, "unitsReady", { type: c.type, count: c.count }));
+  fx.push(() => notify(c.ownerId, `${def?.emoji ?? ""} ${c.count} ${def?.title ?? c.type}${c.count === 1 ? "" : "s"} ready`, "They wait at your workbench"));
+});
+
+// ---- Walls ----------------------------------------------------------------------------
+
+/**
+ * A wall on a free cell near where you are, within WALL_NEAR_OWN cells of one of
+ * your other buildings and not next to a cave or a market (shared land).
+ */
+export async function buildWall(tx: Tx, fx: Effects, playerId: string, spot: Coords) {
+  await assertPvp(playerId);
+  const p = await lockPlayer(tx, playerId);
+  const cell = cellOf(spot);
+  const close = cellsInRadius(cell, WALL_NEAR_OWN).map(h3ToBig);
+  const nearby = await tx
+    .select({ kind: entity.kind, ownerId: entity.ownerId, cell: entity.cell })
+    .from(entity)
+    .where(and(inArray(entity.cell, close), inArray(entity.kind, ["business", "upgrader", "cave", "storage", "satellite", "market", "gas_station", "workbench"])));
+  const ring1 = new Set(cellsInRadius(cell, 1).map(h3ToBig));
+  if (nearby.some((b) => (b.kind === "cave" || b.kind === "market") && ring1.has(b.cell))) fail("wallNearSharedLand");
+  if (!nearby.some((b) => b.ownerId === p.id && b.kind !== "cave")) fail("wallTooFarFromBuildings");
+  const lvl = wallLevel(1);
+  const w = await place(tx, fx, p, spot, 0, { kind: "wall", level: 1 }, { hp: lvl.hp });
+  await takeFromStorages(tx, p.id, lvl.cost.name, lvl.cost.count);
+  return w;
+}
+
+export async function upgradeWall(tx: Tx, fx: Effects, playerId: string, id: number) {
+  await assertPvp(playerId);
+  const p = await lockPlayer(tx, playerId);
+  const w = await lockOwn(tx, id, p.id, "wall");
+  if (w.level >= WALL_MAX_LEVEL) fail("maxLevelReached");
+  if ((w.hp ?? 0) < wallLevel(w.level).hp) fail("repairFirst");
+  const next = wallLevel(w.level + 1);
+  await takeFromStorages(tx, p.id, next.cost.name, next.cost.count);
+  await tx.update(entity).set({ level: next.level }).where(eq(entity.id, w.id));
+  await tx.update(building).set({ hp: next.hp }).where(eq(building.id, w.id));
+  fx.push(() => toAreas([w], "buildingsChanged", { ids: [w.id] }));
+  return { ...w, level: next.level, hp: next.hp };
+}
+
+export async function repairWall(tx: Tx, fx: Effects, playerId: string, id: number) {
+  await assertPvp(playerId);
+  const p = await lockPlayer(tx, playerId);
+  const w = await lockOwn(tx, id, p.id, "wall");
+  const cost = wallRepairCost(w.level, w.hp ?? 0);
+  if (cost.count <= 0) fail("wallNotDamaged");
+  await takeFromStorages(tx, p.id, cost.name, cost.count);
+  const hp = wallLevel(w.level).hp;
+  await tx.update(building).set({ hp }).where(eq(building.id, w.id));
+  fx.push(() => toAreas([w], "buildingsChanged", { ids: [w.id] }));
+  return { ...w, hp, cost };
+}
+
+/** A wall and what it guards: the buildings of its ring, if it closes one. */
+export async function getWall(q: Q, id: number) {
+  const w = await getBuilding(q, id);
+  if (!w || w.kind !== "wall") fail("wallNotFound", 404);
+  const [owner] = await q.select(publicOwner).from(player).where(eq(player.id, w!.ownerId!));
+  return { ...w!, owner, maxHp: wallLevel(w!.level).hp, repair: wallRepairCost(w!.level, w!.hp ?? 0) };
+}
+
+// ---- Compounds ------------------------------------------------------------------------
+
+/**
+ * What protects a building: the owner's ring around it (if their intact walls
+ * shut it in), its weakest segment, and the units that defend it (stationed
+ * anywhere inside the ring, or at the building itself when there's no ring).
+ */
+export async function compound(q: Q, b: Pick<Building, "id" | "cell" | "lat" | "lng" | "ownerId">) {
+  const ownerId = b.ownerId!;
+  // H3 resolution-10 cells are about 130 m apart: everything a ring can reach.
+  const reach = (RING_MAX_K + 2) * 130;
+  const walls = await q
+    .select({ id: entity.id, cell: sql<string>`to_hex(${entity.cell})`, level: entity.level, hp: building.hp })
+    .from(entity)
+    .innerJoin(building, eq(building.id, entity.id))
+    .where(and(eq(entity.ownerId, ownerId), eq(entity.kind, "wall"), near(b, reach)));
+  const intact = new Set(walls.filter((w) => (w.hp ?? 0) > 0).map((w) => w.cell));
+  const region = enclosure(b.cell, intact);
+  let posts: number[] = [b.id];
+  let ring: typeof walls = [];
+  if (region) {
+    const ringCells = new Set(ringOf(region, intact));
+    ring = walls.filter((w) => ringCells.has(w.cell));
+    const inside = await q
+      .select({ id: entity.id })
+      .from(entity)
+      .where(and(eq(entity.ownerId, ownerId), inArray(entity.kind, [...POSTS]), inArray(entity.cell, region.map(h3ToBig))));
+    posts = [b.id, ...inside.map((r) => r.id).filter((id) => id !== b.id)];
+  }
+  const weakest = ring.reduce<(typeof walls)[number] | null>((m, w) => (!m || (w.hp ?? 0) < (m.hp ?? 0) ? w : m), null);
+  const rows = await q.select({ buildingId: unitStack.buildingId, type: unitStack.type, count: unitStack.count }).from(unitStack).where(inArray(unitStack.buildingId, posts));
+  return { enclosed: !!region, cells: region?.length ?? 0, ring, weakest, posts, garrison: toStack(rows), stacks: rows };
+}
+
+/** Whether a player is still a protected new player. */
+const isProtected = (p: Pick<Player, "createdAt" | "pvpSince">, now: number) => !p.pvpSince && now - p.createdAt.getTime() < RAID.newPlayerMs;
+
+/** What you see when you tap someone's storage or business: can it be raided, and what guards it. */
+export async function defenseOf(q: Q, viewerId: string, id: number) {
+  const b = await getBuilding(q, id);
+  if (!b || (b.kind !== "storage" && b.kind !== "business") || !b.ownerId) fail("buildingNotFound", 404);
+  const now = Date.now();
+  const mine = b!.ownerId === viewerId;
+  const [owner, c, incoming, viewerOn, ownerOn] = await Promise.all([
+    getPlayer(q, b!.ownerId!),
+    compound(q, b!),
+    q
+      .select({ id: entity.id, ownerId: entity.ownerId, departsAt: entity.departsAt, arrivesAt: entity.arrivesAt })
+      .from(crew)
+      .innerJoin(entity, eq(entity.id, crew.id))
+      .where(and(eq(crew.targetId, b!.id), eq(crew.mission, "attack"), eq(crew.phase, "outbound"))),
+    pvpEnabled(viewerId),
+    pvpEnabled(b!.ownerId!),
+  ]);
+  const shieldUntil = b!.shieldUntil && b!.shieldUntil.getTime() > now ? b!.shieldUntil : null;
+  const protectedUntil = owner && isProtected(owner, now) ? new Date(owner.createdAt.getTime() + RAID.newPlayerMs) : null;
+  return {
+    id: b!.id,
+    kind: b!.kind,
+    mine,
+    pvp: viewerOn && ownerOn,
+    enclosed: c.enclosed,
+    ring: c.ring.map((w) => ({ id: w.id, level: w.level, hp: w.hp ?? 0, maxHp: wallLevel(w.level).hp })),
+    weakest: c.weakest ? { id: c.weakest.id, hp: c.weakest.hp ?? 0, level: c.weakest.level } : null,
+    // Rivals see how many defend, not what: that's what scouting is for (phase 2).
+    garrison: mine ? c.garrison : null,
+    defenders: stackSize(c.garrison),
+    here: mine ? toStack(c.stacks.filter((s) => s.buildingId === b!.id)) : null,
+    shieldUntil,
+    protectedUntil,
+    incoming: incoming.map((s) => ({ id: s.id, mine: s.ownerId === viewerId, departsAt: s.departsAt, arrivesAt: s.arrivesAt })),
+  };
+}
+
+// ---- Crews ----------------------------------------------------------------------------
+
+export type CrewOrder = { fromId: number; targetId: number; units: Stack; mission: "attack" | "move" };
+
+/** Sends units from one of your buildings: to raid a rival's storage or business, or to station them at another of yours. */
+export async function sendCrew(tx: Tx, fx: Effects, playerId: string, o: CrewOrder) {
+  await assertPvp(playerId);
+  const p = await lockPlayer(tx, playerId);
+  const now = Date.now();
+  const size = stackSize(o.units);
+  if (size < 1) fail("invalid_units", 400);
+  if (size > RAID.maxCrew) fail("crewTooBig");
+  if (o.fromId === o.targetId) fail("invalidTargets");
+  const from = await getBuilding(tx, o.fromId);
+  if (!from || from.ownerId !== p.id || !isPost(from.kind)) fail("invalidCrewStart");
+  const [target] = (await selectBuildings(tx).where(eq(entity.id, o.targetId)).for("update", { of: building })) as Building[];
+  if (!target) fail("buildingNotFound", 404);
+
+  let defender: Player | null = null;
+  if (o.mission === "attack") {
+    if (target.kind !== "storage" && target.kind !== "business") fail("cantRaidThis");
+    if (!target.ownerId) fail("cantRaidThis");
+    if (target.ownerId === p.id) fail("ownBuilding");
+    if (UNIT_TYPES.some((t) => (o.units[t] ?? 0) > 0 && !UNITS[t].raids)) fail("guardsDontRaid");
+    if (distance(from!, target) > RAID.rangeM) fail("tooFarToRaid");
+    if (target.shieldUntil && target.shieldUntil.getTime() > now) fail("buildingShielded");
+    if (!(await pvpEnabled(target.ownerId!))) fail("playerHasNoPvp");
+    defender = await getPlayer(tx, target.ownerId!);
+    if (!defender || isProtected(defender, now)) fail("newPlayerProtected");
+    const since = new Date(now - DAY_MS);
+    const [[launched], [out]] = await Promise.all([
+      tx
+        .select({ all: count(), same: sql<number>`count(*) filter (where ${raid.defenderId} = ${target.ownerId})`.mapWith(Number) })
+        .from(raid)
+        .where(and(eq(raid.attackerId, p.id), gt(raid.launchedAt, since))),
+      tx
+        .select({ n: count() })
+        .from(crew)
+        .innerJoin(entity, eq(entity.id, crew.id))
+        .where(and(eq(entity.ownerId, p.id), eq(crew.mission, "attack"))),
+    ]);
+    if (out.n >= RAID.crewsOut) fail("crewAlreadyOut");
+    if (launched.all >= RAID.perDay) fail("tooManyRaidsToday");
+    if (launched.same >= RAID.samePlayerPerDay) fail("tooManyRaidsOnPlayer");
+  } else {
+    if (target.ownerId !== p.id || !isPost(target.kind)) fail("invalidCrewTarget");
+  }
+
+  await takeUnits(tx, { buildingId: from!.id }, o.units);
+  const road = await roadRoute(from!, target);
+  const seconds = crewSeconds(o.units, road?.metres ?? distance(from!, target));
+  const t = o.mission === "attack" ? raidTimes(now, seconds) : { departsAt: now, arrivesAt: now + seconds * 1000 };
+  const departsAt = new Date(t.departsAt);
+  const arrivesAt = new Date(t.arrivesAt);
+  const [e] = await tx
+    .insert(entity)
+    .values({ kind: "crew", ownerId: p.id, ...pointAt(from!), ...routeTo(from!, target, road), departsAt, arrivesAt })
+    .returning({ id: entity.id });
+  let raidId: number | null = null;
+  if (o.mission === "attack") {
+    const [r] = await tx
+      .insert(raid)
+      .values({ attackerId: p.id, defenderId: target.ownerId!, targetId: target.id, targetKind: target.kind, lat: target.lat, lng: target.lng, crew: o.units, arrivesAt })
+      .returning({ id: raid.id });
+    raidId = r.id;
+    // Raiding ends your own new-player protection.
+    if (!p.pvpSince) await tx.update(player).set({ pvpSince: new Date(now) }).where(eq(player.id, p.id));
+  }
+  await tx.insert(crew).values({ id: e.id, mission: o.mission, phase: "outbound", fromId: from!.id, targetId: target.id, defenderId: target.ownerId === p.id ? null : target.ownerId, raidId });
+  await addUnits(tx, p.id, { crewId: e.id }, o.units);
+  await schedule(tx, "crewArrive", crewKey(e.id), arrivesAt, { crewId: e.id });
+
+  const shown = publicCrew({
+    id: e.id,
+    ownerId: p.id,
+    mission: o.mission,
+    phase: "outbound",
+    targetId: target.id,
+    lat: from!.lat,
+    lng: from!.lng,
+    toLat: target.lat,
+    toLng: target.lng,
+    route: road?.route ?? null,
+    departsAt,
+    arrivesAt,
+    units: o.units,
+  });
+  fx.push(() => toAreas([from!, target], "crewChanged", shown));
+  if (o.mission === "attack") {
+    const minutes = Math.max(1, Math.round((t.arrivesAt - now) / 60_000));
+    const what = target.kind === "storage" ? "📦 storage" : "🏢 business";
+    fx.push(() => notify(target.ownerId!, `🚨 Raid coming: ${p.nickname}`, `A crew of ${size} is gearing up to raid your ${what}. It arrives in ${minutes} min.`));
+    fx.push(() => toUser(target.ownerId!, "raidAlarm", { crewId: e.id, raidId, targetId: target.id, attacker: p.nickname, size, arrivesAt }));
+    fx.push(() => refresh(target.ownerId!));
+  }
+  return { crew: shown, seconds, raidId };
+}
+
+/** Where a crew is right now, along its route. */
+function crewNow(c: { lat: number; lng: number; toLat: number | null; toLng: number | null; route: string | null; departsAt: Date | null; arrivesAt: Date | null }, now: number): Coords {
+  const start = c.departsAt?.getTime() ?? now;
+  const end = c.arrivesAt?.getTime() ?? now;
+  if (now <= start) return { lat: c.lat, lng: c.lng };
+  const path: Path = c.route ? decodePath(c.route) : [[c.lng, c.lat], [c.toLng!, c.toLat!]];
+  const k = end > start ? (now - start) / (end - start) : 1;
+  const p = pointAlong(path, k, pathStops(path));
+  return { lat: p.lat, lng: p.lng };
+}
+
+/** Turns a crew around: it heads back to where it came from (still gearing up: its units are back at once). */
+export async function recallCrew(tx: Tx, fx: Effects, playerId: string, id: number) {
+  const p = await lockPlayer(tx, playerId);
+  const [c] = await tx
+    .select({ ...crewCols, fromId: crew.fromId, raidId: crew.raidId, defenderId: crew.defenderId })
+    .from(entity)
+    .innerJoin(crew, eq(crew.id, entity.id))
+    .where(and(eq(entity.id, id), eq(entity.ownerId, p.id)))
+    .for("update");
+  if (!c) fail("crewNotFound", 404);
+  if (c.phase !== "outbound") fail("crewAlreadyReturning");
+  const now = Date.now();
+  if (c.raidId) await tx.update(raid).set({ status: "recalled" }).where(eq(raid.id, c.raidId));
+  if (c.defenderId) {
+    const d = c.defenderId;
+    fx.push(() => notify(d, "🏳️ Raid called off", `${p.nickname} turned their crew around.`));
+    fx.push(() => toUser(d, "raidCalledOff", { raidId: c.raidId }));
+    fx.push(() => refresh(d));
+  }
+  const origin = c.fromId ? await getBuilding(tx, c.fromId) : null;
+  const units = await stackAt(tx, { crewId: c.id });
+  // Still gearing up, or the start is gone: back home now.
+  if (!origin || (c.departsAt && now <= c.departsAt.getTime())) {
+    await landUnits(tx, p.id, origin, units);
+    await endCrew(tx, fx, c);
+    return { recalled: true, home: true };
+  }
+  const here = crewNow(c, now);
+  const road = await roadRoute(here, origin);
+  const seconds = crewSeconds(units, road?.metres ?? distance(here, origin));
+  const arrivesAt = new Date(now + seconds * 1000);
+  await tx
+    .update(entity)
+    .set({ ...pointAt(here), ...routeTo(here, origin, road), departsAt: new Date(now), arrivesAt, updatedAt: new Date(now) })
+    .where(eq(entity.id, c.id));
+  await tx.update(crew).set({ phase: "returning", targetId: origin.id }).where(eq(crew.id, c.id));
+  await cancel(tx, crewKey(c.id));
+  await schedule(tx, "crewHome", homeKey(c.id), arrivesAt, { crewId: c.id });
+  const shown = publicCrew({ ...c, phase: "returning", targetId: origin.id, lat: here.lat, lng: here.lng, toLat: origin.lat, toLng: origin.lng, route: road?.route ?? null, departsAt: new Date(now), arrivesAt, units });
+  fx.push(() => toAreas([here, origin], "crewChanged", shown));
+  return { recalled: true, home: false, crew: shown };
+}
+
+async function endCrew(tx: Tx, fx: Effects, c: { id: number; lat: number; lng: number; toLat: number | null; toLng: number | null; ownerId: string | null }) {
+  await cancel(tx, crewKey(c.id));
+  await cancel(tx, homeKey(c.id));
+  await tx.delete(entity).where(eq(entity.id, c.id));
+  fx.push(() => toAreas([c, { lat: c.toLat ?? c.lat, lng: c.toLng ?? c.lng }], "crewGone", { id: c.id }));
+  if (c.ownerId) fx.push(() => refresh(c.ownerId!));
+}
+
+/** Units coming home: to the building they left from, else the workbench, else any storage. Lost if there's none. */
+async function landUnits(tx: Tx, ownerId: string, home: Building | null, units: Stack) {
+  const dest = home && home.ownerId === ownerId && isPost(home.kind) ? home : await fallbackPost(tx, ownerId);
+  if (dest) await addUnits(tx, ownerId, { buildingId: dest.id }, units);
+  return dest;
+}
+async function fallbackPost(tx: Tx, ownerId: string) {
+  const [b] = (await selectBuildings(tx)
+    .where(and(eq(entity.ownerId, ownerId), inArray(entity.kind, ["workbench", "storage"])))
+    .orderBy(sql`${entity.kind} = 'workbench' desc`, asc(entity.level))
+    .limit(1)) as Building[];
+  return b ?? null;
+}
+
+onJob("crewArrive", async (tx, fx, { crewId }) => {
+  const [c] = await tx
+    .select({ ...crewCols, fromId: crew.fromId, raidId: crew.raidId, defenderId: crew.defenderId })
+    .from(entity)
+    .innerJoin(crew, eq(crew.id, entity.id))
+    .where(eq(entity.id, crewId))
+    .for("update");
+  if (!c || c.phase !== "outbound") return;
+  const units = await stackAt(tx, { crewId: c.id });
+  const target = c.targetId ? ((await selectBuildings(tx).where(eq(entity.id, c.targetId)).for("update", { of: building })) as Building[])[0] : undefined;
+  const origin = c.fromId ? await getBuilding(tx, c.fromId) : null;
+
+  if (c.mission === "move") {
+    // Stationed where they were sent; if it's gone (or not yours any more), they go back.
+    if (target && target.ownerId === c.ownerId && isPost(target.kind)) {
+      await addUnits(tx, c.ownerId!, { buildingId: target.id }, units);
+      await endCrew(tx, fx, c);
+      fx.push(() => toAreas([target], "buildingsChanged", { ids: [target.id] }));
+      return;
+    }
+    return sendHome(tx, fx, c, units, origin, null);
+  }
+
+  // An attack whose target is gone: the crew goes home empty.
+  if (!target || !target.ownerId || target.ownerId === c.ownerId || (target.kind !== "storage" && target.kind !== "business")) {
+    if (c.raidId) await tx.update(raid).set({ status: "gone" }).where(eq(raid.id, c.raidId));
+    return sendHome(tx, fx, c, units, origin, null);
+  }
+  const result = await resolveRaid(tx, fx, c, target, units);
+  return sendHome(tx, fx, c, result.survivors, origin, result.loot);
+});
+
+/** The fight at the target, the breach and the loot. */
+async function resolveRaid(
+  tx: Tx,
+  fx: Effects,
+  c: { id: number; ownerId: string | null; raidId: number | null },
+  target: Building,
+  units: Stack,
+) {
+  const now = Date.now();
+  const attackerId = c.ownerId!;
+  const defenderId = target.ownerId!;
+  const comp = await compound(tx, target);
+  const f = fight(units, comp.garrison);
+
+  // Defenders' losses come off the target first, then the other posts inside the ring.
+  const lost = { ...f.defendersLost };
+  const order = [...comp.stacks].sort((a, b) => Number(b.buildingId === target.id) - Number(a.buildingId === target.id));
+  for (const s of order) {
+    const t = s.type as UnitType;
+    const n = Math.min(lost[t] ?? 0, s.count);
+    if (n <= 0) continue;
+    lost[t]! -= n;
+    await takeUnits(tx, { buildingId: s.buildingId! }, { [t]: n });
+  }
+  let survivors = f.attackers;
+  await tx.delete(unitStack).where(eq(unitStack.crewId, c.id));
+
+  let wall: { id: number; before: number; after: number; breached: boolean } | null = null;
+  let through = f.outcome === "won";
+  if (through && comp.enclosed && comp.weakest) {
+    // Every surviving breacher hits the weakest segment and is used up.
+    const dmg = breachDamage(survivors);
+    const before = comp.weakest.hp ?? 0;
+    const after = Math.max(0, before - dmg);
+    wall = { id: comp.weakest.id, before, after, breached: after === 0 };
+    if (dmg > 0) {
+      await tx.update(building).set({ hp: after }).where(eq(building.id, comp.weakest.id));
+      survivors = { ...survivors, breacher: 0 };
+      delete survivors.breacher;
+      const wc = await getBuilding(tx, comp.weakest.id);
+      if (wc) fx.push(() => toAreas([wc], "buildingsChanged", { ids: [wc.id] }));
+    }
+    through = wall.breached;
+  }
+
+  let taken: { name: string; count: number }[] = [];
+  let home: { name: string; count: number }[] = [];
+  let cash = { taken: 0, home: 0 };
+  if (through) {
+    if (target.kind === "storage") {
+      const stock = (await buildingStock(tx, [target.id])).map((s) => ({ name: s.name, count: Number(s.count) }));
+      const l = storageLoot(stock, stackCarry(survivors));
+      taken = l.taken;
+      home = l.home;
+      for (const t of taken) await takeFromBuilding(tx, target.id, t.name, t.count);
+    } else {
+      // Half the uncollected cash: the business's clock moves on by half of what it has banked.
+      const boosters = await activeBoosters(tx, defenderId);
+      const since = target.tickedAt.getTime();
+      const uncollected = businessIncome(target.level, since, now, boosters);
+      cash = cashLoot(uncollected);
+      const banked = Math.min(now - since, config.businessFarmLimitHourds * 3600_000);
+      await tx.update(building).set({ tickedAt: new Date(now - Math.ceil(banked / 2)) }).where(eq(building.id, target.id));
+    }
+  }
+
+  const outcome = f.outcome === "won" ? (through ? "won" : "held") : f.outcome;
+  const shieldUntil = new Date(now + RAID.shieldMs);
+  await tx.update(building).set({ shieldUntil }).where(eq(building.id, target.id));
+  const stolen = goodsValue(taken) + cash.taken;
+  if (stolen > 0) await addRaided(tx, attackerId, stolen);
+  if (outcome !== "won") await addHeld(tx, defenderId);
+  const result = {
+    fight: f,
+    garrison: comp.garrison,
+    enclosed: comp.enclosed,
+    wall,
+    taken,
+    home,
+    cash,
+    stolen,
+  };
+  if (c.raidId) await tx.update(raid).set({ status: outcome, result }).where(eq(raid.id, c.raidId));
+
+  const [a, d] = await Promise.all([getPlayer(tx, attackerId), getPlayer(tx, defenderId)]);
+  const goods = (list: { name: string; count: number }[]) => list.map((g) => `${g.count} ${itemByName.get(g.name)?.emoji ?? g.name}`).join(" ");
+  const lootLine = target.kind === "storage" ? goods(home) || "nothing" : `$${cash.home}`;
+  const lostLine = target.kind === "storage" ? goods(taken) || "nothing" : `$${cash.taken}`;
+  const summary = { raidId: c.raidId, targetId: target.id, outcome };
+  fx.push(() => toUser(attackerId, "raidDone", { ...summary, side: "attacker" }));
+  fx.push(() => toUser(defenderId, "raidDone", { ...summary, side: "defender" }));
+  const aMsg: Record<string, [string, string]> = {
+    won: ["💰 Raid won", `Your crew beat ${d?.nickname ?? "them"} and is bringing home ${lootLine}.`],
+    held: ["🧱 The wall held", `Your crew won the fight at ${d?.nickname ?? "their"} base but couldn't break the wall.`],
+    lost: ["💀 Raid lost", `${d?.nickname ?? "Their"} defenders wiped out your crew.`],
+    retreat: ["🏃 Crew retreated", `Neither side broke at ${d?.nickname ?? "their"} base. Your crew is coming back.`],
+  };
+  const dMsg: Record<string, [string, string]> = {
+    won: ["🚨 You were raided", `${a?.nickname ?? "A rival"} broke in and took ${lostLine}.`],
+    held: ["🧱 Your wall held", `${a?.nickname ?? "A rival"} beat your defenders but couldn't get through the wall.`],
+    lost: ["🛡️ Raid beaten off", `Your defenders wiped out ${a?.nickname ?? "a rival"}'s crew.`],
+    retreat: ["🛡️ Raid held off", `${a?.nickname ?? "A rival"}'s crew gave up and went home.`],
+  };
+  fx.push(() => notify(attackerId, ...aMsg[outcome]));
+  fx.push(() => notify(defenderId, ...dMsg[outcome]));
+  fx.push(() => refresh(defenderId));
+  fx.push(() => toAreas([target], "buildingsChanged", { ids: [target.id] }));
+  return { survivors, loot: { goods: home, cash: cash.home } };
+}
+
+/** Sends a crew back to its start with what it carries. No one left: it's gone. */
+async function sendHome(
+  tx: Tx,
+  fx: Effects,
+  c: { id: number; ownerId: string | null; lat: number; lng: number; toLat: number | null; toLng: number | null; mission: string },
+  units: Stack,
+  origin: Building | null,
+  loot: { goods: { name: string; count: number }[]; cash: number } | null,
+) {
+  const ownerId = c.ownerId!;
+  if (stackSize(units) === 0) return endCrew(tx, fx, c);
+  const from = { lat: c.toLat ?? c.lat, lng: c.toLng ?? c.lng };
+  const home = origin && origin.ownerId === ownerId ? origin : await fallbackPost(tx, ownerId);
+  if (!home) {
+    // Nowhere to go back to: the crew disbands where it is.
+    return endCrew(tx, fx, c);
+  }
+  await tx.delete(unitStack).where(eq(unitStack.crewId, c.id));
+  await addUnits(tx, ownerId, { crewId: c.id }, units);
+  const road = await roadRoute(from, home);
+  const now = Date.now();
+  const arrivesAt = new Date(now + crewSeconds(units, road?.metres ?? distance(from, home)) * 1000);
+  await tx
+    .update(entity)
+    .set({ ...pointAt(from), ...routeTo(from, home, road), departsAt: new Date(now), arrivesAt, updatedAt: new Date(now) })
+    .where(eq(entity.id, c.id));
+  await tx.update(crew).set({ phase: "returning", targetId: home.id, loot }).where(eq(crew.id, c.id));
+  await schedule(tx, "crewHome", homeKey(c.id), arrivesAt, { crewId: c.id });
+  const shown = publicCrew({ id: c.id, ownerId, mission: c.mission as "attack", phase: "returning", targetId: home.id, lat: from.lat, lng: from.lng, toLat: home.lat, toLng: home.lng, route: road?.route ?? null, departsAt: new Date(now), arrivesAt, units, loot: !!loot && (loot.cash > 0 || loot.goods.length > 0) });
+  fx.push(() => toAreas([from, home], "crewChanged", shown));
+  fx.push(() => refresh(ownerId));
+}
+
+onJob("crewHome", async (tx, fx, { crewId }) => {
+  const [c] = await tx
+    .select({ ...crewCols, loot: crew.loot })
+    .from(entity)
+    .innerJoin(crew, eq(crew.id, entity.id))
+    .where(eq(entity.id, crewId))
+    .for("update");
+  if (!c || c.phase !== "returning") return;
+  const ownerId = c.ownerId!;
+  const units = await stackAt(tx, { crewId: c.id });
+  const home = c.targetId ? await getBuilding(tx, c.targetId) : null;
+  const dest = await landUnits(tx, ownerId, home, units);
+  if (c.loot) {
+    if (c.loot.cash > 0) await credit(tx, ownerId, c.loot.cash);
+    // Goods land at the storage the crew left from, else your first storage, else the workbench.
+    const store = dest?.kind === "storage" || dest?.kind === "workbench" ? dest : await fallbackPost(tx, ownerId);
+    if (store) for (const g of c.loot.goods) await addToBuilding(tx, store.id, g.name, g.count);
+    if (c.loot.cash > 0 || c.loot.goods.length) {
+      const goods = c.loot.goods.map((g) => `${g.count} ${itemByName.get(g.name)?.emoji ?? g.name}`).join(" ");
+      fx.push(() => notify(ownerId, "🏠 Crew home", `Unloaded ${[goods, c.loot!.cash ? `$${c.loot!.cash}` : ""].filter(Boolean).join(" and ")}.`));
+    }
+  }
+  await endCrew(tx, fx, c);
+});
+
+// ---- Map and lists --------------------------------------------------------------------
+
+const crewCols = {
+  id: entity.id,
+  ownerId: entity.ownerId,
+  mission: crew.mission,
+  phase: crew.phase,
+  targetId: crew.targetId,
+  lat: entity.lat,
+  lng: entity.lng,
+  toLat: entity.toLat,
+  toLng: entity.toLng,
+  route: entity.route,
+  departsAt: entity.departsAt,
+  arrivesAt: entity.arrivesAt,
+};
+
+type CrewView = {
+  id: number;
+  ownerId: string | null;
+  mission: "attack" | "move";
+  phase: "outbound" | "returning";
+  targetId: number | null;
+  lat: number;
+  lng: number;
+  toLat: number | null;
+  toLng: number | null;
+  route: string | null;
+  departsAt: Date | null;
+  arrivesAt: Date | null;
+  units?: Stack;
+  loot?: boolean;
+};
+export const publicCrew = (c: CrewView) => ({
+  id: c.id,
+  ownerId: c.ownerId,
+  mission: c.mission,
+  phase: c.phase,
+  targetId: c.targetId,
+  from: { lat: c.lat, lng: c.lng },
+  to: { lat: c.toLat!, lng: c.toLng! },
+  route: c.route,
+  /** Sets off then (an attack crew gears up at the start until this time). */
+  startedAt: c.departsAt!,
+  arrivesAt: c.arrivesAt!,
+  /** Others see the head count; the make-up is the owner's (scouting comes later). */
+  size: stackSize(c.units ?? {}),
+  units: c.units ?? {},
+  loot: c.loot ?? false,
+});
+
+/** Crews whose route crosses the view; rivals see only how many. */
+export async function crewsInView(q: Q, viewerId: string, b: Bounds) {
+  const rows = await q
+    .select({ ...crewCols, nickname: player.nickname })
+    .from(entity)
+    .innerJoin(crew, eq(crew.id, entity.id))
+    .leftJoin(player, eq(player.id, entity.ownerId))
+    .where(and(eq(entity.kind, "crew"), gt(entity.arrivesAt, new Date()), routeInBox(b)))
+    .limit(500);
+  const stacks = rows.length
+    ? await q.select({ crewId: unitStack.crewId, type: unitStack.type, count: unitStack.count }).from(unitStack).where(inArray(unitStack.crewId, rows.map((r) => r.id)))
+    : [];
+  return rows.map((r) => {
+    const units = toStack(stacks.filter((s) => s.crewId === r.id));
+    const shown = publicCrew({ ...r, units });
+    return { ...shown, nickname: r.nickname, units: r.ownerId === viewerId ? shown.units : {} };
+  });
+}
+
+/** Everything the army screens need in one call: units per building, crews out, raids, limits. */
+export async function army(q: Q, playerId: string) {
+  const now = Date.now();
+  const since = new Date(now - DAY_MS);
+  const [p, on, posts, stacks, crews, crewStacks, raids, [today], workbench, incoming] = await Promise.all([
+    getPlayer(q, playerId),
+    pvpEnabled(playerId),
+    selectBuildings(q).where(and(eq(entity.ownerId, playerId), inArray(entity.kind, [...POSTS]))),
+    q.select({ buildingId: unitStack.buildingId, type: unitStack.type, count: unitStack.count }).from(unitStack).where(and(eq(unitStack.ownerId, playerId), isNotNull(unitStack.buildingId))),
+    q.select(crewCols).from(entity).innerJoin(crew, eq(crew.id, entity.id)).where(eq(entity.ownerId, playerId)),
+    q.select({ crewId: unitStack.crewId, type: unitStack.type, count: unitStack.count }).from(unitStack).where(and(eq(unitStack.ownerId, playerId), isNotNull(unitStack.crewId))),
+    raidHistory(q, playerId),
+    q.select({ n: count() }).from(raid).where(and(eq(raid.attackerId, playerId), gt(raid.launchedAt, since))),
+    q.select({ id: entity.id }).from(entity).where(and(eq(entity.ownerId, playerId), eq(entity.kind, "workbench"))).limit(1),
+    q
+      .select({ raidId: raid.id, crewId: crew.id, targetId: raid.targetId, attacker: player.nickname, crew: raid.crew, arrivesAt: raid.arrivesAt })
+      .from(raid)
+      .innerJoin(crew, eq(crew.raidId, raid.id))
+      .innerJoin(player, eq(player.id, raid.attackerId))
+      .where(and(eq(raid.defenderId, playerId), eq(raid.status, "coming"), eq(crew.phase, "outbound"))),
+  ]);
+  const units = (posts as Building[])
+    .map((b) => ({ id: b.id, kind: b.kind, level: b.level, lat: b.lat, lng: b.lng, units: toStack(stacks.filter((s) => s.buildingId === b.id)) }))
+    .filter((b) => b.kind === "workbench" || stackSize(b.units) > 0);
+  const protectedUntil = p && isProtected(p, now) ? new Date(p.createdAt.getTime() + RAID.newPlayerMs) : null;
+  return {
+    pvp: on,
+    workbenchId: workbench[0]?.id ?? null,
+    posts: units,
+    crews: crews.map((c) => publicCrew({ ...c, units: toStack(crewStacks.filter((s) => s.crewId === c.id)) })),
+    raids,
+    raidsLeft: Math.max(0, RAID.perDay - today.n),
+    /** Raids on their way to you. */
+    incoming: incoming.map((r) => ({ ...r, size: stackSize(r.crew as Stack) })),
+    protectedUntil,
+  };
+}
+
+/** Your last raids, both ways. */
+export async function raidHistory(q: Q, playerId: string) {
+  const rows = await q
+    .select({
+      id: raid.id,
+      attackerId: raid.attackerId,
+      defenderId: raid.defenderId,
+      targetId: raid.targetId,
+      targetKind: raid.targetKind,
+      status: raid.status,
+      crew: raid.crew,
+      launchedAt: raid.launchedAt,
+      arrivesAt: raid.arrivesAt,
+      stolen: sql<number>`coalesce((${raid.result}->>'stolen')::bigint, 0)`.mapWith(Number),
+    })
+    .from(raid)
+    .where(or(eq(raid.attackerId, playerId), eq(raid.defenderId, playerId)))
+    .orderBy(desc(raid.launchedAt))
+    .limit(30);
+  const ids = [...new Set(rows.flatMap((r) => [r.attackerId, r.defenderId]))];
+  const people = ids.length ? await q.select(publicOwner).from(player).where(inArray(player.id, ids)) : [];
+  const who = (id: string) => people.find((p) => p.id === id) ?? null;
+  return rows.map((r) => ({ ...r, attacker: who(r.attackerId), defender: who(r.defenderId), side: r.attackerId === playerId ? "attacker" : "defender" }));
+}
+
+/** One raid with its fight, for the replay. Only the two sides can see it. */
+export async function getRaid(q: Q, playerId: string, id: number) {
+  const [r] = await q.select().from(raid).where(eq(raid.id, id));
+  if (!r || (r.attackerId !== playerId && r.defenderId !== playerId)) fail("raidNotFound", 404);
+  const people = await q.select(publicOwner).from(player).where(inArray(player.id, [r!.attackerId, r!.defenderId]));
+  return { ...r!, attacker: people.find((p) => p.id === r!.attackerId) ?? null, defender: people.find((p) => p.id === r!.defenderId) ?? null };
+}
+
+// ---- Upkeep ---------------------------------------------------------------------------
+
+/**
+ * Once a day every unit eats UPKEEP.perUnit wheat from its owner's storages.
+ * Short of wheat, what there is gets eaten and a share of the units at home desert.
+ */
+export async function runUpkeep(tx: Tx, fx: Effects) {
+  const owners = await tx
+    .select({ ownerId: unitStack.ownerId, n: sql<number>`sum(${unitStack.count})::int` })
+    .from(unitStack)
+    .groupBy(unitStack.ownerId);
+  for (const o of owners) {
+    const need = o.n * UPKEEP.perUnit;
+    if (need <= 0) continue;
+    const have = Number((await storageTotals(tx, o.ownerId)).get(UPKEEP.name) ?? 0n);
+    if (have >= need) {
+      await takeFromStorages(tx, o.ownerId, UPKEEP.name, need);
+      continue;
+    }
+    if (have > 0) await takeFromStorages(tx, o.ownerId, UPKEEP.name, have);
+    const home = await tx
+      .select()
+      .from(unitStack)
+      .where(and(eq(unitStack.ownerId, o.ownerId), isNotNull(unitStack.buildingId)))
+      .for("update");
+    let gone = 0;
+    for (const s of home) {
+      const n = Math.ceil(s.count * UPKEEP.desert);
+      gone += n;
+      await tx.update(unitStack).set({ count: s.count - n }).where(eq(unitStack.id, s.id));
+    }
+    await tx.delete(unitStack).where(and(eq(unitStack.ownerId, o.ownerId), sql`${unitStack.count} <= 0`));
+    if (gone > 0) fx.push(() => notify(o.ownerId, "🌾 Your units are hungry", `${gone} left without ${need - have} more 🌾. Keep wheat in your storages.`));
+    fx.push(() => refresh(o.ownerId));
+  }
+}
+
+onJob("pvpUpkeep", async (tx, fx) => {
+  await runUpkeep(tx, fx);
+  return new Date(Date.now() + DAY_MS);
+});
+
+export async function ensureUpkeepJob(tx: Tx) {
+  await tx
+    .insert(job)
+    .values({ kind: "pvpUpkeep", key: "pvp:upkeep", runAt: new Date(Date.now() + DAY_MS) })
+    .onConflictDoNothing({ target: job.key });
+}
+
+/** A building can't be removed while units are stationed in it. */
+export async function assertNoUnits(q: Q, buildingId: number) {
+  const [s] = await q.select({ id: unitStack.id }).from(unitStack).where(and(eq(unitStack.buildingId, buildingId), gt(unitStack.count, 0))).limit(1);
+  if (s) fail("unitsStationed");
+}
+

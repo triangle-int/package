@@ -1,10 +1,10 @@
 <script lang="ts">
-	import { boostedCost, businessBuildCost, canBuildSatellite, config, maxUpgraders, maxStorages, UPGRADE_RATIO, ruinCellOf, GAS_STATION_COST, GAS_REACH_M, gasPercent } from '@package/game';
+	import { boostedCost, businessBuildCost, canBuildSatellite, config, maxUpgraders, maxStorages, UPGRADE_RATIO, ruinCellOf, GAS_STATION_COST, GAS_REACH_M, gasPercent, WORKBENCH, WALLS } from '@package/game';
 	import { sfx } from '#lib/sfx.ts';
 	import { get, post } from '#lib/api.ts';
 	import { game } from '#lib/game.svelte.ts';
 	import { buildingImage } from '#lib/images.ts';
-	import { num } from '#lib/format.ts';
+	import { emoji, num } from '#lib/format.ts';
 	import type { Building } from '#lib/types.ts';
 	import Sheet from '../Sheet.svelte';
 
@@ -35,7 +35,9 @@
 	const level = $derived(game.me?.level ?? 0);
 	const cost = (n: number) => boostedCost(game.boosters, n);
 
-	type Option = { path: string; body?: object; title: string; icon: string; emoji?: string; price: number; note: string; ok: boolean };
+	// `goods`: built from goods in your storages instead of money (walls).
+	type Option = { path: string; body?: object; title: string; icon: string; emoji?: string; price: number; goods?: { name: string; count: number }; note: string; ok: boolean };
+	const stored = (name: string) => (game.me?.inventory.storages ?? []).reduce((n, st) => n + (st.items.find((i) => i.name === name)?.count ?? 0), 0);
 	const options = $derived<Option[]>([
 		{
 			path: 'business',
@@ -84,7 +86,30 @@
 			price: cost(GAS_STATION_COST),
 			note: `Build it by a road. Every truck passing within ${GAS_REACH_M} m drives ${gasPercent(1)}% faster. Stations stack.`,
 			ok: true
-		}
+		},
+		...(game.me?.pvp
+			? [
+					{
+						path: 'workbench',
+						title: 'Workbench',
+						icon: '',
+						emoji: '🛠️',
+						price: cost(WORKBENCH.cost),
+						note: count('workbench') ? 'You have one already.' : 'Makes raiders and guards from goods your trucks bring. One per player.',
+						ok: count('workbench') === 0
+					},
+					{
+						path: 'wall',
+						title: 'Wall',
+						icon: '',
+						emoji: '🧱',
+						price: 0,
+						goods: WALLS[0].cost,
+						note: `Build next to your buildings. Walls on touching cells link up; close a ring and raiders must break through. Costs ${emoji(WALLS[0].cost.name)} ${WALLS[0].cost.count} from your storages.`,
+						ok: stored(WALLS[0].cost.name) >= WALLS[0].cost.count
+					}
+				]
+			: [])
 	]);
 
 	// Building in a ruin of 2021: the first business here gets its salvage.
@@ -103,14 +128,14 @@
 		const b = await game.act(
 			post<Building & { salvage?: number }>(`/api/buildings/${o.path}`, { ...at, ...o.body }),
 			`${o.title} built`,
-			o.path === 'satellite' ? 'satellite' : 'cash'
+			o.path === 'satellite' ? 'satellite' : o.goods ? 'click' : 'cash'
 		);
 		busy = false;
 		if (b?.salvage) game.toast(`🏚️ You rebuilt a ruin of 2021: +$${num(b.salvage)} salvage`, 'good');
 		if (b) {
 			game.close();
 			game.loadMap().catch(() => {});
-			if (b.kind === 'upgrader') game.open({ kind: 'building', id: b.id, type: 'upgrader' });
+			if (b.kind === 'upgrader' || b.kind === 'workbench') game.open({ kind: 'building', id: b.id, type: b.kind });
 		}
 	}
 </script>
@@ -131,7 +156,7 @@
 				>
 					{#if o.emoji}<span class="emoji">{o.emoji}</span>{:else}<img src={buildingImage(o.icon)} alt="" />{/if}
 					<b>{o.title}</b>
-					<span class="price">${num(o.price)}</span>
+					<span class="price">{o.goods ? `${emoji(o.goods.name)} ${num(o.goods.count)}` : `$${num(o.price)}`}</span>
 				</button>
 			{/each}
 		</div>
@@ -148,7 +173,7 @@
 					data-tut={`build-go-${sel.title.toLowerCase()}`}
 					onclick={() => build(sel)}
 				>
-					{#if !sel.ok}Not available{:else if money < sel.price}Need ${num(sel.price)}{:else}Build ${num(sel.price)}{/if}
+					{#if sel.goods}{sel.ok ? `Build ${emoji(sel.goods.name)} ${num(sel.goods.count)}` : `Need ${emoji(sel.goods.name)} ${num(sel.goods.count)}`}{:else if !sel.ok}Not available{:else if money < sel.price}Need ${num(sel.price)}{:else}Build ${num(sel.price)}{/if}
 				</button>
 			</div>
 		{/if}

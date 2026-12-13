@@ -236,7 +236,7 @@ export async function trucksInView(q: Q, b: Bounds) {
 /** Where a player can send from and to: their caves, upgraders and storages, markets within reach of one, and markets holding their goods. */
 export async function deliveryTargets(q: Q, playerId: string) {
   const own = (await selectBuildings(q).where(
-    and(eq(entity.ownerId, playerId), inArray(entity.kind, ["cave", "upgrader", "storage"])),
+    and(eq(entity.ownerId, playerId), inArray(entity.kind, ["cave", "upgrader", "storage", "workbench"])),
   )) as Building[];
   const markets = (await selectBuildings(q).where(
     and(
@@ -247,7 +247,7 @@ export async function deliveryTargets(q: Q, playerId: string) {
     ),
   )) as Building[];
   return {
-    starts: [...own, ...markets],
-    destinations: [...own.filter((b) => b.kind === "storage" || b.kind === "upgrader"), ...markets],
+    starts: [...own.filter((b) => b.kind !== "workbench"), ...markets],
+    destinations: [...own.filter((b) => b.kind === "storage" || b.kind === "upgrader" || b.kind === "workbench"), ...markets],
   };
 }

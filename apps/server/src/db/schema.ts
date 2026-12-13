@@ -50,6 +50,8 @@ export const player = pgTable(
     tutorial: text("tutorial"),
     /** Game notifications as Telegram bot messages (Telegram accounts only). */
     telegramNotify: boolean("telegram_notify").notNull().default(true),
+    /** First raid launched: it ends new-player protection early. */
+    pvpSince: ts("pvp_since"),
     createdAt: ts("created_at").notNull().defaultNow(),
   },
   (t) => [uniqueIndex("player_nickname_idx").on(sql`lower(${t.nickname})`)],
@@ -76,7 +78,7 @@ export const booster = pgTable(
   (t) => [uniqueIndex("booster_player_type_idx").on(t.playerId, t.type)],
 ).enableRLS();
 
-export const STATIC_KINDS = ["business", "upgrader", "cave", "storage", "satellite", "market", "gas_station"] as const;
+export const STATIC_KINDS = ["business", "upgrader", "cave", "storage", "satellite", "market", "gas_station", "workbench", "wall"] as const;
 /**
  * The partial-index predicate for one-building-per-cell; ON CONFLICT clauses must repeat it.
  * It still names the removed "factory" and "workshop" kinds: the server still running during a
@@ -84,8 +86,8 @@ export const STATIC_KINDS = ["business", "upgrader", "cave", "storage", "satelli
  * finds the index. No rows of those kinds are left, so they do no harm.
  */
 export const STATIC_KINDS_SQL = sql.raw(`kind in (${[...STATIC_KINDS, "factory", "workshop"].map((k) => `'${k}'`).join(", ")})`);
-/** "taxi": one you ordered, driving to pick you up (see travel.ts). */
-export type EntityKind = (typeof STATIC_KINDS)[number] | "truck" | "player" | "taxi";
+/** "taxi": one you ordered, driving to pick you up (see travel.ts). "crew": units on the road (see pvp.ts). */
+export type EntityKind = (typeof STATIC_KINDS)[number] | "truck" | "player" | "taxi" | "crew";
 
 /**
  * Everything on the map, in one table: buildings, markets, trucks, players
@@ -157,6 +159,10 @@ export const building = pgTable("building", {
   reserve: money("reserve"),
   paidAt: ts("paid_at").notNull().defaultNow(),
   turnedOffAt: ts("turned_off_at").notNull().defaultNow(),
+  /** Wall: hit points left (0 = breached, a gap in the ring until repaired). */
+  hp: integer("hp"),
+  /** Storage, business: can't be raided again until then. */
+  shieldUntil: ts("shield_until"),
 }).enableRLS();
 
 /**
@@ -570,12 +576,18 @@ export const seasonScore = pgTable(
     wins: integer("wins").notNull().default(0),
     /** Experience earned this season. */
     growth: money("growth").notNull().default(sql`0`),
+    /** Dollars stolen in raids (goods at State prices plus cash). */
+    raided: money("raided").notNull().default(sql`0`),
+    /** Raids held: the attackers lost, retreated or the wall stood. */
+    held: integer("held").notNull().default(0),
     updatedAt: ts("updated_at").notNull().defaultNow(),
   },
   (t) => [
     primaryKey({ columns: [t.season, t.playerId] }),
     index("season_points_idx").on(t.season, t.points),
     index("season_growth_idx").on(t.season, t.growth),
+    index("season_raided_idx").on(t.season, t.raided),
+    index("season_held_idx").on(t.season, t.held),
   ],
 ).enableRLS();
 
@@ -593,4 +605,97 @@ export const seasonPrize = pgTable(
     gems: integer("gems").notNull(),
   },
   (t) => [primaryKey({ columns: [t.season, t.board, t.place] }), index("season_prize_player_idx").on(t.playerId)],
+).enableRLS();
+
+// ---- PvP: crews, raids and defense (see game/pvp.ts) ----------------------------------
+
+/**
+ * Units a player has, counted per place: stationed at a building (`buildingId`)
+ * or out on the road in a crew (`crewId`). Exactly one of the two is set.
+ */
+export const unitStack = pgTable(
+  "unit_stack",
+  {
+    id: serial("id").primaryKey(),
+    ownerId: uuid("owner_id")
+      .notNull()
+      .references(() => player.id, { onDelete: "cascade" }),
+    buildingId: bigint("building_id", { mode: "number" }).references(() => entity.id, { onDelete: "cascade" }),
+    crewId: bigint("crew_id", { mode: "number" }).references(() => entity.id, { onDelete: "cascade" }),
+    type: text("type").notNull(),
+    count: integer("count").notNull(),
+  },
+  (t) => [
+    uniqueIndex("unit_stack_building_idx").on(t.buildingId, t.type).where(sql`building_id is not null`),
+    uniqueIndex("unit_stack_crew_idx").on(t.crewId, t.type).where(sql`crew_id is not null`),
+    index("unit_stack_owner_idx").on(t.ownerId),
+  ],
+).enableRLS();
+
+/** A batch of units being made at a workbench; it lands there at `doneAt`. */
+export const unitCraft = pgTable(
+  "unit_craft",
+  {
+    id: serial("id").primaryKey(),
+    workbenchId: bigint("workbench_id", { mode: "number" })
+      .notNull()
+      .references(() => entity.id, { onDelete: "cascade" }),
+    ownerId: uuid("owner_id")
+      .notNull()
+      .references(() => player.id, { onDelete: "cascade" }),
+    type: text("type").notNull(),
+    count: integer("count").notNull(),
+    startsAt: ts("starts_at").notNull(),
+    doneAt: ts("done_at").notNull(),
+  },
+  (t) => [index("unit_craft_workbench_idx").on(t.workbenchId, t.doneAt)],
+).enableRLS();
+
+/**
+ * A crew on the road. Position, route and timing are on its `entity` row (kind
+ * "crew"); its units are `unit_stack` rows with its id. An attack crew gears up
+ * at its building until `entity.departs_at`, fights at `arrives_at`, then
+ * drives home with the loot.
+ */
+export const crew = pgTable(
+  "crew",
+  {
+    id: bigint("id", { mode: "number" })
+      .primaryKey()
+      .references(() => entity.id, { onDelete: "cascade" }),
+    mission: text("mission").$type<"attack" | "move">().notNull(),
+    phase: text("phase").$type<"outbound" | "returning">().notNull(),
+    fromId: bigint("from_id", { mode: "number" }).references(() => entity.id, { onDelete: "set null" }),
+    targetId: bigint("target_id", { mode: "number" }).references(() => entity.id, { onDelete: "set null" }),
+    defenderId: uuid("defender_id").references(() => player.id, { onDelete: "set null" }),
+    raidId: integer("raid_id"),
+    /** Goods and cash on the way home. */
+    loot: jsonb("loot").$type<{ goods: { name: string; count: number }[]; cash: number }>(),
+  },
+  (t) => [index("crew_target_idx").on(t.targetId), index("crew_defender_idx").on(t.defenderId)],
+).enableRLS();
+
+/** Every raid launched, with its outcome: the daily limits, the history and the replay. */
+export const raid = pgTable(
+  "raid",
+  {
+    id: serial("id").primaryKey(),
+    attackerId: uuid("attacker_id")
+      .notNull()
+      .references(() => player.id, { onDelete: "cascade" }),
+    defenderId: uuid("defender_id")
+      .notNull()
+      .references(() => player.id, { onDelete: "cascade" }),
+    targetId: bigint("target_id", { mode: "number" }).references(() => entity.id, { onDelete: "set null" }),
+    targetKind: text("target_kind").notNull(),
+    lat: doublePrecision("lat").notNull(),
+    lng: doublePrecision("lng").notNull(),
+    crew: jsonb("crew").$type<Record<string, number>>().notNull(),
+    status: text("status").$type<"coming" | "won" | "lost" | "retreat" | "held" | "recalled" | "gone">().notNull().default("coming"),
+    /** The fight, the wall and the loot, for the replay. */
+    result: jsonb("result").$type<Record<string, unknown>>(),
+    launchedAt: ts("launched_at").notNull().defaultNow(),
+    arrivesAt: ts("arrives_at").notNull(),
+  },
+  (t) => [index("raid_attacker_idx").on(t.attackerId, t.launchedAt), index("raid_defender_idx").on(t.defenderId, t.launchedAt)],
 ).enableRLS();

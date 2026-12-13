@@ -12,6 +12,7 @@
 	import { duration, itemLabel, num } from '#lib/format.ts';
 	import type { Building, Owner } from '#lib/types.ts';
 	import Sheet from '../Sheet.svelte';
+	import DefenseBlock from '../pvp/DefenseBlock.svelte';
 	import ItemRow from '../ItemRow.svelte';
 	import Demolish from './Demolish.svelte';
 	import { tutorial } from '#lib/tutorial.svelte.ts';
@@ -105,6 +106,7 @@
 			</div>
 		{/if}
 	{/if}
+	<DefenseBlock {id} />
 </Sheet>
 
 <style>

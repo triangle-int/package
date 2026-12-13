@@ -48,6 +48,7 @@ import { live } from "./live";
 import { rebuildRuin } from "./ruins";
 import { abandonCave } from "./caves";
 import { roadNear } from "./router";
+import { assertNoUnits } from "./pvp";
 export { lockBuilding, type Building };
 
 const countOwned = async (q: Q, ownerId: string, kind: BuildingKind) =>
@@ -75,7 +76,7 @@ async function insertBuilding(
 }
 
 /** Checks reach, charges the (boosted) cost and places a player's building. */
-async function place(
+export async function place(
   tx: Tx,
   fx: Effects,
   p: Player,
@@ -92,7 +93,7 @@ async function place(
   await charge(tx, p, boostedCost(await activeBoosters(tx, p.id), cost));
   const b = (await insertBuilding(tx, at, { ...e, ownerId: p.id }, details)) ?? fail("cellTaken");
   fx.push(() => toAreas([b], "buildingsChanged", { ids: [b.id] }));
-  if (e.kind !== "gas_station") fx.push(() => live.built(b, p.nickname));
+  if (e.kind !== "gas_station" && e.kind !== "wall" && e.kind !== "workbench") fx.push(() => live.built(b, p.nickname));
   return b;
 }
 
@@ -166,6 +167,7 @@ export async function removeBuilding(tx: Tx, fx: Effects, playerId: string, id: 
   const b = await lockBuilding(tx, id, p.id);
   const [incoming] = await tx.select({ id: truck.id }).from(truck).where(eq(truck.toId, b.id)).limit(1);
   if (incoming) fail("truckGoingToThisBuilding");
+  await assertNoUnits(tx, b.id);
   if (b.kind === "upgrader" || b.kind === "cave") await giveExperience(tx, p, -config.expForFactory, fx);
   if (b.kind === "business") await giveExperience(tx, p, -businessTotalExp(b.level), fx);
   // Nobody builds caves: giving one up hands it back to the map.
@@ -196,6 +198,8 @@ export async function buildingsInView(q: Q, b: Bounds) {
       resource: building.resource,
       upgrade1: building.upgrade1,
       tickedAt: building.tickedAt,
+      hp: building.hp,
+      shieldUntil: building.shieldUntil,
       owner: publicOwner,
     })
     .from(entity)

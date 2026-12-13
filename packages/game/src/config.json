@@ -467,6 +467,70 @@
       "emoji": "🥮",
       "group": 5,
       "level": 8
+    },
+    {
+      "name": "gloves",
+      "type": "resource",
+      "color": "8C7A5B",
+      "emoji": "🧤",
+      "group": 6,
+      "level": 1
+    },
+    {
+      "name": "backpack",
+      "type": "resource",
+      "color": "857252",
+      "emoji": "🎒",
+      "group": 6,
+      "level": 2
+    },
+    {
+      "name": "vest",
+      "type": "resource",
+      "color": "7E6A49",
+      "emoji": "🦺",
+      "group": 6,
+      "level": 3
+    },
+    {
+      "name": "helmet",
+      "type": "resource",
+      "color": "776240",
+      "emoji": "⛑️",
+      "group": 6,
+      "level": 4
+    },
+    {
+      "name": "shield",
+      "type": "resource",
+      "color": "705A37",
+      "emoji": "🛡️",
+      "group": 6,
+      "level": 5
+    },
+    {
+      "name": "water_gun",
+      "type": "resource",
+      "color": "69522E",
+      "emoji": "🔫",
+      "group": 6,
+      "level": 6
+    },
+    {
+      "name": "bomb",
+      "type": "resource",
+      "color": "624A25",
+      "emoji": "💣",
+      "group": 6,
+      "level": 7
+    },
+    {
+      "name": "rocket",
+      "type": "resource",
+      "color": "5B421C",
+      "emoji": "🚀",
+      "group": 6,
+      "level": 8
     }
   ],
   "avatars": [

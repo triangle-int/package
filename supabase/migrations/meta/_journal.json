@@ -204,6 +204,13 @@
       "when": 1796825023352,
       "tag": "20261209140343_buy_offers",
       "breakpoints": true
+    },
+    {
+      "idx": 29,
+      "version": "7",
+      "when": 1797121434597,
+      "tag": "20261213002354_pvp",
+      "breakpoints": true
     }
   ]
 }

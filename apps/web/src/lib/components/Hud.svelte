@@ -115,6 +115,17 @@
 	</button>
 {/if}
 
+{#if game.alarms.length && !game.panel && !game.landed}
+	{@const a = game.alarms.reduce((x, y) => (y.arrivesAt < x.arrivesAt ? y : x))}
+	<button class="landed glass alarm" onclick={() => game.open({ kind: 'raid', id: a.raidId })}>
+		<span class="ava siren">🚨</span>
+		<span class="who">
+			<b>Raid coming from {a.attacker}</b>
+			<small>{a.size} raiders arrive in {duration(Math.max(0, (a.arrivesAt - game.now) / 1000))}. Tap to get ready.</small>
+		</span>
+	</button>
+{/if}
+
 {#if !game.connected}
 	<div class="offline glass"><i></i>Reconnecting...</div>
 {/if}
@@ -323,6 +334,20 @@
 		display: grid;
 		place-items: center;
 		z-index: 5;
+	}
+	.alarm {
+		border: 1px solid var(--c-red, #e5484d);
+	}
+	.siren {
+		display: grid;
+		place-items: center;
+		font-size: 22px;
+		animation: blink 1s steps(2) infinite;
+	}
+	@keyframes blink {
+		50% {
+			opacity: 0.4;
+		}
 	}
 	.landed {
 		position: fixed;
