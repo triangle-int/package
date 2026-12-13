@@ -1,9 +1,11 @@
 import { and, eq, inArray, isNotNull, sql } from "drizzle-orm";
-import { CLASH, UNITS, UNIT_TYPES, distance, groupAttack, healStep, inContact, takeHits, type Coords, type Stack } from "@package/game";
+import { CLASH, RAID, UNITS, UNIT_TYPES, itemByName, distance, groupAttack, healStep, inContact, takeHits, type Coords, type Stack } from "@package/game";
 import type { Tx } from "../db";
 import { crew, entity, player, raid, unit } from "../db/schema";
 import { notify, toAreas, toUser } from "./events";
-import { crewCols, crewNow, endCrew, publicCrew, toStack } from "./pvp";
+import { addToBuilding } from "./inventory";
+import { credit } from "./player";
+import { crewCols, crewNow, endCrew, fallbackPost, publicCrew, toStack } from "./pvp";
 import { refresh } from "./sync";
 import type { Effects } from "./tx";
 
@@ -21,7 +23,7 @@ type Group = {
   at: Coords;
   post: boolean;
   /** The crew entity, for groups in the open or on the move. */
-  crew?: Parameters<typeof publicCrew>[0] & { raidId: number | null; defenderId: string | null };
+  crew?: Parameters<typeof publicCrew>[0] & { raidId: number | null; defenderId: string | null; carried: { goods: { name: string; count: number }[]; cash: number } | null };
   buildingId?: number;
 };
 
@@ -79,7 +81,7 @@ export async function advanceClashes(tx: Tx, fx: Effects, dtMs: number, now = Da
 /** Every group with units: the crews where they are now, and the buildings with units stationed. */
 async function loadGroups(tx: Tx, now: number) {
   const crews = await tx
-    .select({ ...crewCols, raidId: crew.raidId, defenderId: crew.defenderId })
+    .select({ ...crewCols, raidId: crew.raidId, defenderId: crew.defenderId, carried: crew.loot })
     .from(entity)
     .innerJoin(crew, eq(crew.id, entity.id))
     .where(and(eq(entity.kind, "crew"), sql`exists (select 1 from ${unit} where ${unit.crewId} = ${entity.id})`));
@@ -125,12 +127,16 @@ export async function clashRound(tx: Tx, fx: Effects, now = Date.now()) {
   }
 
   const damage = new Map<string, number>();
+  /** Who hit each group how hard, for the loot of a crew that falls. */
+  const blows = new Map<string, Map<string, number>>();
   const hits: { from: Coords; to: Coords }[] = [];
   for (const [k, t] of targets) {
     const g = byKey.get(k)!;
     const blow = groupAttack((unitsOf.get(k) ?? []).map((u) => u.type), g.post);
     if (blow <= 0) continue;
     damage.set(t.key, (damage.get(t.key) ?? 0) + blow);
+    const by = blows.get(t.key) ?? blows.set(t.key, new Map()).get(t.key)!;
+    by.set(g.ownerId, (by.get(g.ownerId) ?? 0) + blow);
     hits.push({ from: g.at, to: t.at });
   }
 
@@ -196,10 +202,14 @@ export async function clashRound(tx: Tx, fx: Effects, now = Date.now()) {
           fx.push(() => refresh(d));
         }
       }
+      if (c.carried && (c.carried.cash > 0 || c.carried.goods.length)) {
+        const [killer] = [...(blows.get(k) ?? [])].sort((x, y) => y[1] - x[1])[0] ?? [];
+        if (killer) await dropLoot(tx, fx, killer, c.carried);
+      }
       await endCrew(tx, fx, c);
       continue;
     }
-    const shown = { ...publicCrew({ ...c, units: after.units }), hp: after.hp };
+    const shown = { ...publicCrew({ ...c, units: after.units, loot: !!c.carried }), hp: after.hp };
     fx.push(() => toAreas([g.at], "crewChanged", shown));
   }
   fx.push(() => toAreas(hits.flatMap((h) => [h.from, h.to]), "unitsHit", { hits, posts, dead: dead.length }));
@@ -207,6 +217,17 @@ export async function clashRound(tx: Tx, fx: Effects, now = Date.now()) {
 
   await alertNewFights(tx, fx, [...targets].map(([k, t]) => [byKey.get(k)!, t] as const), now);
   return fought;
+}
+
+/** The killer of a crew carrying loot takes its share of it, to their workbench or a storage. */
+async function dropLoot(tx: Tx, fx: Effects, killerId: string, loot: { goods: { name: string; count: number }[]; cash: number }) {
+  const cash = Math.floor(loot.cash * RAID.killerLoot);
+  const goods = loot.goods.map((g) => ({ name: g.name, count: Math.floor(g.count * RAID.killerLoot) })).filter((g) => g.count > 0);
+  if (cash > 0) await credit(tx, killerId, cash);
+  const store = goods.length ? await fallbackPost(tx, killerId) : null;
+  if (store) for (const g of goods) await addToBuilding(tx, store.id, g.name, g.count);
+  const got = [store ? goods.map((g) => `${g.count} ${itemByName.get(g.name)?.emoji ?? g.name}`).join(" ") : "", cash ? `$${cash}` : ""].filter(Boolean).join(" and ");
+  if (got) fx.push(() => notify(killerId, "💰 Loot taken", `Your units wiped out a raid crew and took ${got}.`));
 }
 
 /** Tells both players when their units start fighting each other (once in a while per pair). */

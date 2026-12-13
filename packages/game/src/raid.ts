@@ -242,7 +242,13 @@ export const RAID = {
 	/** Idle groups this close together merge into one. */
 	mergeM: 40,
 	/** Defense range of units standing in the open (around a post it's guardRadiusM). */
-	openRangeM: 60
+	openRangeM: 60,
+	/** A crew at the gate fights the defenders this long at most, then goes home. */
+	siegeMs: 5 * 60_000,
+	/** How often a crew at the gate checks whether the defenders have fallen. */
+	siegeCheckMs: 6_000,
+	/** Share of a wiped-out crew's loot that its killer takes. */
+	killerLoot: 0.5
 } as const;
 
 /** Wheat each unit eats a day. */
