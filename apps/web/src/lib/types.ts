@@ -115,7 +115,7 @@ export type BoardRow = { id: string; nickname: string; avatar: string; level: nu
 export type Leaderboard = {
 	season: string;
 	endsAt: string;
-	board: 'orders' | 'growth';
+	board: 'orders' | 'growth' | 'raids' | 'defense';
 	rows: BoardRow[];
 	me: { place: number; score: number; wins: number } | null;
 	prizes: number[];
