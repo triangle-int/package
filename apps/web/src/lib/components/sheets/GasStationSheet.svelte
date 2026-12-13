@@ -27,7 +27,7 @@
 	const mine = $derived(!!s && s.owner?.id === game.me?.id);
 </script>
 
-<Sheet title="⛽ Gas station">
+<Sheet title="Gas station">
 	{#if !s && failed}
 		<p class="muted">Couldn't load this gas station.</p>
 	{:else if !s}

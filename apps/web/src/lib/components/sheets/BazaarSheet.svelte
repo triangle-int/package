@@ -1,5 +1,4 @@
 <script lang="ts">
-	import { slidingTabs } from '#lib/tabs.ts';
 	import { untrack } from 'svelte';
 	import { resources } from '@package/game';
 	import { get, post } from '#lib/api.ts';
@@ -108,13 +107,13 @@
 					: { text: `${l.rank} of ${l.sellers} sellers`, tone: 'muted' };
 </script>
 
-<Sheet title="Bazaar">
-	<div class="tabs" use:slidingTabs>
-		<button class:on={tab === 'feed'} onclick={() => (tab = 'feed')}>Feed</button>
-		<button class:on={tab === 'shops'} onclick={() => (tab = 'shops')}>Shops</button>
-		<button class:on={tab === 'orders'} onclick={() => (tab = 'orders')}>Orders</button>
-		<button class:on={tab === 'mine'} onclick={() => (tab = 'mine')}>My shop</button>
-	</div>
+<Sheet title="Bazaar" {tab}>
+	{#snippet tabs()}
+		<button class:on={tab === 'feed'} aria-pressed={tab === 'feed'} onclick={() => (tab = 'feed')}>Feed</button>
+		<button class:on={tab === 'shops'} aria-pressed={tab === 'shops'} onclick={() => (tab = 'shops')}>Shops</button>
+		<button class:on={tab === 'orders'} aria-pressed={tab === 'orders'} onclick={() => (tab = 'orders')}>Orders</button>
+		<button class:on={tab === 'mine'} aria-pressed={tab === 'mine'} onclick={() => (tab = 'mine')}>My shop</button>
+	{/snippet}
 
 	{#if tab === 'feed'}
 		{#if !posts}
@@ -134,6 +133,7 @@
 		{/if}
 	{:else if tab === 'shops'}
 		<Select
+			label="Find a good"
 			bind:value={find}
 			options={findOptions}
 			onchange={(v) => {
@@ -409,6 +409,10 @@
 		display: flex;
 		flex-direction: column;
 	}
+	/* Keep emoji fallback fonts from changing the row height when prices load. */
+	.stats2 b, .card .grow small, .wanted {
+		line-height: 1.5;
+	}
 	.stats2 b {
 		font-size: var(--t-lg);
 	}
@@ -449,7 +453,7 @@
 		margin-left: -2px;
 		border-radius: 2px;
 		background: #fff;
-		box-shadow: 0 0 0 2px #000;
+		box-shadow: 0 0 0 2px var(--c-well);
 	}
 	.ends {
 		display: flex;
@@ -470,5 +474,10 @@
 	}
 	.acts button {
 		flex: none;
+		padding: 0 8px;
+	}
+	@media (max-width: 370px) {
+		.acts { gap: 4px; }
+		.acts button { font-size: 12px; padding: 0 5px; }
 	}
 </style>

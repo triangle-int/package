@@ -3,7 +3,7 @@
 	import { sfx } from '#lib/sfx.ts';
 	import { get, post } from '#lib/api.ts';
 	import { game } from '#lib/game.svelte.ts';
-	import { buildingImage } from '#lib/images.ts';
+	import BuildingIcon from '../BuildingIcon.svelte';
 	import { emoji, num } from '#lib/format.ts';
 	import type { Building } from '#lib/types.ts';
 	import Sheet from '../Sheet.svelte';
@@ -36,13 +36,13 @@
 	const cost = (n: number) => boostedCost(game.boosters, n);
 
 	// `goods`: built from goods in your storages instead of money (walls).
-	type Option = { path: string; body?: object; title: string; icon: string; emoji?: string; price: number; goods?: { name: string; count: number }; note: string; ok: boolean };
+	type Option = { path: string; body?: object; title: string; icon: string; price: number; goods?: { name: string; count: number }; note: string; ok: boolean };
 	const stored = (name: string) => (game.me?.inventory.storages ?? []).reduce((n, st) => n + (st.items.find((i) => i.name === name)?.count ?? 0), 0);
 	const options = $derived<Option[]>([
 		{
 			path: 'business',
 			title: 'Business',
-			icon: 'business0_stage1_friend',
+			icon: 'business',
 			price: cost(businessBuildCost()),
 			note: 'Earns money every minute. Upgrade it with resources.',
 			ok: true
@@ -50,7 +50,7 @@
 		{
 			path: 'storage',
 			title: 'Storage',
-			icon: 'storage_friend',
+			icon: 'storage',
 			price: cost(config.storageCost),
 			note: `Holds your goods. ${count('storage')} of ${maxStorages(level)} built.`,
 			ok: count('storage') < maxStorages(level)
@@ -58,7 +58,7 @@
 		{
 			path: 'upgrader',
 			title: 'Upgrader',
-			icon: 'factory_friend',
+			icon: 'upgrader',
 			price: cost(config.factoryCost),
 			note:
 				maxUpgraders(level) === 0
@@ -70,7 +70,7 @@
 			path: 'satellite',
 			body: { level: l },
 			title: `Satellite ${'I'.repeat(l)}`,
-			icon: `satellite${l}_friend`,
+			icon: 'satellite',
 			price: cost(config.satelliteCosts[l - 1]),
 			note:
 				l === 1
@@ -81,8 +81,7 @@
 		{
 			path: 'gas-station',
 			title: 'Gas station',
-			icon: '',
-			emoji: '⛽',
+			icon: 'gas_station',
 			price: cost(GAS_STATION_COST),
 			note: `Build it by a road. Every truck passing within ${GAS_REACH_M} m drives ${gasPercent(1)}% faster. Stations stack.`,
 			ok: true
@@ -92,8 +91,7 @@
 					{
 						path: 'workbench',
 						title: 'Workbench',
-						icon: '',
-						emoji: '🛠️',
+						icon: 'workbench',
 						price: cost(WORKBENCH.cost),
 						note: count('workbench') ? 'You have one already.' : 'Makes raiders and guards from goods your trucks bring. One per player.',
 						ok: count('workbench') === 0
@@ -101,8 +99,7 @@
 					{
 						path: 'wall',
 						title: 'Wall',
-						icon: '',
-						emoji: '🧱',
+						icon: 'wall',
 						price: 0,
 						goods: WALLS[0].cost,
 						note: `Build next to your buildings. Walls on touching cells link up; close a ring and raiders must break through. Costs ${emoji(WALLS[0].cost.name)} ${WALLS[0].cost.count} from your storages.`,
@@ -154,7 +151,7 @@
 					onclick={() => (picked = o.title)}
 					aria-pressed={o === sel}
 				>
-					{#if o.emoji}<span class="emoji">{o.emoji}</span>{:else}<img src={buildingImage(o.icon)} alt="" />{/if}
+					<BuildingIcon kind={o.icon} size={48} />
 					<b>{o.title}</b>
 					<span class="price">{o.goods ? `${emoji(o.goods.name)} ${num(o.goods.count)}` : `$${num(o.price)}`}</span>
 				</button>
@@ -228,17 +225,6 @@
 	}
 	.card.off {
 		opacity: 0.5;
-	}
-	.card img {
-		width: 40px;
-		height: 40px;
-	}
-	.card .emoji {
-		width: 40px;
-		height: 40px;
-		font-size: 30px;
-		line-height: 40px;
-		text-align: center;
 	}
 	.card b {
 		font-size: 12px;

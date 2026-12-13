@@ -1,6 +1,5 @@
 <script lang="ts">
 	import { untrack } from 'svelte';
-	import { slidingTabs } from '#lib/tabs.ts';
 	import { get, post } from '#lib/api.ts';
 	import { game } from '#lib/game.svelte.ts';
 	import { duration, emoji, itemLabel, num } from '#lib/format.ts';
@@ -50,7 +49,7 @@
 		if (count < 1) count = 1;
 	});
 	const marketOptions = $derived(
-		markets.map((m) => ({ value: String(m.id), label: m.name, emoji: '🏪', hint: m.metres != null ? `${(m.metres / 1000).toFixed(1)} km` : undefined }))
+		markets.map((m) => ({ value: String(m.id), label: m.name, building: 'market', hint: m.metres != null ? `${(m.metres / 1000).toFixed(1)} km` : undefined }))
 	);
 	const vs = (o: Offer) => (data && data.average > 0 ? Math.round(((o.price - data.average) / data.average) * 100) : 0);
 
@@ -100,7 +99,12 @@
 	}
 </script>
 
-<Sheet title={itemLabel(name)}>
+<Sheet title={itemLabel(name)} {tab}>
+	{#snippet tabs()}
+		<button class:on={tab === 'sellers'} aria-pressed={tab === 'sellers'} onclick={() => (tab = 'sellers')}>Sellers</button>
+		<button class:on={tab === 'bids'} aria-pressed={tab === 'bids'} onclick={() => (tab = 'bids')}>Buy offers</button>
+	{/snippet}
+
 	<div class="hero">
 		<span class="e">{emoji(name)}</span>
 		<div class="grow">
@@ -115,20 +119,16 @@
 			{/if}
 		</div>
 	</div>
-	<div class="tabs" use:slidingTabs>
-		<button class:on={tab === 'sellers'} onclick={() => (tab = 'sellers')}>Sellers</button>
-		<button class:on={tab === 'bids'} onclick={() => (tab = 'bids')}>Buy offers</button>
-	</div>
 	{#if data}
 		<Select
 			label="Deliver to"
 			value={String(data.to.id)}
-			options={marketOptions.length ? marketOptions : [{ value: String(data.to.id), label: data.to.name, emoji: '🏪' }]}
+			options={marketOptions.length ? marketOptions : [{ value: String(data.to.id), label: data.to.name, building: 'market' }]}
 			onchange={(v) => (to = Number(v))}
 		/>
 	{/if}
 	{#if !data}
-		<div class="sk"><Select label="Deliver to" value="" options={[{ value: '', label: 'Market', emoji: '🏪' }]} onchange={() => {}} /></div>
+		<div class="sk"><Select label="Deliver to" value="" options={[{ value: '', label: 'Market', building: 'market' }]} onchange={() => {}} /></div>
 	{/if}
 	{#if tab === 'sellers'}
 		{#if !data}
@@ -181,7 +181,7 @@
 			<div class="buybar">
 				<div class="qty">
 					<button class="secondary" onclick={() => (count = Math.max(1, count - 1))}>-</button>
-					<input type="number" min="1" max={offer.count} bind:value={count} />
+					<input type="number" min="1" max={offer.count} aria-label="Buy quantity" bind:value={count} />
 					<button class="secondary" onclick={() => (count = Math.min(offer.count, count + 1))}>+</button>
 					<button class="link" onclick={() => (count = Math.max(1, maxCount))}>Max</button>
 				</div>
@@ -237,7 +237,7 @@
 					{#if bid.lot}
 						<div class="qty">
 							<button class="secondary" onclick={() => (sellCount = Math.max(1, sellCount - 1))}>-</button>
-							<input type="number" min="1" max={sellMax} bind:value={sellCount} />
+							<input type="number" min="1" max={sellMax} aria-label="Sell quantity" bind:value={sellCount} />
 							<button class="secondary" onclick={() => (sellCount = Math.min(sellMax, sellCount + 1))}>+</button>
 							<button class="link" onclick={() => (sellCount = Math.max(1, sellMax))}>Max</button>
 						</div>
@@ -360,7 +360,7 @@
 		flex-direction: column;
 		gap: var(--s-2);
 		padding-top: var(--s-2);
-		background: linear-gradient(transparent, var(--c-bg) 30%);
+		background: linear-gradient(transparent, var(--c-surface-lo) 30%);
 	}
 	.qty {
 		display: flex;

@@ -55,7 +55,7 @@
 	}
 </script>
 
-<Sheet title="⛏️ Cave">
+<Sheet title="Cave">
 	{#if !v && failed}
 		<p class="muted">This cave has collapsed.</p>
 	{:else if v}

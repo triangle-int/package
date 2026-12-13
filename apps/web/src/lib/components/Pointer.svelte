@@ -221,7 +221,7 @@
 		height: 52px;
 		margin: -26px 0 0 -26px;
 		border-radius: 50%;
-		background: rgba(0, 0, 0, 0.45);
+		background: var(--c-well);
 	}
 	@keyframes bob {
 		50% {

@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { game } from '#lib/game.svelte.ts';
 	import Sheet from '../Sheet.svelte';
+	import BuildingIcon from '../BuildingIcon.svelte';
 	import ItemRow from '../ItemRow.svelte';
 
 	const inv = $derived(game.me?.inventory);
@@ -24,6 +25,7 @@
 	{#each inv?.storages ?? [] as s (s.id)}
 		<div class="card">
 			<div class="row">
+				<BuildingIcon kind="storage" size={32} />
 				<b>Storage {s.slot + 1}</b>
 				<button class="link" onclick={() => game.open({ kind: 'building', id: s.id, type: 'storage' })}>Open</button>
 			</div>
@@ -34,10 +36,16 @@
 	{#each marketGroups as g (g.id)}
 		<div class="card">
 			<div class="row">
-				<b>🏪 {g.name}</b>
+				<BuildingIcon kind="market" size={32} />
+				<b>{g.name}</b>
 				<button class="link" onclick={() => game.open({ kind: 'building', id: g.id, type: 'market' })}>Open</button>
 			</div>
 			{#each g.items as i (i.name)}<ItemRow name={i.name} count={i.count} />{/each}
 		</div>
 	{/each}
 </Sheet>
+
+<style>
+	.row b { flex: 1; overflow-wrap: anywhere; }
+	.row .link { flex: none; min-height: 36px; color: var(--c-good); }
+</style>

@@ -99,7 +99,7 @@
 
 			<div class="avatars">
 				{#each config.avatars as a (a)}
-					<button class="avatar" class:on={a === avatar} onclick={() => (avatar = a)} aria-label={a}>
+					<button class="avatar" class:on={a === avatar} aria-pressed={a === avatar} onclick={() => (avatar = a)} aria-label={a}>
 						<img src={avatarImage(a)} alt="" loading="lazy" />
 					</button>
 				{/each}
@@ -131,7 +131,7 @@
 					<p class="muted">No city starts with "{search.trim()}".</p>
 				{/if}
 				{#each matches as c (c.id)}
-					<button class="city" class:on={picked?.id === c.id} onclick={() => (picked = c)}>
+					<button class="city" class:on={picked?.id === c.id} aria-pressed={picked?.id === c.id} onclick={() => (picked = c)}>
 						<span>{c.name}</span><span class="muted">{c.country}</span>
 					</button>
 				{/each}
@@ -158,7 +158,7 @@
 	}
 	.window {
 		flex: 1;
-		min-height: 140px;
+		min-height: 0;
 		position: relative;
 		display: flex;
 		justify-content: center;
@@ -178,7 +178,10 @@
 	.panel {
 		pointer-events: auto;
 		flex: none;
+		align-self: center;
+		width: min(100%, 520px);
 		max-height: 68%;
+		overflow-y: auto;
 		display: flex;
 		flex-direction: column;
 		gap: var(--s-4);
@@ -201,18 +204,15 @@
 	h1 {
 		margin: 0 0 2px;
 		font-size: var(--t-xl);
-		font-weight: 700;
-		background: linear-gradient(180deg, #fff, #a9acb0);
-		-webkit-background-clip: text;
-		background-clip: text;
-		color: transparent;
+		font-weight: 950;
+		color: var(--c-text);
 	}
 	.avatar-big {
 		width: 52px;
 		height: 52px;
 		flex: none;
 		border-radius: var(--r-md);
-		background: linear-gradient(160deg, #3a3d44, #0d0e10);
+		background: var(--avatar);
 		box-shadow:
 			inset 0 1px 0 rgba(255, 255, 255, 0.25),
 			inset 0 -2px 0 rgba(0, 0, 0, 0.5),
@@ -302,5 +302,14 @@
 		display: flex;
 		flex-direction: column;
 		gap: var(--s-1);
+	}
+	@media (max-height: 500px) {
+		.window { display: none; }
+		.panel {
+			margin-top: auto;
+			max-height: 100%;
+			gap: var(--s-3);
+			padding-block: calc(var(--safe-top) + 10px) calc(var(--safe-bottom) + 10px);
+		}
 	}
 </style>

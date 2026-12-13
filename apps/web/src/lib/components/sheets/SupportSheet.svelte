@@ -122,6 +122,10 @@
 		overflow-y: auto;
 		padding: var(--s-1) 0 var(--s-3);
 	}
+	:global(.sheet.tabbed) .talk {
+		flex: 1;
+		min-height: 100px;
+	}
 	.msg {
 		align-self: flex-start;
 		display: flex;
@@ -135,7 +139,7 @@
 		line-height: 1.35;
 	}
 	.msg.team {
-		background: #3a2c17;
+		background: #54425a;
 		color: var(--c-amber-soft);
 	}
 	.msg.mine {
@@ -167,6 +171,8 @@
 		flex: 1;
 		min-width: 0;
 		height: 38px;
+		min-height: 38px;
+		box-shadow: none;
 		max-height: 120px;
 		resize: none;
 		box-sizing: border-box;

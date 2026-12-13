@@ -75,7 +75,7 @@
 <style>
 	.coach {
 		position: fixed;
-		top: calc(var(--safe-top) + 68px);
+		top: calc(var(--safe-top) + var(--hud-clearance));
 		left: 8px;
 		right: 8px;
 		max-width: 520px;
@@ -89,7 +89,7 @@
 		animation: drop 0.25s ease-out;
 	}
 	.low {
-		top: calc(var(--safe-top) + 112px);
+		top: calc(var(--safe-top) + var(--hud-clearance) + 46px);
 	}
 	@keyframes drop {
 		from {
@@ -104,7 +104,7 @@
 		min-height: 0;
 		padding: 0;
 		border-radius: var(--r-sm);
-		background: linear-gradient(160deg, #3a3d44, #0d0e10);
+		background: var(--avatar);
 		box-shadow:
 			inset 0 1px 0 rgba(255, 255, 255, 0.25),
 			inset 0 -2px 0 rgba(0, 0, 0, 0.5);
@@ -116,13 +116,13 @@
 	}
 	.folded {
 		position: fixed;
-		top: calc(var(--safe-top) + 68px);
+		top: calc(var(--safe-top) + var(--hud-clearance));
 		left: 8px;
 		z-index: 6;
 		border-radius: var(--r-pill);
 	}
 	.folded.low {
-		top: calc(var(--safe-top) + 112px);
+		top: calc(var(--safe-top) + var(--hud-clearance) + 46px);
 	}
 	.folded i {
 		position: absolute;

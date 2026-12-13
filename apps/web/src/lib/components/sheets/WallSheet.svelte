@@ -31,7 +31,7 @@
 	const have = (name: string) => (game.me?.inventory.storages ?? []).reduce((s, st) => s + (st.items.find((i) => i.name === name)?.count ?? 0), 0);
 </script>
 
-<Sheet title="🧱 Wall">
+<Sheet title="Wall">
 	{#if !w && failed}
 		<p class="muted">Couldn't load this wall.</p>
 	{:else if !w}

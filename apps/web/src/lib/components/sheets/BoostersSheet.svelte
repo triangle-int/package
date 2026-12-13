@@ -237,7 +237,7 @@
 		padding: var(--s-5);
 		background:
 			radial-gradient(260px 160px at 85% 30%, rgba(255, 196, 107, 0.35), transparent 70%),
-			linear-gradient(160deg, #3a2a0e, #120d05 60%, #0a0805);
+			linear-gradient(160deg, #664e55, #3a3048 60%, #29243f);
 		box-shadow:
 			inset 0 1px 0 rgba(255, 220, 160, 0.35),
 			inset 0 0 0 1px rgba(255, 196, 107, 0.25),
@@ -349,7 +349,7 @@
 		border-radius: 18px;
 		padding: var(--s-4) var(--s-4) 10px;
 		background: var(--tile);
-		box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.1);
+		box-shadow: var(--tile-shadow);
 	}
 	.pack.pop {
 		background:

@@ -3,10 +3,10 @@
 	// cities, tilted, while the logo waits. Signed out, the card holds the sign-in options;
 	// signed in, Play or Continue hands over to player creation or the game, and the map flies down to the character.
 	import { onDestroy, onMount } from 'svelte';
-	import { config, inPlayArea, MOSCOW } from '@package/game';
+	import { inPlayArea, MOSCOW } from '@package/game';
 	import { session, supabase } from '#lib/auth.ts';
 	import { game } from '#lib/game.svelte.ts';
-	import { avatarImage } from '#lib/images.ts';
+	import PlayerBadge from './PlayerBadge.svelte';
 	import { num } from '#lib/format.ts';
 	import Gem from './Gem.svelte';
 	import Logo from './Logo.svelte';
@@ -96,9 +96,6 @@
 
 	const loading = $derived($session === undefined || ($session && game.me === undefined && !game.banned));
 	const me = $derived($session ? game.me : null);
-	const need = $derived(me ? (config.expreienceForLevel[me.level] ?? 0) : 0);
-	const progress = $derived(me && need ? Math.min(1, Math.max(0, me.experience / need)) : 1);
-
 	function play() {
 		// The menu fades at once; the camera leaves and the ending plays on the next beat.
 		const wait = music.untilBeat();
@@ -122,8 +119,8 @@
 	<div class="cut" class:on={dark}></div>
 
 	<div class="corner">
-		<button class="icon" onclick={() => openTelegramLink(NEWS_URL)} aria-label="News channel"><Icon name="news" size={18} /></button>
-		<button class="icon" onclick={() => music.toggle()} aria-label={music.on ? 'Turn sound off' : 'Turn sound on'} aria-pressed={music.on}>
+		<button class="icon glass" onclick={() => openTelegramLink(NEWS_URL)} aria-label="News channel"><Icon name="news" size={18} /></button>
+		<button class="icon glass" onclick={() => music.toggle()} aria-label={music.on ? 'Turn sound off' : 'Turn sound on'} aria-pressed={music.on}>
 			<Icon name={music.on ? 'sound' : 'muted'} size={18} />
 		</button>
 	</div>
@@ -135,20 +132,15 @@
 	</div>
 
 	<div class="bottom">
-		<div class="city" aria-live="polite"><i></i>{city.name}{#if city.local}<span class="local">{city.local}</span>{/if}</div>
+		<div class="city glass" aria-live="polite"><i></i>{city.name}{#if city.local}<span class="local">{city.local}</span>{/if}</div>
 		{#if me || signing}
 			<div class="card glass">
 				{#if me}
 					<div class="player">
-						<span class="ava"><img src={avatarImage(me.avatar)} alt="" /></span>
-						<span class="who">
-							<b>{me.nickname}</b>
-							<span class="lvl">Lvl {me.level + 1}</span>
-							<span class="bar"><span style:width="{progress * 100}%"></span></span>
-						</span>
+						<PlayerBadge {me} />
 						<span class="wallet">
-							<span class="money">${num(me.money)}</span>
-							<span class="gems"><Gem size={13} /> {num(me.gems)}</span>
+							<span class="money"><Icon name="coin" size={18} /> ${num(me.money)}</span>
+							<span class="gems"><Gem size={17} /> {num(me.gems)}</span>
 						</span>
 					</div>
 				{/if}
@@ -177,8 +169,9 @@
 		display: flex;
 		flex-direction: column;
 		align-items: center;
-		padding: calc(var(--safe-top) + 12vh) 16px calc(var(--safe-bottom) + 16px);
+		padding: calc(var(--safe-top) + 10dvh) 16px calc(var(--safe-bottom) + 16px);
 		box-sizing: border-box;
+		overflow-y: auto;
 		transition: opacity 0.38s ease;
 	}
 	.menu.kb {
@@ -196,17 +189,17 @@
 	}
 	.shade,
 	.cut {
-		position: absolute;
+		position: fixed;
 		inset: 0;
 		pointer-events: none;
 	}
 	.shade {
 		background:
-			radial-gradient(120% 60% at 50% 30%, rgba(0, 0, 0, 0.1), rgba(0, 0, 0, 0.7) 75%),
-			linear-gradient(180deg, rgba(0, 0, 0, 0.6), transparent 25%, transparent 55%, rgba(0, 0, 0, 0.92));
+			radial-gradient(ellipse at 50% 24%, #12152f70, transparent 56%),
+			linear-gradient(180deg, #10132cba, #19193626 48%, #12152de6);
 	}
 	.cut {
-		background: #000;
+		background: var(--c-bg);
 		opacity: 0;
 		transition: opacity 0.5s ease-out;
 	}
@@ -222,13 +215,16 @@
 		align-items: center;
 	}
 	.title {
-		gap: var(--s-2);
+		gap: 12px;
+		padding-bottom: 24px;
 		text-align: center;
 		animation: rise 0.9s cubic-bezier(0.2, 0.8, 0.2, 1) both;
 	}
 	.logo {
 		position: relative;
 		display: block;
+		filter: drop-shadow(0 9px 10px #0b0d2499);
+		transform: rotate(-9deg);
 	}
 	.logo::before {
 		content: '';
@@ -240,18 +236,18 @@
 	}
 	h1 {
 		margin: 0;
-		font-size: 46px;
-		font-weight: 800;
-		letter-spacing: -0.04em;
+		font-size: clamp(56px, 8dvh, 84px);
+		font-weight: 1000;
+		letter-spacing: -.045em;
 		line-height: 1;
-		background: linear-gradient(180deg, #fff 30%, #b9bcc2);
-		-webkit-background-clip: text;
-		background-clip: text;
-		color: transparent;
+		color: var(--c-text);
+		text-shadow: 0 2px #f1d9bc, 0 5px #6a5262, 0 8px #232542, 0 12px 20px #101128;
 	}
 	.title p {
-		color: var(--c-text-2);
-		font-size: var(--t-sm);
+		color: var(--c-text);
+		font-size: 16px;
+		font-weight: 800;
+		text-shadow: 0 2px 4px #080a1e, 0 0 14px #080a1e;
 	}
 	.bottom {
 		margin-top: auto;
@@ -264,14 +260,11 @@
 		display: flex;
 		align-items: center;
 		gap: var(--s-2);
-		font-size: 12px;
-		color: var(--c-text-2);
-		padding: 5px 10px;
+		font-size: 13px;
+		font-weight: 850;
+		padding: 7px 14px;
 		border-radius: var(--r-pill);
-		background: rgba(0, 0, 0, 0.45);
-		border: 1px solid var(--c-line);
-		-webkit-backdrop-filter: blur(10px);
-		backdrop-filter: blur(10px);
+		box-shadow: var(--raised-shadow);
 	}
 	.city .local {
 		color: var(--c-text-3);
@@ -280,17 +273,17 @@
 		width: 6px;
 		height: 6px;
 		border-radius: 50%;
-		background: var(--c-amber);
-		box-shadow: 0 0 8px var(--c-amber);
+		background: var(--c-good);
+		box-shadow: 0 0 8px var(--c-good);
 	}
 	.card {
 		width: 100%;
 		box-sizing: border-box;
 		border-radius: var(--r-lg);
-		padding: var(--s-4);
+		padding: 18px;
 		display: flex;
 		flex-direction: column;
-		gap: var(--s-3);
+		gap: 14px;
 	}
 	.player {
 		display: flex;
@@ -298,58 +291,19 @@
 		gap: var(--s-4);
 		padding: 0 var(--s-1) var(--s-1);
 	}
-	.ava {
-		width: 40px;
-		height: 40px;
-		flex: none;
-		border-radius: 50%;
-		background: var(--raised);
-		border: 1px solid var(--c-line);
-		display: grid;
-		place-items: center;
-	}
-	.ava img {
-		width: 30px;
-		height: 30px;
-	}
-	.who {
-		display: flex;
-		flex-direction: column;
-		flex: 1;
-		min-width: 0;
-		font-size: var(--t-md);
-	}
-	.who b {
-		overflow: hidden;
-		text-overflow: ellipsis;
-		white-space: nowrap;
-	}
-	.lvl {
-		color: var(--c-text-2);
-		font-size: 12px;
-	}
-	.bar {
-		height: 3px;
-		margin-top: 4px;
-		border-radius: 2px;
-		background: rgba(255, 255, 255, 0.08);
-		overflow: hidden;
-	}
-	.bar span {
-		display: block;
-		height: 100%;
-		background: var(--c-amber);
-	}
 	.wallet {
 		display: flex;
 		flex-direction: column;
 		align-items: flex-end;
+		margin-left: auto;
+		font-weight: 900;
 		font-size: var(--t-sm);
 		white-space: nowrap;
 	}
 	.money {
-		color: var(--c-amber);
-		font-weight: 600;
+		display: flex;
+		align-items: center;
+		gap: 4px;
 		font-size: var(--t-md);
 	}
 	.gems {
@@ -359,8 +313,9 @@
 		color: var(--c-text-2);
 	}
 	.play {
-		min-height: 50px;
-		font-size: 16px;
+		min-height: 54px;
+		font-weight: 950;
+		font-size: 20px;
 	}
 	.corner {
 		position: absolute;
@@ -371,19 +326,25 @@
 		z-index: 1;
 	}
 	.icon {
-		width: 40px;
-		min-height: 40px;
+		width: 46px;
+		min-height: 46px;
 		padding: 0;
 		display: grid;
 		place-items: center;
-		background: rgba(0, 0, 0, 0.45);
-		border: 1px solid var(--c-line);
-		box-shadow: none;
-		-webkit-backdrop-filter: blur(10px);
-		backdrop-filter: blur(10px);
+		color: var(--c-text);
 	}
 	.icon[aria-pressed='false'] {
-		opacity: 0.6;
+		color: var(--c-text-2);
+	}
+	@media (max-height: 590px) {
+		.menu { padding-top: calc(var(--safe-top) + 12px); }
+		.title { gap: 6px; padding-bottom: 12px; }
+		.title h1 { font-size: 42px; }
+		.logo, .title p { display: none; }
+		.bottom { gap: 8px; }
+	}
+	@media (max-height: 590px) and (max-width: 480px) {
+		.menu { padding-top: calc(var(--safe-top) + 64px); }
 	}
 	.play.solo {
 		width: 100%;

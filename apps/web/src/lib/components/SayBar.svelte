@@ -67,7 +67,7 @@
 		position: fixed;
 		left: 8px;
 		right: 8px;
-		bottom: calc(var(--safe-bottom) + 84px);
+		bottom: calc(var(--safe-bottom) + var(--dock-clearance));
 		max-width: 520px;
 		margin: 0 auto;
 		display: flex;

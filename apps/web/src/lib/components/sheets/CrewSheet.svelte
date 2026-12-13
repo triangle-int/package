@@ -74,7 +74,7 @@
 			options={posts.map((p) => ({
 				value: p.id as number | null,
 				label: p.kind === 'workbench' ? 'Workbench' : p.kind === 'storage' ? 'Storage' : 'Business',
-				emoji: p.kind === 'workbench' ? '🛠️' : p.kind === 'storage' ? '📦' : '🏪',
+				building: p.kind,
 				hint: `${stackSize(p.units)} units${target ? `, ${metres(distance(p, target))}` : ''}`
 			}))}
 			onchange={(v) => (from = v)}

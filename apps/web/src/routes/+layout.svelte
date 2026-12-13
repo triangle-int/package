@@ -1,5 +1,5 @@
 <script lang="ts">
-	import '@fontsource-variable/inter';
+	import '@fontsource-variable/nunito';
 	import '#lib/styles/emoji.css';
 	import '#lib/styles/theme.css';
 	import { onMount } from 'svelte';

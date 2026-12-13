@@ -38,7 +38,7 @@
 	<GameMap bind:this={map} />
 {/key}
 
-{#if game.menu}
+{#if game.menu || $session === null}
 	<MainMenu />
 {:else if $session === undefined || ($session && game.me === undefined && !game.banned)}
 	<div class="loading glass">Loading...</div>

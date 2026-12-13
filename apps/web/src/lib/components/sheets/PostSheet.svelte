@@ -1,4 +1,5 @@
 <script lang="ts">
+	import Slider from '../Slider.svelte';
 	import { untrack } from 'svelte';
 	import { POST_TEMPLATES, PROMO, postText } from '@package/game';
 	import { get, post } from '#lib/api.ts';
@@ -48,7 +49,11 @@
 	$effect(() => {
 		if (!id) return;
 		const h = hours;
-		get<PromoQuote>(`/api/bazaar/posts/${id}/quote?hours=${h}`).then((q) => (quote = q), () => {});
+		let currentRequest = true;
+		get<PromoQuote>(`/api/bazaar/posts/${id}/quote?hours=${h}`).then((q) => {
+			if (currentRequest) quote = q;
+		}, () => {});
+		return () => { currentRequest = false; };
 	});
 	const audiences = $derived(
 		quote
@@ -60,8 +65,9 @@
 			: []
 	);
 	const picked = $derived(audiences.find((a) => a.id === audience));
+	const quoted = $derived(quote?.hours === hours);
 	async function promote() {
-		if (!id) return;
+		if (!id || !quoted) return;
 		const r = await game.act(post(`/api/bazaar/posts/${id}/promote`, { audience, hours }), 'Promoted', 'cash');
 		if (r) game.open({ kind: 'bazaar', tab: 'feed' });
 	}
@@ -100,12 +106,12 @@
 				</button>
 			{/each}
 		</div>
-		<label class="hours">
+		<div class="hours">
 			<span>For <b>{hours} h</b></span>
-			<input type="range" min={PROMO.minHours} max={PROMO.maxHours} step="1" bind:value={hours} />
-		</label>
+			<Slider label="Promotion hours" min={PROMO.minHours} max={PROMO.maxHours} bind:value={hours} />
+		</div>
 		<p class="muted small">Price goes up when more shops promote to the same people.</p>
-		<button disabled={!picked || picked.cost > (game.me?.money ?? 0)} onclick={promote}>
+		<button disabled={!quoted || !picked || picked.cost > (game.me?.money ?? 0)} onclick={promote}>
 			Promote for ${num(picked?.cost ?? 0)}
 		</button>
 		<button class="secondary" onclick={() => game.open({ kind: 'bazaar', tab: 'feed' })}>Not now</button>
@@ -117,7 +123,7 @@
 				<div class="opt sk"><span class="e">📣</span><b>City</b><small>Buyers here</small><b class="cost">$100</b></div>
 			{/each}
 		</div>
-		<label class="hours"><span><span class="sk t">For 1 h</span></span><input class="sk" type="range" disabled /></label>
+		<div class="hours"><span><span class="sk t">For 1 h</span></span><Slider loading label="Loading" /></div>
 		<p class="muted small"><span class="sk t">Price goes up when more shops promote to the same people.</span></p>
 		<button class="sk" disabled>Promote</button>
 		<button class="secondary sk" disabled>Not now</button>
@@ -192,10 +198,6 @@
 		display: flex;
 		align-items: center;
 		gap: var(--s-3);
-	}
-	.hours input {
-		flex: 1;
-		accent-color: var(--c-amber);
 	}
 	.small {
 		font-size: var(--t-xs);

@@ -1,15 +1,15 @@
 <script lang="ts" module>
-	export type SelectOption<T> = { value: T; label: string; emoji?: string; hint?: string };
-	let n = 0;
+	export type SelectOption<T> = { value: T; label: string; emoji?: string; building?: string; hint?: string };
 </script>
 
 <script lang="ts" generics="T">
 	import { tick } from 'svelte';
 	import { sfx } from '#lib/sfx.ts';
 	import Icon from './Icon.svelte';
+	import BuildingIcon from './BuildingIcon.svelte';
 
 	/**
-	 * A dropdown in the shadcn style: a trigger and a glass list anchored under it,
+	 * A picker with a list anchored to its trigger,
 	 * with a check on the selected row. Long lists get a search field.
 	 * The list is moved to <body> so sheets (overflow, backdrop-filter) can't clip it.
 	 */
@@ -24,12 +24,12 @@
 		value: T;
 		options: SelectOption<T>[];
 		placeholder?: string;
-		label?: string;
+		label: string;
 		searchAfter?: number;
 		onchange?: (value: T) => void;
 	} = $props();
 
-	const id = `select${n++}`;
+	const id = $props.id();
 	let open = $state(false);
 	let query = $state('');
 	let active = $state(0);
@@ -50,15 +50,16 @@
 		const vv = window.visualViewport;
 		const vh = vv ? vv.height + vv.offsetTop : window.innerHeight;
 		const below = vh - r.bottom - 12;
-		const above = r.top - 12;
-		const need = Math.min(340, options.length * 40 + 10 + (searchable ? 45 : 0));
+		const above = r.top - (vv?.offsetTop ?? 0) - 12;
+		const width = Math.min(Math.max(200, r.width), window.innerWidth - 16);
+		const need = Math.min(340, options.length * 44 + 10 + (searchable ? 45 : 0));
 		const up = below < need && above > below;
 		pos = {
-			left: r.left,
-			width: r.width,
+			left: Math.max(8, Math.min(r.left, window.innerWidth - width - 8)),
+			width,
 			top: up ? null : r.bottom + 6,
 			bottom: up ? window.innerHeight - r.top + 6 : null,
-			maxHeight: Math.min(340, Math.max(160, up ? above : below))
+			maxHeight: Math.min(340, Math.max(90, up ? above : below))
 		};
 	}
 
@@ -74,7 +75,7 @@
 	}
 	function hide(refocus = true) {
 		open = false;
-		if (refocus) trigger?.focus();
+		if (refocus) trigger?.focus({ preventScroll: true });
 	}
 	function pick(o: SelectOption<T>) {
 		const changed = o.value !== value;
@@ -106,8 +107,13 @@
 		} else if (e.key === 'Enter' || (e.key === ' ' && e.target !== search)) {
 			e.preventDefault();
 			if (shown[active]) pick(shown[active]);
-		} else if (e.key === 'Tab') hide(false);
-		else if (searchable && e.target !== search && e.key.length === 1 && !e.metaKey && !e.ctrlKey) search?.focus();
+		} else if (e.key === 'Tab') hide();
+		else if (searchable && e.target !== search && e.key.length === 1 && !e.metaKey && !e.ctrlKey) {
+			e.preventDefault();
+			search?.focus();
+			query += e.key;
+			active = 0;
+		}
 	}
 	function onTriggerKey(e: KeyboardEvent) {
 		if (['ArrowDown', 'ArrowUp', 'Enter', ' '].includes(e.key)) {
@@ -124,23 +130,21 @@
 			if (!list?.parentElement?.contains(t) && !trigger?.contains(t)) hide(false);
 		};
 		const move = (e: Event) => {
-			if (list?.parentElement?.contains(e.target as Node)) return;
+			if (e.target instanceof Node && list?.parentElement?.contains(e.target)) return;
 			place();
 		};
 		document.addEventListener('pointerdown', down, true);
 		window.addEventListener('scroll', move, true);
 		window.addEventListener('resize', place);
 		window.visualViewport?.addEventListener('resize', place);
+		window.visualViewport?.addEventListener('scroll', place);
 		return () => {
 			document.removeEventListener('pointerdown', down, true);
 			window.removeEventListener('scroll', move, true);
 			window.removeEventListener('resize', place);
 			window.visualViewport?.removeEventListener('resize', place);
+			window.visualViewport?.removeEventListener('scroll', place);
 		};
-	});
-	$effect(() => {
-		query;
-		active = 0;
 	});
 
 	function portal(node: HTMLElement) {
@@ -153,8 +157,10 @@
 	bind:this={trigger}
 	type="button"
 	class="trigger"
+	data-vaul-no-drag
 	class:open
 	aria-haspopup="listbox"
+	aria-describedby={selected ? `${id}-value` : undefined}
 	aria-expanded={open}
 	aria-controls={open ? `${id}-list` : undefined}
 	aria-label={label}
@@ -162,8 +168,8 @@
 	onkeydown={onTriggerKey}
 >
 	{#if selected}
-		{#if selected.emoji}<span class="em">{selected.emoji}</span>{/if}
-		<span class="txt">{selected.label}</span>
+		{#if selected.building}<BuildingIcon kind={selected.building} size={26} />{:else if selected.emoji}<span class="em">{selected.emoji}</span>{/if}
+		<span id="{id}-value" class="txt">{selected.label}</span>
 		{#if selected.hint}<span class="hint">{selected.hint}</span>{/if}
 	{:else}
 		<span class="txt ph">{placeholder}</span>
@@ -175,6 +181,7 @@
 	<div
 		use:portal
 		class="pop glass"
+		data-vaul-no-drag
 		style:left="{pos.left}px"
 		style:width="{pos.width}px"
 		style:top={pos.top === null ? null : `${pos.top}px`}
@@ -185,7 +192,20 @@
 		{#if searchable}
 			<div class="search">
 				<Icon name="search" size={16} />
-				<input bind:this={search} bind:value={query} placeholder="Search..." onkeydown={onkey} aria-controls="{id}-list" />
+				<input
+					bind:this={search}
+					bind:value={query}
+					oninput={() => { active = 0; list?.scrollTo(0, 0); }}
+					placeholder="Search..."
+					role="combobox"
+					autocomplete="off"
+					aria-label={label}
+					aria-autocomplete="list"
+					aria-expanded="true"
+					aria-activedescendant={shown[active] ? `${id}-${active}` : undefined}
+					onkeydown={onkey}
+					aria-controls="{id}-list"
+				/>
 			</div>
 		{/if}
 		<ul
@@ -205,12 +225,12 @@
 					role="option"
 					aria-selected={on}
 					class:active={i === active}
-					onpointermove={() => (active = i)}
+					onpointermove={(e) => { if (e.pointerType === 'mouse') active = i; }}
 					onclick={() => pick(o)}
 					onkeydown={() => {}}
 				>
 					<span class="check">{#if on}<Icon name="check" size={16} stroke={2.2} />{/if}</span>
-					{#if o.emoji}<span class="em">{o.emoji}</span>{/if}
+					{#if o.building}<BuildingIcon kind={o.building} size={26} />{:else if o.emoji}<span class="em">{o.emoji}</span>{/if}
 					<span class="txt">{o.label}</span>
 					{#if o.hint}<span class="hint">{o.hint}</span>{/if}
 				</li>
@@ -231,19 +251,17 @@
 		padding: 0 var(--s-3) 0 var(--s-4);
 		border-radius: var(--r-sm);
 		border: 1px solid var(--c-line);
-		background: rgba(0, 0, 0, 0.5);
-		box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.7);
+		background: var(--c-well);
+		box-shadow: var(--well-shadow);
 		color: var(--c-text);
-		font-weight: 500;
+		font-weight: 800;
 		text-align: left;
 	}
 	.trigger:focus-visible,
 	.trigger.open {
 		outline: none;
-		border-color: var(--c-line-strong);
-		box-shadow:
-			inset 0 1px 3px rgba(0, 0, 0, 0.7),
-			0 0 0 3px rgba(255, 255, 255, 0.08);
+		border-color: var(--c-good);
+		box-shadow: var(--well-shadow), 0 0 0 3px #7be4c424;
 	}
 	.trigger:active:not(:disabled) {
 		transform: none;
@@ -269,18 +287,27 @@
 		flex: none;
 		color: var(--c-text-2);
 		font-size: var(--t-sm);
-		font-weight: 500;
+		font-weight: 800;
 	}
 	.chev {
 		flex: none;
 		display: grid;
-		color: var(--c-text-2);
+		place-items: center;
+		color: var(--c-text);
+		background: var(--raised);
+		box-shadow: var(--raised-shadow);
+		border-radius: 50%;
+		width: 28px;
+		height: 28px;
+	}
+	.open .chev {
+		color: var(--c-good);
 	}
 
 	.pop {
 		position: fixed;
 		z-index: 100;
-		min-width: 200px;
+		box-sizing: border-box;
 		display: flex;
 		flex-direction: column;
 		border-radius: var(--r-md);
@@ -312,7 +339,8 @@
 		gap: var(--s-3);
 		padding: 0 var(--s-4);
 		border-bottom: 1px solid var(--c-line);
-		color: var(--c-text-3);
+		color: var(--c-text-2);
+		background: var(--c-well);
 	}
 	.search input {
 		flex: 1;
@@ -340,17 +368,19 @@
 		display: flex;
 		align-items: center;
 		gap: var(--s-3);
-		min-height: 40px;
+		min-height: 44px;
 		padding: 0 var(--s-3) 0 var(--s-2);
 		border-radius: var(--r-xs);
 		cursor: pointer;
 		user-select: none;
 	}
 	li.active {
-		background: rgba(255, 255, 255, 0.08);
+		background: var(--raised);
+		box-shadow: var(--tile-shadow);
 	}
 	li[aria-selected='true'] {
-		font-weight: 600;
+		font-weight: 900;
+		color: var(--c-amber);
 	}
 	.check {
 		flex: none;

@@ -936,6 +936,8 @@
 		}
 		sendView = key;
 		follow = false;
+		// Leave room for both route markers when a tall delivery sheet is open.
+		const room = Math.max(0, map.getContainer().clientHeight - bottom);
 		const lngs = focus.map((p) => p.lng);
 		const lats = focus.map((p) => p.lat);
 		map.fitBounds(
@@ -944,7 +946,7 @@
 				[Math.max(...lngs), Math.max(...lats)]
 			],
 			{
-				padding: { top: 150, bottom: bottom + 60, left: 90, right: 90 },
+				padding: { top: Math.min(150, room * 0.36), bottom: bottom + Math.min(60, room * 0.16), left: 90, right: 90 },
 				absolutePadding: true,
 				maxZoom: 15.5,
 				pitch: 30,
@@ -1791,12 +1793,12 @@
 		display: block;
 		padding: 4px 9px;
 		border-radius: 14px;
-		background: linear-gradient(180deg, rgba(40, 41, 46, 0.96), rgba(10, 10, 12, 0.96));
+		background: var(--chrome);
 		border: 1.5px solid var(--c-amber);
-		color: #fff;
-		font: 700 13px/1.2 var(--font);
+		color: var(--c-on-chrome);
+		font: 900 13px/1.2 var(--font);
 		white-space: nowrap;
-		box-shadow: 0 0 12px rgba(255, 196, 107, 0.45), 0 4px 8px rgba(0, 0, 0, 0.6);
+		box-shadow: var(--chrome-shadow);
 		animation: order-bob 2.4s ease-in-out infinite;
 	}
 	@keyframes -global-order-bob {
@@ -1825,12 +1827,10 @@
 		max-width: 200px;
 		padding: 7px 11px;
 		border-radius: 16px 16px 16px 4px;
-		background: linear-gradient(180deg, rgba(40, 41, 46, 0.96), rgba(10, 10, 12, 0.96));
-		box-shadow:
-			inset 0 1px 0 rgba(255, 255, 255, 0.16),
-			0 6px 18px rgba(0, 0, 0, 0.6);
+		background: var(--surface);
+		box-shadow: var(--surface-shadow);
 		color: var(--c-text);
-		font: 500 14px/1.3 var(--font);
+		font: 750 14px/1.3 var(--font);
 		overflow-wrap: anywhere;
 		animation:
 			bubble-in 0.18s ease-out,
@@ -1874,15 +1874,10 @@
 		white-space: nowrap;
 		padding: 6px 12px;
 		border-radius: 14px;
-		background: linear-gradient(180deg, rgba(40, 41, 46, 0.96), rgba(10, 10, 12, 0.96));
-		box-shadow:
-			inset 0 1px 0 rgba(255, 255, 255, 0.14),
-			0 6px 18px rgba(0, 0, 0, 0.6);
-		color: #f0f0f0;
-		font:
-			600 14px/1.1 Inter,
-			system-ui,
-			sans-serif;
+		background: var(--surface);
+		box-shadow: var(--surface-shadow);
+		color: var(--c-text);
+		font: 900 14px/1.1 var(--font);
 		font-variant-numeric: tabular-nums;
 	}
 	:global(.pin-label[hidden]) {

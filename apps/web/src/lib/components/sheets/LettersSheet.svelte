@@ -333,7 +333,7 @@
 	.letter.mine {
 		align-self: flex-end;
 		border-radius: 16px 16px 4px 16px;
-		background: #3a2c17;
+		background: #54425a;
 		color: var(--c-amber-soft);
 	}
 	.letter.deal {

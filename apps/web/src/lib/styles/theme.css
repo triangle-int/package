@@ -1,21 +1,5 @@
-/*
- * Package design system: "Midnight 3D".
- * Black ground, lit glass surfaces, chrome primary buttons, amber for what is yours.
- * Inter only, tabular numbers, compact spacing.
- *
- * Rules:
- * - No serif, no monospace, no large spacing.
- * - UI text uses only characters you can type on a QWERTY keyboard, plus emoji.
- *   No centre dots, typographic quotes, ellipsis, multiplication or minus signs,
- *   arrows or symbol glyphs: write x5, -50%, ..., straight quotes. Gems are the
- *   💎 emoji via <Gem>; back/close/check are <Icon>.
- * - Don't join pieces of text with a separator. Use layout (a gap, a new line,
- *   a badge) or secondary colour (--c-text-2).
- * - Amber (--c-amber) marks what is yours: money, your buildings, the selected tile.
- * - Dropdowns are <Select> (glass popover with a drawn check), never a native <select>.
- * - Pickers are a strip of small tiles plus one action button, so the map stays visible.
- * - While data loads, show a skeleton (.sk) in the loaded layout, never a "Loading..." line,
- *   so nothing changes size when the data arrives.
+/* Dark Clay. Surfaces float above the city, wells hold fields and tracks.
+ * Use Select and Slider for pickers. Keep loaded and skeleton layouts identical.
  */
 :root {
 	color-scheme: dark;
@@ -24,37 +8,37 @@
 	--safe-top: env(safe-area-inset-top);
 	--safe-bottom: env(safe-area-inset-bottom);
 
-	/* Ground and surfaces */
-	--c-bg: #000;
-	--c-surface-hi: rgba(32, 33, 38, 0.88);
-	--c-surface-lo: rgba(6, 6, 8, 0.94);
-	--c-raised-hi: #2c2d32;
-	--c-raised-lo: #111215;
-	--c-well: rgba(255, 255, 255, 0.05);
-	--c-line: rgba(255, 255, 255, 0.1);
-	--c-line-strong: rgba(255, 255, 255, 0.16);
-	--c-edge: rgba(255, 255, 255, 0.14); /* the lit top edge of a surface */
+	--hud-edge: 22px;
+	--hud-gap: 14px;
+	--hud-clearance: 102px;
+	--dock-clearance: 120px;
 
-	/* Text */
-	--c-text: #f0f0f0;
-	--c-text-2: #a1a4a5;
-	--c-text-3: #6b6e70;
+	--c-bg: #15182e;
+	--c-surface-hi: #393e60;
+	--c-surface-lo: #252942;
+	--c-raised-hi: #545c87;
+	--c-raised-lo: #3d4368;
+	--c-well: #20243e;
+	--c-line: #bcc6ff26;
+	--c-line-strong: #c9d3ff52;
+	--c-edge: #cbd9ff52;
+	--c-text: #fffaf1;
+	--c-text-2: #c7cbe6;
+	--c-text-3: #acb3d3;
 
-	/* Actions and meaning */
-	--c-chrome-hi: #ffffff;
-	--c-chrome-lo: #c9ccd1;
-	--c-on-chrome: #000;
-	--c-amber: #ffc46b; /* yours: money, your buildings, your routes */
-	--c-amber-soft: #ffd9a0;
-	--c-amber-deep: #8a5c1e;
-	--c-good: #4ade80;
-	--c-bad: #ff7a6e;
+	--c-chrome-hi: #ffe297;
+	--c-chrome-lo: #ffb548;
+	--c-on-chrome: #542e11;
+	--c-amber: #ffcc69;
+	--c-amber-soft: #ffe4ab;
+	--c-amber-deep: #965620;
+	--c-good: #7be4c4;
+	--c-bad: #ff9d99;
 
-	/* Shape */
-	--r-xs: 8px;
-	--r-sm: 12px;
-	--r-md: 16px;
-	--r-lg: 22px;
+	--r-xs: 11px;
+	--r-sm: 15px;
+	--r-md: 20px;
+	--r-lg: 30px;
 	--r-pill: 999px;
 
 	/* Spacing: compact on purpose */
@@ -65,31 +49,46 @@
 	--s-5: 16px;
 
 	/* Type */
-	--font: 'Inter Variable', Inter, system-ui, -apple-system, 'Segoe UI', Roboto, 'Apple Color Emoji', 'Package Emoji', sans-serif;
+	--font: 'Nunito Variable', ui-rounded, system-ui, -apple-system, 'Segoe UI', Roboto, 'Apple Color Emoji', 'Package Emoji', sans-serif;
 	--t-xs: 11px;
 	--t-sm: 13px;
 	--t-md: 15px;
 	--t-lg: 18px;
 	--t-xl: 22px;
 
-	/* Depth */
-	--surface: linear-gradient(180deg, var(--c-surface-hi), var(--c-surface-lo));
-	--surface-shadow: inset 0 1px 0 var(--c-edge), 0 12px 40px rgba(0, 0, 0, 0.6);
+	/* Rounded rims, a darker underside and a soft shadow on the layer below. */
+	--surface: linear-gradient(180deg, var(--c-surface-hi), var(--c-surface-lo) min(80%, 520px));
+	--surface-shadow: inset 0 2px 4px #d2deff40, inset 0 -5px 8px #0b102a57,
+		0 5px 0 #12162c, 0 11px 22px #080d25a3;
 	--raised: linear-gradient(180deg, var(--c-raised-hi), var(--c-raised-lo));
-	--raised-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16), 0 6px 18px rgba(0, 0, 0, 0.55);
-	--chrome: linear-gradient(180deg, var(--c-chrome-hi), var(--c-chrome-lo));
-	--chrome-shadow: inset 0 1px 0 #fff, inset 0 -3px 0 rgba(0, 0, 0, 0.18), 0 8px 24px rgba(255, 255, 255, 0.12);
-	--tile: linear-gradient(180deg, rgba(255, 255, 255, 0.06), rgba(255, 255, 255, 0.01));
-	--tile-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
+	--raised-shadow: inset 0 2px 3px #dce6ff40, inset 0 -3px 5px #191f434d,
+		0 3px 0 #1c203b, 0 5px 8px #10132c55;
+	--chrome: linear-gradient(180deg, var(--c-chrome-hi), var(--c-amber) 55%, var(--c-chrome-lo));
+	--chrome-shadow: inset 0 2px 4px #fff6c7, inset 0 -3px 5px #ed852d88,
+		0 3px 0 #ae602b, 0 6px 10px #0e102f66;
+	--tile: linear-gradient(155deg, #454b70, #353a59);
+	--tile-shadow: inset 0 2px 3px #dae1ff24, inset 0 -3px 5px #17193338, 0 3px 5px #0e123138;
+	--well-shadow: inset 0 2px 5px #0b0e25a6, 0 1px 1px #dae3ff21;
+	--mint: linear-gradient(180deg, #8de9ca, #41c199);
+	--avatar: radial-gradient(circle at 45% 36%, #fff3d8, #ffcd8b);
 	--blur: blur(18px);
 
 	/* Old names, kept while the sheets move over */
 	--bg: var(--c-bg);
-	--panel: #15161a;
-	--panel-2: #23242a;
+	--panel: var(--c-surface-lo);
+	--panel-2: var(--c-surface-hi);
 	--text: var(--c-text);
 	--muted: var(--c-text-2);
 	--accent: var(--c-amber);
+}
+
+@media (max-width: 600px), (max-height: 500px) {
+	:root {
+		--hud-edge: 8px;
+		--hud-gap: 7px;
+		--hud-clearance: 72px;
+		--dock-clearance: 102px;
+	}
 }
 
 /* iOS 26 Home Screen apps: when the page itself has no height (every screen here is a fixed
@@ -113,16 +112,22 @@ body {
 	color: var(--c-text);
 	font-family: var(--font);
 	font-size: var(--t-md);
-	font-feature-settings: 'tnum' 1, 'cv11' 1;
+	font-weight: 650;
+	font-variant-numeric: tabular-nums;
 	-webkit-font-smoothing: antialiased;
 	overscroll-behavior: none;
 	-webkit-tap-highlight-color: transparent;
+}
+
+b, strong {
+	font-weight: 900;
 }
 
 h1,
 h2,
 h3 {
 	letter-spacing: -0.02em;
+	font-weight: 900;
 	line-height: 1.15;
 }
 
@@ -137,7 +142,7 @@ p {
 button {
 	font: inherit;
 	font-size: var(--t-md);
-	font-weight: 600;
+	font-weight: 900;
 	min-height: 44px;
 	padding: 0 var(--s-5);
 	border: 0;
@@ -150,12 +155,21 @@ button {
 		transform 0.08s ease,
 		filter 0.15s ease;
 }
+@media (hover: hover) {
+	button:enabled:hover {
+		filter: brightness(1.09);
+	}
+}
+:focus-visible {
+	outline: 3px solid var(--c-good);
+	outline-offset: 2px;
+}
 button:active:not(:disabled) {
-	transform: translateY(1px) scale(0.99);
+	transform: translateY(2px) scale(0.98);
 	filter: brightness(0.95);
 }
 button:disabled {
-	opacity: 0.4;
+	opacity: 0.56;
 	cursor: default;
 }
 button.secondary {
@@ -165,10 +179,10 @@ button.secondary {
 	box-shadow: var(--raised-shadow);
 }
 button.danger {
-	background: linear-gradient(180deg, #3a1714, #1a0a09);
+	background: linear-gradient(180deg, #713e55, #502d49);
 	color: var(--c-bad);
 	border: 1px solid rgba(255, 122, 110, 0.3);
-	box-shadow: inset 0 1px 0 rgba(255, 160, 150, 0.15);
+	box-shadow: var(--raised-shadow);
 }
 button.link {
 	min-height: 0;
@@ -176,40 +190,33 @@ button.link {
 	box-shadow: none;
 	color: var(--c-text-2);
 	padding: var(--s-1) 0;
-	font-weight: 500;
+	font-weight: 800;
 }
 
 /* ---- Fields ----------------------------------------------------------------- */
 
 input,
-select {
+textarea {
 	font: inherit;
-	font-size: 16px; /* below 16px iOS zooms in */
+	font-size: 16px;
 	min-height: 44px;
 	padding: 0 var(--s-4);
 	border-radius: var(--r-sm);
 	border: 1px solid var(--c-line);
-	background: rgba(0, 0, 0, 0.5);
-	box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.7);
+	background: var(--c-well);
+	box-shadow: var(--well-shadow);
 	color: inherit;
+	caret-color: var(--c-good);
 	min-width: 0;
 	box-sizing: border-box;
 }
-input:focus,
-select:focus {
-	outline: none;
-	border-color: var(--c-line-strong);
-	box-shadow:
-		inset 0 1px 3px rgba(0, 0, 0, 0.7),
-		0 0 0 3px rgba(255, 255, 255, 0.08);
+input::placeholder, textarea::placeholder {
+	color: var(--c-text-3);
 }
-input[type='range'] {
-	min-height: 0;
-	padding: 0;
-	border: 0;
-	box-shadow: none;
-	background: none;
-	accent-color: var(--c-amber);
+input:focus, textarea:focus {
+	outline: none;
+	border-color: var(--c-good);
+	box-shadow: var(--well-shadow), 0 0 0 3px #7be4c424;
 }
 
 /* ---- Helpers the sheets use -------------------------------------------------- */
@@ -236,11 +243,11 @@ input[type='range'] {
 	gap: var(--s-3);
 	background: var(--tile);
 	box-shadow: var(--tile-shadow);
-	border: 1px solid rgba(255, 255, 255, 0.05);
+	border: 1px solid var(--c-line);
 	padding: var(--s-4);
 	border-radius: var(--r-md);
 }
-.card .row > span {
+.card .row > span:not([aria-hidden='true']) {
 	flex: 1;
 }
 .stats {
@@ -259,7 +266,7 @@ input[type='range'] {
 	min-height: 36px;
 	padding: 0 var(--s-4);
 	font-size: var(--t-sm);
-	font-weight: 500;
+	font-weight: 800;
 	background: var(--c-well);
 	color: var(--c-text-2);
 	box-shadow: none;
@@ -277,8 +284,8 @@ input[type='range'] {
 	gap: 2px;
 	padding: 3px;
 	border-radius: var(--r-pill);
-	background: rgba(0, 0, 0, 0.45);
-	box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.6);
+	background: var(--c-well);
+	box-shadow: var(--well-shadow);
 }
 .tabs button {
 	flex: 1;
@@ -289,6 +296,12 @@ input[type='range'] {
 .tabs button {
 	transition: color 0.2s ease;
 }
+@media (max-width: 360px) {
+	.tabs button {
+		padding-inline: 5px;
+		font-size: 12px;
+	}
+}
 
 /* Sliding tabs (lib/tabs.ts): the pill under the selected tab glides between tabs. */
 .slide {
@@ -298,6 +311,9 @@ input[type='range'] {
 .slide > button {
 	position: relative;
 	z-index: 1;
+}
+.slide > button:active:not(:disabled) {
+	transform: none;
 }
 .slide > button.on {
 	background: none;
@@ -375,7 +391,7 @@ button.sk,
 	}
 }
 
-/* A lit glass panel: header bars, sheets, the dock */
+/* Shared panel on the map, sheets and dock. */
 .glass {
 	background: var(--surface);
 	border: 1px solid var(--c-line);
@@ -391,4 +407,10 @@ button.sk,
 }
 .maplibregl-ctrl-attrib a {
 	color: var(--c-text-2) !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+	button, .tabs button {
+		transition: none;
+	}
 }

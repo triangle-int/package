@@ -47,7 +47,7 @@
 	{/if}
 {/snippet}
 
-<Sheet title="🛠️ Workbench" more={extra}>
+<Sheet title="Workbench" more={extra}>
 	{#if !w && failed}
 		<p class="muted">Couldn't load the workbench.</p>
 	{:else if !w}
