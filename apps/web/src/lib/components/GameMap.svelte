@@ -696,11 +696,12 @@
 				game.open({ kind: 'travel', to: { lat, lng }, airport: p.id, tab: here ? 'plane' : 'go' });
 				return;
 			}
-			const at = { lat: e.lngLat.lat, lng: e.lngLat.lng };
 			if (!game.position) return;
-			// A ruin isn't a building: say what it is, then build or travel as usual.
+			// A tap on a ruin is a tap on the ruin itself, not on the ground next to it: build or travel
+			// right on it, so the build sheet shows its salvage (a tap a few px off could land in the next cell).
 			const ruin = nearestAt(e.point, ['ruins']);
-			if (ruin) game.toast(`🏚️ Ruins of 2021. The first business built here salvages $${num(ruin.properties.salvage as number)}`);
+			const [lng, lat] = ruin ? (ruin.geometry as unknown as { coordinates: [number, number] }).coordinates : [e.lngLat.lng, e.lngLat.lat];
+			const at = { lat, lng };
 			// Rapid taps: ignore a tap on the cell that's already open, and taps closer than 250 ms apart,
 			// so a burst doesn't open (and load) a sheet per click.
 			const now = performance.now();
@@ -712,10 +713,13 @@
 			sfx.play('pin');
 			// Inside the circle you build; anywhere else, a taxi takes you there.
 			// On foot or in a taxi the circle moves with you, so you can build on the way; not from a plane.
-			if (game.travel?.flight || distance(game.position, at) > BUILD_RADIUS_M) game.open({ kind: 'travel', to: at });
-			else game.open({ kind: 'build', at });
+			if (game.travel?.flight || distance(game.position, at) > BUILD_RADIUS_M) {
+				game.open({ kind: 'travel', to: at });
+				// Out of reach the taxi sheet opens, so say what's there.
+				if (ruin) game.toast(`🏚️ Ruins of 2021. The first business built here salvages $${num(ruin.properties.salvage as number)}`);
+			} else game.open({ kind: 'build', at });
 		});
-		for (const layer of ['buildings', 'far-caves', 'airports', 'send-dots', 'players']) {
+		for (const layer of ['buildings', 'far-caves', 'airports', 'send-dots', 'players', 'ruins']) {
 			map.on('mouseenter', layer, () => (map.getCanvas().style.cursor = 'pointer'));
 			map.on('mouseleave', layer, () => (map.getCanvas().style.cursor = ''));
 		}
