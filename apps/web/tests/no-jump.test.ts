@@ -118,10 +118,10 @@ test.describe('sheets keep still while their data loads', () => {
 				w.frames_ = [];
 				const t0 = performance.now();
 				const tick = () => {
-					const s = document.querySelector('section.sheet');
+					const s = document.querySelector('.vsheet');
 					const h = s?.querySelector('header, .float');
-					// Only once its opening animation is over.
-					if (s && h && !s.getAnimations().some((a) => a instanceof CSSAnimation && a.playState === 'running'))
+					// Only once its opening animation (or vaul's slide-in transition) is over.
+					if (s && h && !s.getAnimations().some((a) => (a instanceof CSSAnimation || a instanceof CSSTransition) && a.playState === 'running'))
 						w.frames_.push({ t: performance.now() - t0, top: h.getBoundingClientRect().top, parts: describe(s) });
 					if (performance.now() - t0 < 3500) requestAnimationFrame(tick);
 				};
@@ -141,7 +141,7 @@ test.describe('sheets keep still while their data loads', () => {
 				.map(({ f, prev }) => `\n  at ${Math.round(f.t)}ms ${Math.round(prev.top)}px -> ${Math.round(f.top)}px\n    before: ${prev.parts}\n    after:  ${f.parts}`);
 			// No row is squashed below its content (lines overlapping each other).
 			const squashed = await page.evaluate(() =>
-				[...document.querySelectorAll('section.sheet .body > *')]
+				[...document.querySelectorAll('.vsheet .body > *')]
 					.filter((e) => e.scrollHeight > e.clientHeight + 1 && getComputedStyle(e).overflowY !== 'auto')
 					.map((e) => `${e.tagName.toLowerCase()}.${String(e.className).split(' ')[0]} ${e.clientHeight}px < ${e.scrollHeight}px`)
 			);
