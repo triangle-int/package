@@ -3,7 +3,12 @@
   "private": true,
   "workspaces": ["apps/*", "packages/*"],
   "scripts": {
+    "dev": "bun scripts/dev.ts",
+    "dev:stop": "bun scripts/dev.ts --stop",
     "test": "bun test --cwd apps/server",
     "typecheck": "bun run --cwd apps/server typecheck && bun run --cwd apps/web check && bun run --cwd apps/landing check"
+  },
+  "devDependencies": {
+    "supabase": "3.6.0"
   }
 }

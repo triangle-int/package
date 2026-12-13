@@ -46,7 +46,9 @@ export const slidingTabs: Action<HTMLElement, string | undefined> = (row, key) =
 	} else {
 		place();
 	}
-	requestAnimationFrame(() => {
+	let rowWidth = 0;
+	const frame = requestAnimationFrame(() => {
+		rowWidth = row.offsetWidth;
 		pill.getBoundingClientRect();
 		pill.style.transition = '';
 		animate = true;
@@ -58,7 +60,9 @@ export const slidingTabs: Action<HTMLElement, string | undefined> = (row, key) =
 
 	// Size changes (sheet opening, fonts loading) snap the pill instead of sliding it.
 	const ro = new ResizeObserver(() => {
-		if (!animate) return;
+		// The initial notification on a newly mounted hub must not cancel its slide.
+		if (!animate || row.offsetWidth === rowWidth) return;
+		rowWidth = row.offsetWidth;
 		pill.style.transition = 'none';
 		place();
 		pill.getBoundingClientRect();
@@ -74,6 +78,7 @@ export const slidingTabs: Action<HTMLElement, string | undefined> = (row, key) =
 			// Stamp the time the row went away: the row that replaces it slides on from here.
 			const seen = k ? last.get(k) : undefined;
 			if (seen) seen.t = performance.now();
+			cancelAnimationFrame(frame);
 			mo.disconnect();
 			ro.disconnect();
 			pill.remove();

@@ -2,7 +2,7 @@
 	import { game } from '#lib/game.svelte.ts';
 </script>
 
-<div class="toasts">
+<div class="toasts" role="status">
 	{#each game.toasts as t (t.id)}
 		<div class="toast glass {t.tone}"><i></i>{t.text}</div>
 	{/each}
@@ -11,7 +11,7 @@
 <style>
 	.toasts {
 		position: fixed;
-		top: calc(var(--safe-top) + 76px + var(--coach-h, 0px));
+		top: calc(var(--safe-top) + var(--hud-clearance) + var(--coach-h, 0px));
 		left: 50%;
 		transform: translateX(-50%);
 		display: flex;

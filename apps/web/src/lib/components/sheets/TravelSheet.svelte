@@ -160,7 +160,12 @@
 	);
 </script>
 
-<Sheet title="Travel" bare>
+<Sheet title="Travel" bare tab={game.taxi || game.travel ? undefined : tab}>
+	{#snippet tabs()}
+		<button aria-pressed={tab === 'go'} class:on={tab === 'go'} onclick={() => (tab = 'go')}>Walk or taxi</button>
+		<button aria-pressed={tab === 'plane'} class:on={tab === 'plane'} onclick={() => (tab = 'plane')}>Plane</button>
+	{/snippet}
+
 	{#if game.taxi && !game.travel}
 		{@const t = game.taxi}
 		{@const c = taxiClassOf(t.class)}
@@ -215,17 +220,12 @@
 						<span class="name muted">Tap the map to go there</span>
 					{/if}
 				{:else if canFly && current}
-					<input placeholder="Where to fly? City, airport or code" bind:value={search} />
+					<input aria-label="Flight destination" placeholder="Where to fly? City, airport or code" bind:value={search} />
 				{:else}
 					<span class="name muted">Planes leave from airports</span>
 				{/if}
 			</div>
 		</div>
-
-		<nav class="modes">
-			<button class="link" class:on={tab === 'go'} onclick={() => (tab = 'go')}>WALK OR TAXI</button>
-			<button class="link" class:on={tab === 'plane'} onclick={() => (tab = 'plane')}>PLANE</button>
-		</nav>
 
 		{#if tab === 'go'}
 			{#if atTarget}
@@ -347,22 +347,6 @@
 		flex: 1;
 		min-height: 36px;
 	}
-	.modes {
-		display: flex;
-		gap: 20px;
-		margin-top: 2px;
-	}
-	.link {
-		all: unset;
-		cursor: pointer;
-		font-size: 15px;
-		font-weight: 800;
-		letter-spacing: 0.02em;
-		color: var(--c-text-3);
-	}
-	.link.on {
-		color: var(--c-text);
-	}
 	/* The strip of ways to go: picture, time, name, price. */
 	.classes {
 		display: grid;
@@ -370,7 +354,11 @@
 		gap: 4px;
 	}
 	.cls {
-		all: unset;
+		background: none;
+		box-shadow: none;
+		color: inherit;
+		text-align: left;
+		min-height: 36px;
 		cursor: pointer;
 		min-width: 0;
 		display: flex;
@@ -400,7 +388,7 @@
 		font-size: 12px;
 		font-weight: 600;
 		white-space: nowrap;
-		background: rgba(0, 0, 0, 0.7);
+		background: var(--c-well);
 		color: var(--c-text-2);
 		font-variant-numeric: tabular-nums;
 	}
@@ -419,6 +407,10 @@
 	}
 	.on .cname {
 		color: var(--c-text);
+	}
+	@media (max-width: 370px) {
+		.cls { padding-inline: 4px; align-items: center; }
+		.cname, .time { font-size: 12px; }
 	}
 	.price {
 		font-size: 16px;
@@ -511,6 +503,6 @@
 	.bar i {
 		display: block;
 		height: 100%;
-		background: linear-gradient(90deg, var(--c-amber-deep), var(--c-amber));
+		background: var(--mint);
 	}
 </style>

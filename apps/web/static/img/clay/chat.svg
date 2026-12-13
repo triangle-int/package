@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+ <defs>
+  <radialGradient id="body" cx=".41" cy=".22" r=".81">
+   <stop stop-color="#dcfbff"/><stop offset=".59" stop-color="#8ae6ff"/><stop offset="1" stop-color="#4099ea"/>
+  </radialGradient>
+  <path id="bubble" d="M10 44C-6 28 8 6 32 6c16 0 29 9 29 23 0 18-19 27-36 23-4 4-10 6-17 6-3 0-4-2-2-5z"/>
+ </defs>
+ <use href="#bubble" y="3" fill="#286abe"/>
+ <use href="#bubble" fill="url(#body)"/>
+ <path d="M12 21q6-11 22-11" fill="none" stroke="#efffff" stroke-opacity=".72" stroke-width="3" stroke-linecap="round"/>
+ <path d="M19 30h.1M32 30h.1M45 30h.1" stroke="#2662ab" stroke-width="8" stroke-linecap="round"/>
+</svg>

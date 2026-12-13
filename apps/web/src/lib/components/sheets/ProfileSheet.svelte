@@ -4,7 +4,7 @@
 	import { supabase } from '#lib/auth.ts';
 	import { enablePush, isIOS, isStandalone, pushState, type PushState } from '#lib/push.ts';
 	import { game } from '#lib/game.svelte.ts';
-	import { avatarImage } from '#lib/images.ts';
+	import PlayerBadge from '../PlayerBadge.svelte';
 	import { num } from '#lib/format.ts';
 	import { walk } from '#lib/walk.svelte.ts';
 	import { music } from '#lib/music.svelte.ts';
@@ -37,12 +37,8 @@
 
 <Sheet title="Profile">
 	<div class="row">
-		<img src={avatarImage(me.avatar)} alt="" width="56" height="56" />
-		<span class="grow">
-			<b>{me.nickname}</b><br />
-			<small>Level {me.level + 1}</small>
-			<small class="muted xp">{num(me.experience)} / {num(config.expreienceForLevel[me.level] ?? 0)} XP</small>
-		</span>
+		<PlayerBadge {me} />
+		<small class="muted xp">{num(me.experience)} / {num(config.expreienceForLevel[me.level] ?? 0)} XP</small>
 	</div>
 	{#if me.pvp}
 		<button class="secondary" onclick={() => game.open({ kind: 'army' })}>⚔️ Army and raids</button>
@@ -93,12 +89,7 @@
 
 <style>
 	.xp {
-		margin-left: 8px;
-	}
-	.grow {
-		flex: 1;
-	}
-	small {
-		opacity: 0.75;
+		margin-left: auto;
+		white-space: nowrap;
 	}
 </style>

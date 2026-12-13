@@ -1,10 +1,12 @@
 <script lang="ts">
+	import Icon from '../Icon.svelte';
+	import Slider from '../Slider.svelte';
 	import { untrack } from 'svelte';
 	import { sfx } from '#lib/sfx.ts';
 	import { cityAt, config, distance, gasPercent, itemByName, scheduleChoices, truckFlies, truckRoute, validRoute, type CityRow, type Discriminator } from '@package/game';
 	import { get, post } from '#lib/api.ts';
 	import { game } from '#lib/game.svelte.ts';
-	import { buildingIcon, buildingImage } from '#lib/images.ts';
+	import BuildingIcon from '../BuildingIcon.svelte';
 	import { duration, emoji, every, everyLong, itemLabel, metres, num, truckEmoji, truckName, until } from '#lib/format.ts';
 	import { slidingTabs } from '#lib/tabs.ts';
 	import type { Building, Stack } from '#lib/types.ts';
@@ -222,19 +224,10 @@
 	}
 </script>
 
-<!-- Building art; caves, gas stations and workbenches have none, so they show their emoji at the same size. -->
-{#snippet art(b: Building)}
-	{#if b.kind === 'cave' || b.kind === 'gas_station' || b.kind === 'workbench'}
-		<span class="art" aria-hidden="true">{b.kind === 'cave' ? '⛏️' : b.kind === 'workbench' ? '🛠️' : '⛽'}</span>
-	{:else}
-		<img src={buildingImage(buildingIcon({ ...b, mine: true }))} alt="" />
-	{/if}
-{/snippet}
-
 {#snippet end(role: 'from' | 'to', b: Building | undefined, other: Building | undefined)}
 	<button class="end" class:on={slot === role} onclick={() => (slot = slot === role && fromId && toId ? null : role)} aria-pressed={slot === role}>
 		{#if b}
-			{@render art(b)}
+			<BuildingIcon kind={b.kind} />
 		{:else}
 			<span class="empty"></span>
 		{/if}
@@ -254,7 +247,7 @@
 	<div class="chips">
 		{#each { length: 3 } as _, i (i)}<button class="chip sk" disabled>📦 <small>100</small></button>{/each}
 	</div>
-	<label><span><span class="sk t">Goods: 100 of 100</span></span><input class="sk" type="range" disabled /></label>
+	<div class="quantity"><span><span class="sk t">Goods: 100 of 100</span></span><Slider loading label="Loading" /></div>
 	<div class="vehicles">
 		{#each { length: 3 } as _, i (i)}
 			<button class="vehicle sk" disabled><span class="v">🚚</span><b>Truck</b><small>5m</small><small>$10</small><small>1x 10</small></button>
@@ -327,7 +320,7 @@
 							data-tut={slot === 'to' && b.kind === 'storage' ? 'send-pick' : undefined}
 							onclick={() => pick(b.id)}
 						>
-							{@render art(b)}
+							<BuildingIcon kind={b.kind} size={40} />
 							<b>{name(b)} {icon(b)}</b>
 							<small>{cityOf.get(b.id) || ' '}</small>
 							<small class="dist">{away(b, other)}</small>
@@ -350,15 +343,15 @@
 						</button>
 					{/each}
 				</div>
-				<label>
+				<div class="quantity">
 					<span>{resource ? itemLabel(resource) : ''}: <b>{num(count)}</b> of {num(available)}</span>
-					<input type="range" min="1" max={Math.max(1, available)} bind:value={count} />
-				</label>
+					<Slider label="Shipment quantity" max={Math.max(1, available)} bind:value={count} />
+				</div>
 
 				<div class="vehicles">
 					{#each quotes as q, t (t)}
 						<button class="vehicle" class:on={t === type} onclick={() => (type = t)}>
-							<span class="v">{truckEmoji(t)}</span>
+							<span class="v">{#if t === 1}<Icon name="truck" size={30} />{:else}{truckEmoji(t)}{/if}</span>
 							<b>{truckName(t)}</b>
 							<small>⏱ {duration(q.duration)}</small>
 							<small>${num(q.cost)}</small>
@@ -419,6 +412,11 @@
 	.repeat small {
 		font-size: 12px;
 		line-height: 1.35;
+		/* Keep the interval picker in place when the daily totals appear. */
+		min-height: 3lh;
+	}
+	@media (min-width: 520px) {
+		.repeat small { min-height: 2lh; }
 	}
 	.repeat small b {
 		color: var(--c-amber);
@@ -451,13 +449,13 @@
 		color: var(--c-amber);
 		font-size: var(--t-sm);
 	}
-	label {
+	.quantity {
 		display: flex;
 		flex-direction: column;
 		gap: 4px;
 		font-size: 13px;
 	}
-	label > span {
+	.quantity > span {
 		opacity: 0.8;
 		text-transform: capitalize;
 	}
@@ -486,8 +484,6 @@
 			inset 0 0 0 1.5px var(--c-amber),
 			var(--tile-shadow);
 	}
-	.end img,
-	.end .art,
 	.empty {
 		flex: none;
 		width: 36px;
@@ -561,17 +557,6 @@
 			inset 0 0 0 1.5px var(--c-amber),
 			var(--tile-shadow);
 	}
-	.card img,
-	.card .art {
-		width: 40px;
-		height: 40px;
-	}
-	.art {
-		display: grid;
-		place-items: center;
-		font-size: 28px;
-		line-height: 1;
-	}
 	.card b {
 		font-size: 12px;
 		max-width: 100%;
@@ -618,6 +603,9 @@
 		background: rgba(255, 196, 107, 0.08);
 	}
 	.v {
+		display: grid;
+		place-items: center;
+		height: 32px;
 		font-size: 24px;
 	}
 	small {

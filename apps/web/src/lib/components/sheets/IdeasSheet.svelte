@@ -4,7 +4,6 @@
 	import { get, post } from '#lib/api.ts';
 	import { game } from '#lib/game.svelte.ts';
 	import { ago } from '#lib/format.ts';
-	import { slidingTabs } from '#lib/tabs.ts';
 	import { lastCount, sawCount } from '#lib/placeholders.ts';
 	import { track } from '#lib/analytics.ts';
 	import type { Idea, IdeaComment } from '#lib/types.ts';
@@ -158,7 +157,13 @@
 	</div>
 {/snippet}
 
-<Sheet title={sheetTitle}>
+<Sheet title={sheetTitle} tab={id || write ? undefined : tab}>
+	{#snippet tabs()}
+		{#each TABS as [t, label] (t)}
+			<button class:on={tab === t} aria-pressed={tab === t} onclick={() => (tab = t)}>{label}</button>
+		{/each}
+	{/snippet}
+
 	{#if write}
 		<form class="write-idea" onsubmit={submit}>
 			<p class="muted">One idea per post, in a few words. Other players vote, and the most wanted ones get built first.</p>
@@ -225,11 +230,6 @@
 			</form>
 		{/if}
 	{:else}
-		<div class="tabs" use:slidingTabs>
-			{#each TABS as [t, label] (t)}
-				<button class:on={tab === t} onclick={() => (tab = t)}>{label}</button>
-			{/each}
-		</div>
 		<button class="suggest" onclick={() => game.open({ kind: 'ideas', write: true })}>💡 Suggest an idea</button>
 		<div class="list">
 			{#if !ideas}
@@ -345,7 +345,7 @@
 	}
 	.status.planned,
 	.status.started {
-		background: #3a2c17;
+		background: #54425a;
 		color: var(--c-amber-soft);
 	}
 	.status.done {
@@ -388,7 +388,7 @@
 		gap: 2px;
 	}
 	.comment.team .mid {
-		background: #3a2c17;
+		background: #54425a;
 		color: var(--c-amber-soft);
 	}
 	.team-ava {
@@ -430,8 +430,8 @@
 		padding: var(--s-3) var(--s-4);
 		border-radius: var(--r-sm);
 		border: 1px solid var(--c-line);
-		background: rgba(0, 0, 0, 0.5);
-		box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.7);
+		background: var(--c-well);
+		box-shadow: var(--well-shadow);
 		color: inherit;
 		resize: none;
 		box-sizing: border-box;

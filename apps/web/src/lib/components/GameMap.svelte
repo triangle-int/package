@@ -9,19 +9,22 @@
 	import { airportAt, itemByName, businessMaxLevel, BUILD_RADIUS_M, BUBBLE_MS, HEAR_RADIUS_M, config, cellCenter, cellOf, TAXI_CLASSES, decodePath, deliveryPosition, distance, greatCircleLine, pathStops, pointAlong, travelHeading, travelPosition, RAID, UNITS, UNIT_TYPES, type AirportRow, type Path } from '@package/game';
 	import { game } from '#lib/game.svelte.ts';
 	import type { Building, OnlinePlayer, SatelliteNode } from '#lib/types.ts';
-	import { midnightStyle } from '#lib/map/midnight.ts';
+	import { darkClayStyle } from '#lib/map/darkClay.ts';
+	import { addScenery } from '#lib/map/scenery.ts';
+	import { loadBuildingArt } from '#lib/map/buildingLayer.ts';
+	import { addBuildingLabels, clayMarker } from '#lib/map/markers.ts';
 	import { setPlacesMap } from '#lib/map/places.ts';
 	import { clock, duration, emoji, itemLabel, num } from '#lib/format.ts';
 	import { reportError } from '#lib/analytics.ts';
 	import { emojiFontStack, withEmojiFont } from '#lib/emoji-font.ts';
-	import { avatarImage, buildingIcon, buildingImage, truckImage } from '#lib/images.ts';
+	import { avatarImage, truckImage } from '#lib/images.ts';
 
 	/** Below this zoom the view is too large to load buildings. */
 	const MIN_ZOOM = 12.5;
 	/** Below this zoom every building shows as a glowing dot instead, however far out you go. */
 	const FAR_ZOOM = 13;
 	/** The camera tilt that shows the city as 3D blocks. */
-	const PITCH = 52;
+	const PITCH = 45;
 	/** The main menu's city tour: closer and more tilted, so the blocks stand up. */
 	const SHOWCASE_ZOOM = 15.4;
 	const SHOWCASE_PITCH = 62;
@@ -29,6 +32,7 @@
 	let el: HTMLDivElement;
 	let map: maplibregl.Map;
 	let ready = $state(false);
+	let art = $state.raw<Awaited<ReturnType<typeof loadBuildingArt>>>();
 	let follow = true;
 	// During a flight the camera first shows the whole route; the locate button then follows the plane.
 	let chase = false;
@@ -53,10 +57,13 @@
 		if (map.hasImage(name)) return Promise.resolve();
 		let p = loading.get(name);
 		if (!p) {
-			p = map
-				.loadImage(url)
-				.then((img) => {
-					if (!map.hasImage(name)) map.addImage(name, img.data);
+			const marker = clayMarker(name);
+			const image = marker
+				? map.loadImage(marker.url).then(img => marker.draw(img.data)).catch(() => map.loadImage(url).then(img => img.data))
+				: map.loadImage(url).then(img => img.data);
+			p = image
+				.then((data) => {
+					if (!map.hasImage(name)) map.addImage(name, data);
 				})
 				.catch(() => {});
 			loading.set(name, p);
@@ -109,61 +116,17 @@
 		);
 	}
 
-	/**
-	 * Buildings without art drawn like the art: a big emoji standing on a coloured bar,
-	 * green when it's yours, red when it's someone else's, no bar when nobody owns it (a free cave).
-	 * Matches the 128 px building pictures: emoji in a 64 px box, bar at x 30-97, y 98-103.
-	 */
-	function buildingEmojiImage(name: string, char: string, side: 'mine' | 'theirs' | 'free', { dim = false, scale = 1 } = {}) {
-		emojiMapImage(name, () => {
-			const px = 128;
-			const c = document.createElement('canvas');
-			c.width = c.height = px;
-			const g = c.getContext('2d')!;
-			// `scale` shrinks the whole picture about its centre (wall segments are smaller); `dim` fades a broken wall.
-			g.translate(px / 2, px / 2);
-			g.scale(scale, scale);
-			g.translate(-px / 2, -px / 2);
-			g.globalAlpha = dim ? 0.45 : 1;
-			drawBuildingEmoji(g, char, side);
-			return g.getImageData(0, 0, px, px);
-		});
-	}
-
-	/** Draws `buildingEmojiImage`'s 128 px picture onto `g`, `at` px in from the top-left. */
-	function drawBuildingEmoji(g: CanvasRenderingContext2D, char: string, side: 'mine' | 'theirs' | 'free', at = 0) {
-		g.save();
-		g.translate(at, at);
-		g.textAlign = 'center';
-		g.textBaseline = 'alphabetic';
-		// Fit the glyph into the art's 64 px box and stand it on the bar, whatever the font.
-		g.font = `64px ${emojiFontStack}`;
-		let m = g.measureText(char);
-		const w = m.actualBoundingBoxLeft + m.actualBoundingBoxRight;
-		const h = m.actualBoundingBoxAscent + m.actualBoundingBoxDescent;
-		const size = w > 0 && h > 0 ? Math.round((64 * 64) / Math.max(w, h)) : 64;
-		g.font = `${size}px ${emojiFontStack}`;
-		m = g.measureText(char);
-		g.fillText(char, 64 + (m.actualBoundingBoxLeft - m.actualBoundingBoxRight) / 2, 96 - m.actualBoundingBoxDescent);
-		if (side !== 'free') {
-			g.fillStyle = side === 'mine' ? 'rgb(151, 214, 70)' : 'rgb(234, 65, 35)';
-			g.fillRect(30, 98, 68, 6);
-		}
-		g.restore();
-	}
-
-	/**
-	 * A cave: the ⛏️ building with the good it digs in its top-right corner, as one picture, so the
-	 * two always show together (also zoomed far out, where symbols that collide are hidden).
-	 * 160 px with the 128 px art in the middle, so it sits on its point like the other buildings.
-	 */
+	// Keep the cave and its resource together when overview markers collide.
 	function caveImage(name: string, side: 'mine' | 'theirs' | 'free', good: string) {
 		emojiMapImage(name, () => {
 			const px = 160;
 			const c = document.createElement('canvas');
 			c.width = c.height = px;
 			const g = c.getContext('2d')!;
-			drawBuildingEmoji(g, '⛏️', side, 16);
+			g.save();
+			g.translate(16, 16);
+			art?.drawCave(g, side);
+			g.restore();
 			// The same 52 px badge the businesses wear, 40 px right of and above the art's centre.
 			g.font = `${52 * 0.8}px ${emojiFontStack}`;
 			g.textAlign = 'center';
@@ -195,9 +158,11 @@
 	let airportRows: AirportRow[] = [];
 	async function loadAirports() {
 		airportRows = (await import('@package/game/airports.json')).default as unknown as AirportRow[];
-		emojiImage('airport', '🛫');
+		if (!art) return;
+		const { airport } = art;
+		art.setAirports(airportRows);
 		source('airports')?.setData(
-			fc(airportRows.map((r) => pt(r[5], r[4], { id: r[0], name: r[1], large: r[6] === 1, sort: r[6] === 1 ? 0 : 1 })))
+			fc(airportRows.map((r) => pt(r[5], r[4], { id: r[0], name: r[1], large: r[6] === 1, icon: airport, sort: r[6] === 1 ? 0 : 1 })))
 		);
 	}
 
@@ -261,7 +226,8 @@
 	onMount(() => {
 		map = new maplibregl.Map({
 			container: el,
-			style: midnightStyle,
+			style: darkClayStyle,
+			canvasContextAttributes: { antialias: true },
 			center: game.position ? [game.position.lng, game.position.lat] : [37.6176, 55.7558],
 			zoom: game.position ? 15 : 11,
 			pitch: game.position ? PITCH : 0,
@@ -277,6 +243,7 @@
 		game.center = { lat: c.lat, lng: c.lng };
 		map.on('dragstart', () => (follow = false));
 		map.on('load', () => {
+			addScenery(map);
 			map.addSource('grid', { type: 'geojson', data: empty });
 			map.addLayer({
 				id: 'grid',
@@ -286,7 +253,7 @@
 				paint: {
 					'line-color': '#ffffff',
 					'line-width': 1,
-					'line-opacity': ['interpolate', ['linear'], ['zoom'], GRID_MIN_ZOOM, 0, GRID_MIN_ZOOM + 1, 0.13, 18, 0.18]
+					'line-opacity': ['interpolate', ['linear'], ['zoom'], GRID_MIN_ZOOM, 0, GRID_MIN_ZOOM + 1, 0.095, 18, 0.16]
 				}
 			});
 			// Outside the play area the map is dimmed, with a line along its edge.
@@ -336,28 +303,35 @@
 				source: 'cell',
 				paint: { 'line-color': '#ffd9a0', 'line-width': 2, 'line-opacity': 0.95 }
 			});
+			const route = { type: 'line', source: 'routes', layout: { 'line-join': 'round', 'line-cap': 'round' } } as const;
 			map.addLayer({
-				id: 'routes',
-				type: 'line',
-				source: 'routes',
+				id: 'routes', ...route,
 				paint: {
-					'line-color': ['case', ['get', 'mine'], '#ffc46b', '#ffffff'],
-					'line-width': 7,
-					'line-blur': 4,
-					'line-opacity': ['case', ['get', 'mine'], 0.35, 0.1]
+					'line-color': ['case', ['get', 'mine'], '#ff9416', '#ffffff'],
+					'line-width': ['case', ['get', 'mine'], 15, 7],
+					'line-blur': 8,
+					'line-opacity': ['case', ['get', 'mine'], 0.55, 0.1]
 				}
 			});
 			map.addLayer({
-				id: 'routes-core',
-				type: 'line',
-				source: 'routes',
+				id: 'routes-core', ...route,
 				paint: {
-					'line-color': ['case', ['get', 'mine'], '#ffd9a0', '#ffffff'],
-					'line-width': 1.6,
-					'line-opacity': ['case', ['get', 'mine'], 0.95, 0.4]
+					'line-color': ['case', ['get', 'mine'], '#ee9229', '#ffffff'],
+					'line-width': ['interpolate', ['linear'], ['zoom'], 9, 1.6, 16, ['case', ['get', 'mine'], 7, 1.6]],
+					'line-opacity': ['case', ['get', 'mine'], 1, 0.4]
+				}
+			});
+			map.addLayer({
+				id: 'routes-dashes', ...route, minzoom: 12,
+				filter: ['==', ['get', 'mine'], true],
+				paint: {
+					'line-color': '#fff4ad',
+					'line-width': ['interpolate', ['linear'], ['zoom'], 12, 1.5, 16, 3.5],
+					'line-dasharray': [0.6, 3]
 				}
 			});
 			const iconSize: maplibregl.ExpressionSpecification = ['interpolate', ['linear'], ['zoom'], 12, 0.18, 16, 0.42, 19, 0.7];
+			const buildingSize: maplibregl.ExpressionSpecification = ['interpolate', ['linear'], ['zoom'], 12, 0.18, 15, 0.4, 16, 0.65, 19, 0.95];
 			// Big airports from far out, the rest once you're looking at a region; names up close.
 			map.addLayer({
 				id: 'airports',
@@ -366,14 +340,15 @@
 				minzoom: 4,
 				filter: ['any', ['get', 'large'], ['>=', ['zoom'], 7]],
 				layout: {
-					'icon-image': 'airport',
-					'icon-size': ['interpolate', ['linear'], ['zoom'], 4, 0.6, 10, 0.9, 16, 1.2],
+					'icon-image': ['get', 'icon'],
+					'icon-offset': [0, -20],
+					'icon-size': ['interpolate', ['linear'], ['zoom'], 4, 0.17, 10, 0.26, 15, 0.4, 16, 0.65, 19, 0.95],
 					'icon-allow-overlap': ['step', ['zoom'], false, 9, true],
 					'symbol-sort-key': ['get', 'sort'],
 					'text-field': ['step', ['zoom'], '', 9, ['get', 'name']],
 					'text-font': ['Noto Sans Regular'],
 					'text-size': 11,
-					'text-offset': [0, 1.6],
+					'text-offset': ['step', ['zoom'], ['literal', [0, 1.6]], 14, ['literal', [0, 3.8]]],
 					'text-anchor': 'top',
 					'text-optional': true
 				},
@@ -464,8 +439,9 @@
 				minzoom: MIN_ZOOM - 0.4,
 				paint: { 'icon-opacity': ['interpolate', ['linear'], ['zoom'], MIN_ZOOM - 0.4, 0, MIN_ZOOM + 0.2, 0.85] },
 				layout: {
-					'icon-image': 'ruin',
-					'icon-size': iconSize,
+					'icon-image': ['get', 'icon'],
+					'icon-offset': [0, -20],
+					'icon-size': buildingSize,
 					'icon-allow-overlap': true,
 					'icon-ignore-placement': true
 				}
@@ -483,6 +459,7 @@
 					'line-opacity': ['interpolate', ['linear'], ['zoom'], MIN_ZOOM - 0.4, 0, MIN_ZOOM + 0.2, 0.75]
 				}
 			});
+			addBuildingLabels(map);
 			map.addLayer({
 				id: 'buildings',
 				type: 'symbol',
@@ -491,9 +468,10 @@
 				paint: { 'icon-opacity': ['interpolate', ['linear'], ['zoom'], MIN_ZOOM - 0.4, 0, MIN_ZOOM + 0.2, 1] },
 				layout: {
 					'icon-image': ['get', 'icon'],
-					'icon-size': iconSize,
+					'icon-offset': [0, -20],
+					'icon-size': buildingSize,
 					'icon-allow-overlap': true,
-					'icon-ignore-placement': true,
+					'icon-padding': 0,
 					'symbol-sort-key': ['get', 'sort']
 				}
 			});
@@ -502,14 +480,16 @@
 				id: 'business-needs',
 				type: 'symbol',
 				source: 'buildings',
-				minzoom: 14,
+				minzoom: MIN_ZOOM,
 				filter: ['has', 'need'],
-				paint: { 'icon-opacity': ['interpolate', ['linear'], ['zoom'], 14, 0, 14.5, 1] },
+				paint: {
+					'icon-opacity': ['interpolate', ['linear'], ['zoom'], 14, ['case', ['==', ['get', 'kind'], 'cave'], 1, 0], 14.5, 1]
+				},
 				layout: {
 					'icon-image': ['concat', 'need:', ['get', 'need']],
-					'icon-size': iconSize,
-					// Top-right corner of the 128 px building picture.
-					'icon-offset': [40, -40],
+					'icon-size': buildingSize,
+					// Above the roof, relative to the building's ground anchor.
+					'icon-offset': [43, -63],
 					'icon-allow-overlap': true,
 					'icon-ignore-placement': true,
 					'symbol-sort-key': ['get', 'sort']
@@ -539,7 +519,7 @@
 				source: 'trucks',
 				layout: {
 					'icon-image': ['get', 'icon'],
-					'icon-size': ['interpolate', ['linear'], ['zoom'], 12, 0.2, 16, 0.35, 19, 0.5],
+					'icon-size': ['interpolate', ['linear'], ['zoom'], 12, 0.2, 15, 0.36, 16, 0.54, 19, 0.75],
 					'icon-allow-overlap': true,
 					'icon-ignore-placement': true
 				}
@@ -645,7 +625,12 @@
 			label('send-labels-chosen', ['all', isPoint, ['!', option]], true);
 			ready = true;
 			onMove();
-			loadAirports().catch(() => {});
+			loadBuildingArt(map)
+				.then((loaded) => {
+					art = loaded;
+					if (loaded) return loadAirports();
+				})
+				.catch((e) => reportError(e, 'map_buildings'));
 		});
 		map.on('moveend', onMove);
 		map.on('moveend', () => {
@@ -660,6 +645,11 @@
 		// so a tap just next to a small icon still opens it.
 		const TAP_RADIUS = 24;
 		const nearestAt = (p: maplibregl.Point, layers: string[], ok?: (f: maplibregl.MapGeoJSONFeature) => boolean) => {
+			// A caption is only a target on a direct tap, outside the icon's normal hit box.
+			if (layers.includes('buildings') && map.getLayer('building-labels')) {
+				const label = map.queryRenderedFeatures(p, { layers: ['building-labels'] }).find(f => !ok || ok(f));
+				if (label) return label;
+			}
 			const found = map.queryRenderedFeatures(
 				[
 					[p.x - TAP_RADIUS, p.y - TAP_RADIUS],
@@ -672,8 +662,11 @@
 			for (const f of found) {
 				if (f.geometry.type !== 'Point' || (ok && !ok(f))) continue;
 				const at = map.project(f.geometry.coordinates as [number, number]);
-				// Symbols sit centred on their point, so the icon's middle is the target.
-				const d = Math.hypot(at.x - p.x, at.y - p.y);
+				const structure = f.layer.id === 'buildings' || f.layer.id === 'ruins' || f.layer.id === 'airports';
+				const rise = structure ? (art?.hitOffset(f.properties.kind ?? f.layer.id) ?? 0) : 0;
+				// A tap from the base up to the visible body hits the same building.
+				const dy = at.y - p.y;
+				const d = Math.hypot(at.x - p.x, Math.max(-dy, dy - rise, 0));
 				if (d < bestD) [best, bestD] = [f, d];
 			}
 			return best;
@@ -728,7 +721,7 @@
 				game.open({ kind: 'player', id: near.properties.id as string });
 				return;
 			}
-			if (near?.layer.id === 'buildings') {
+			if (near?.layer.id === 'buildings' || near?.layer.id === 'building-labels') {
 				const { id, kind } = near.properties as { id: number; kind: never };
 				sfx.play(kind === 'business' || kind === 'upgrader' || kind === 'market' ? kind : 'click');
 				game.open({ kind: 'building', id, type: kind });
@@ -766,7 +759,7 @@
 				if (ruin) game.toast(`🏚️ Ruins of 2021. The first business built here salvages $${num(ruin.properties.salvage as number)}`);
 			} else game.open({ kind: 'build', at });
 		});
-		for (const layer of ['buildings', 'far-caves', 'airports', 'send-dots', 'players', 'ruins']) {
+		for (const layer of ['buildings', 'building-labels', 'far-caves', 'airports', 'send-dots', 'players', 'ruins']) {
 			map.on('mouseenter', layer, () => (map.getCanvas().style.cursor = 'pointer'));
 			map.on('mouseleave', layer, () => (map.getCanvas().style.cursor = ''));
 		}
@@ -795,6 +788,7 @@
 		return () => {
 			cancelAnimationFrame(frame);
 			movers.clear();
+			art = undefined;
 			setPlacesMap(null);
 			map.remove();
 		};
@@ -841,22 +835,12 @@
 	});
 
 	$effect(() => {
-		if (!ready) return;
+		const models = art;
+		if (!ready || !models) return;
 		const myId = game.me?.id;
 		const now = Date.now();
-		// Caves are a ⛏️ on a bar like the building art: green yours, red someone else's, no bar when free.
-		const caveState = (b: Building) => (!b.owner ? 'free' : b.owner.id === myId ? 'mine' : 'theirs');
-		const list = game.buildings.map((b) => ({
-			b,
-			icon:
-				b.kind === 'cave'
-					? `c:${caveState(b)}:${b.resource}`
-					: b.kind === 'wall'
-						? `w:${b.owner?.id === myId ? 'mine' : 'theirs'}:${(b.hp ?? 0) > 0 ? 'up' : 'down'}`
-						: b.kind === 'workbench'
-							? `wb:${b.owner?.id === myId ? 'mine' : 'theirs'}`
-							: 'b:' + buildingIcon({ ...b, mine: b.owner?.id === myId }, now)
-		}));
+		models.update(game.buildings, game.ruins);
+		source('ruins')?.setData(fc(game.ruins.map(r => pt(r.lng, r.lat, { id: r.id, salvage: r.salvage, icon: models.ruin }))));
 		// Touching wall segments of the same owner link up into a line (both standing).
 		const walls = game.buildings.filter((b) => b.kind === 'wall' && (b.hp ?? 0) > 0);
 		const links: Feature[] = [];
@@ -872,43 +856,28 @@
 				});
 			}
 		source('walls')?.setData(fc(links));
-		// What each of your businesses needs right now to reach its next level.
-		// (A cave's good is part of its picture, so it shows at every zoom.)
-		const needOf = (b: Building) => (b.kind === 'business' && b.owner?.id === myId && b.upgrade1 && b.level < businessMaxLevel ? b.upgrade1 : null);
-		for (const b of game.buildings) {
-			const n = needOf(b);
-			if (n) needImage('need:' + n, emoji(n));
-		}
-		// Gas stations and caves have no art: they're drawn from emoji.
-		const drawn = (b: Building) => b.kind === 'gas_station' || b.kind === 'cave' || b.kind === 'wall' || b.kind === 'workbench';
-		for (const { b, icon } of list) {
-			if (b.kind === 'wall')
-				buildingEmojiImage(icon, '🧱', b.owner?.id === myId ? 'mine' : 'theirs', { dim: (b.hp ?? 0) <= 0, scale: 0.75 });
-			if (b.kind === 'workbench') buildingEmojiImage(icon, '🛠️', b.owner?.id === myId ? 'mine' : 'theirs');
-			if (b.kind === 'gas_station') buildingEmojiImage(icon, '⛽', b.owner?.id === myId ? 'mine' : 'theirs');
-			if (b.kind === 'cave') caveImage(icon, caveState(b), emoji(b.resource ?? ''));
-		}
-		Promise.all(list.map(({ b, icon }) => (drawn(b) ? null : ensureImage(icon, buildingImage(icon.slice(2)))))).then(() =>
-			source('buildings')?.setData(
-				fc(
-					list.map(({ b, icon }) => {
-						const need = needOf(b);
-						return pt(b.lng, b.lat, {
-							id: b.id,
-							kind: b.kind,
-							icon,
-							sort: b.kind === 'market' ? 0 : 1,
-							...(need ? { need } : {})
-						});
-					})
-				)
-			)
-		);
+		const captions: Partial<Record<Building['kind'], string>> = {
+			business: 'Business', upgrader: 'Upgrader', storage: 'Storage', satellite: 'Satellite',
+			workbench: 'Workbench', gas_station: 'Gas station', cave: 'Cave'
+		};
+		source('buildings')?.setData(fc(game.buildings.map(b => {
+			const need = b.kind === 'cave' ? b.resource
+				: b.kind === 'business' && b.owner?.id === myId && b.level < businessMaxLevel ? b.upgrade1 : null;
+			if (need) needImage('need:' + need, emoji(need));
+			let caption = b.kind === 'market' ? b.name || 'Market' : captions[b.kind];
+			if (b.kind === 'business' && b.level >= 5) caption += ' · ' + b.level;
+			return pt(b.lng, b.lat, {
+				id: b.id, kind: b.kind, ...models.symbol(b, myId, now),
+				sort: b.kind === 'market' ? 0 : 1,
+				...(caption ? { caption } : {}),
+				...(need ? { need } : {})
+			});
+		})));
 	});
 
 	// Zoomed out, caves stay as their own icons with their good (there are only a few hundred).
 	$effect(() => {
-		if (!ready) return;
+		if (!ready || !art) return;
 		const sides = ['free', 'mine', 'theirs'] as const;
 		source('far-caves')?.setData(
 			fc(
@@ -924,14 +893,6 @@
 	$effect(() => {
 		if (!ready) return;
 		source('far')?.setData(fc(game.far.map(([lng, lat, n, mine, markets]) => pt(lng, lat, { n, mine, markets }))));
-	});
-
-	$effect(() => {
-		if (!ready) return;
-		const list = game.ruins;
-		ensureImage('ruin', buildingImage('ruin')).then(() =>
-			source('ruins')?.setData(fc(list.map((r) => pt(r.lng, r.lat, { id: r.id, salvage: r.salvage }))))
-		);
 	});
 
 	// The Send sheet: draw its choices, and keep the chosen ones (or all options) in view above the sheet.
@@ -975,6 +936,8 @@
 		}
 		sendView = key;
 		follow = false;
+		// Leave room for both route markers when a tall delivery sheet is open.
+		const room = Math.max(0, map.getContainer().clientHeight - bottom);
 		const lngs = focus.map((p) => p.lng);
 		const lats = focus.map((p) => p.lat);
 		map.fitBounds(
@@ -983,7 +946,7 @@
 				[Math.max(...lngs), Math.max(...lats)]
 			],
 			{
-				padding: { top: 150, bottom: bottom + 60, left: 90, right: 90 },
+				padding: { top: Math.min(150, room * 0.36), bottom: bottom + Math.min(60, room * 0.16), left: 90, right: 90 },
 				absolutePadding: true,
 				maxZoom: 15.5,
 				pitch: 30,
@@ -1768,7 +1731,15 @@
 	.map {
 		position: fixed;
 		inset: 0;
-		background: #000;
+		background: #10152f;
+	}
+	.map::after {
+		content: '';
+		position: absolute;
+		inset: 0;
+		pointer-events: none;
+		box-shadow: inset 0 0 min(12vw, 120px) #05092180;
+		background: linear-gradient(#17172e70, transparent 22%, transparent 70%, #11152990);
 	}
 	:global(.me.flying)::after,
 	:global(.me.riding)::after,
@@ -1822,12 +1793,12 @@
 		display: block;
 		padding: 4px 9px;
 		border-radius: 14px;
-		background: linear-gradient(180deg, rgba(40, 41, 46, 0.96), rgba(10, 10, 12, 0.96));
+		background: var(--chrome);
 		border: 1.5px solid var(--c-amber);
-		color: #fff;
-		font: 700 13px/1.2 var(--font);
+		color: var(--c-on-chrome);
+		font: 900 13px/1.2 var(--font);
 		white-space: nowrap;
-		box-shadow: 0 0 12px rgba(255, 196, 107, 0.45), 0 4px 8px rgba(0, 0, 0, 0.6);
+		box-shadow: var(--chrome-shadow);
 		animation: order-bob 2.4s ease-in-out infinite;
 	}
 	@keyframes -global-order-bob {
@@ -1856,12 +1827,10 @@
 		max-width: 200px;
 		padding: 7px 11px;
 		border-radius: 16px 16px 16px 4px;
-		background: linear-gradient(180deg, rgba(40, 41, 46, 0.96), rgba(10, 10, 12, 0.96));
-		box-shadow:
-			inset 0 1px 0 rgba(255, 255, 255, 0.16),
-			0 6px 18px rgba(0, 0, 0, 0.6);
+		background: var(--surface);
+		box-shadow: var(--surface-shadow);
 		color: var(--c-text);
-		font: 500 14px/1.3 var(--font);
+		font: 750 14px/1.3 var(--font);
 		overflow-wrap: anywhere;
 		animation:
 			bubble-in 0.18s ease-out,
@@ -1905,15 +1874,10 @@
 		white-space: nowrap;
 		padding: 6px 12px;
 		border-radius: 14px;
-		background: linear-gradient(180deg, rgba(40, 41, 46, 0.96), rgba(10, 10, 12, 0.96));
-		box-shadow:
-			inset 0 1px 0 rgba(255, 255, 255, 0.14),
-			0 6px 18px rgba(0, 0, 0, 0.6);
-		color: #f0f0f0;
-		font:
-			600 14px/1.1 Inter,
-			system-ui,
-			sans-serif;
+		background: var(--surface);
+		box-shadow: var(--surface-shadow);
+		color: var(--c-text);
+		font: 900 14px/1.1 var(--font);
 		font-variant-numeric: tabular-nums;
 	}
 	:global(.pin-label[hidden]) {

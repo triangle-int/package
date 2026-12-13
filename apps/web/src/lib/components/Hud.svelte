@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { config } from '@package/game';
+	import PlayerBadge from './PlayerBadge.svelte';
 	import { sfx } from '#lib/sfx.ts';
 	import { game } from '#lib/game.svelte.ts';
 	import { avatarImage } from '#lib/images.ts';
@@ -18,8 +18,8 @@
 	let { onRecenter }: { onRecenter: () => void } = $props();
 
 	const me = $derived(game.me!);
-	const need = $derived(config.expreienceForLevel[me.level] ?? 0);
-	const progress = $derived(need ? Math.min(1, Math.max(0, me.experience / need)) : 1);
+	const truck = $derived(game.trucks.find((t) => t.ownerId === me.id && t.type === 1 &&
+		Date.parse(t.startedAt) <= game.now && Date.parse(t.arrivesAt) > game.now));
 
 	// Four tabs. Cargo, Market and Social are hubs: their sheets have a row of tabs on top (hubs.ts).
 	type Tab = { kind: 'travel' | 'inventory' | 'bazaar' | 'letters'; hub: Hub | null; icon: IconName; label: string };
@@ -45,18 +45,18 @@
 	}
 </script>
 
-<div class="top glass">
-	<button class="profile" onclick={() => game.open({ kind: 'profile' })} aria-label="Profile">
-		<span class="ava"><img src={avatarImage(me.avatar)} alt="" /></span>
-		<span class="who">
-			<span class="name"><b>{me.nickname}</b> <span class="lvl">Lvl {me.level + 1}</span></span>
-			<span class="bar"><span style:width="{progress * 100}%"></span></span>
-		</span>
+<div class="top">
+	<button class="profile glass" onclick={() => game.open({ kind: 'profile' })} aria-label="Profile">
+		<PlayerBadge {me} />
 	</button>
-	<span class="money" aria-label="Money">${num(me.money)}</span>
-	<button class="gems" onclick={() => game.open({ kind: 'boosters' })} aria-label="Gems, open the shop">
-		<Gem size={15} /> {num(me.gems)}
-		<b>+</b>
+	<span class="money glass" aria-label="Money"><Icon name="coin" size={24} />${num(me.money)}</span>
+	<button class="gems glass" onclick={() => game.open({ kind: 'boosters' })} aria-label="Gems, open the shop">
+		<Gem size={23} /> {num(me.gems)}
+		<span class="add-gems" aria-hidden="true">
+			<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round">
+				<path d="M3 8h10M8 3v10" />
+			</svg>
+		</span>
 		{#if game.boosters.size}<i>{game.boosters.size}</i>{/if}
 	</button>
 </div>
@@ -139,10 +139,21 @@
 	<a class="credit" href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">OSM</a>
 {/if}
 
+{#if truck && !game.panel && !game.watching && !game.chatOpen}
+	{@const end = Date.parse(truck.arrivesAt)}
+	{@const start = Date.parse(truck.startedAt)}
+	<button class="delivery glass" onclick={() => game.open({ kind: 'routes' })}>
+		<Icon name="truck" size={48} />
+		<span class="load"><small>In transit</small><b>{itemLabel(truck.resource)} <span>x{num(truck.count)}</span></b></span>
+		<span class="eta">{duration((end - game.now) / 1000)}</span>
+		<span class="distance" style:width="{100 * (game.now - start) / (end - start)}%"></span>
+	</button>
+{/if}
+
 <nav class="dock glass" aria-label="Game menu">
 	{#each tabs as t (t.kind)}
-		<button class="tab" class:on={isOn(t)} class:hint={isHint(t)} data-tut={isHint(t) ? 'hint' : undefined} onclick={() => openTab(t)} aria-label={t.label}>
-			<Icon name={t.icon} />
+		<button class="tab" aria-pressed={isOn(t)} class:on={isOn(t)} class:hint={isHint(t)} data-tut={isHint(t) ? 'hint' : undefined} onclick={() => openTab(t)} aria-label={t.label}>
+			<Icon name={t.icon} size={32} />
 			<span>{t.label}</span>
 			{#if badge(t)}<i>{badge(t)}</i>{/if}
 		</button>
@@ -152,108 +163,100 @@
 <style>
 	.top {
 		position: fixed;
-		top: calc(var(--safe-top) + 8px);
-		left: 8px;
-		right: 8px;
-		max-width: 520px;
-		margin: 0 auto;
-		height: 52px;
-		box-sizing: border-box;
+		top: calc(var(--safe-top) + var(--hud-edge));
+		left: var(--hud-edge);
+		right: var(--hud-edge);
 		display: flex;
 		align-items: center;
-		gap: var(--s-3);
-		padding: 0 var(--s-4) 0 6px;
-		border-radius: var(--r-md);
+		gap: var(--hud-gap);
+		pointer-events: none;
 		z-index: 5;
 	}
-	.profile {
-		flex: 1;
-		min-width: 0;
+	.profile, .money, .gems {
 		display: flex;
 		align-items: center;
-		gap: var(--s-3);
-		min-height: 0;
-		padding: 0;
-		background: none;
-		box-shadow: none;
 		color: var(--c-text);
-		text-align: left;
+		border-radius: var(--r-pill);
+		pointer-events: auto;
+	}
+	.profile {
+		margin-right: auto;
+		min-width: 0;
+		max-width: 260px;
+		gap: 12px;
+		padding: 7px 20px 7px 7px;
+	}
+	.money, .gems {
+		position: relative;
+		flex: none;
+		box-sizing: border-box;
+		height: 50px;
+		gap: 8px;
+		padding: 0 16px;
+		font-size: 19px;
+		font-weight: 950;
+		white-space: nowrap;
 	}
 	.ava {
 		width: 40px;
 		height: 40px;
 		flex: none;
-		border-radius: var(--r-sm);
-		background: linear-gradient(160deg, #3a3d44, #0d0e10);
-		box-shadow:
-			inset 0 1px 0 rgba(255, 255, 255, 0.25),
-			inset 0 -2px 0 rgba(0, 0, 0, 0.5);
+		border-radius: 50%;
+		background: var(--avatar);
 		display: grid;
 		place-items: center;
 	}
-	.ava img {
-		width: 30px;
-		height: 30px;
-	}
+	.ava img { width: 32px; }
 	.who {
 		display: flex;
 		flex-direction: column;
-		gap: 5px;
 		min-width: 0;
 		flex: 1;
 	}
-	.name {
-		font-size: 14px;
-		white-space: nowrap;
-		overflow: hidden;
-		text-overflow: ellipsis;
-	}
-	.lvl {
-		margin-left: 4px;
-		color: var(--c-text-2);
-	}
 	.eta {
-		color: var(--c-text-2);
-		font-variant-numeric: tabular-nums;
-	}
-	.bar {
-		height: 4px;
-		border-radius: 2px;
-		background: rgba(255, 255, 255, 0.08);
-		box-shadow: inset 0 1px 1px rgba(0, 0, 0, 0.6);
-		overflow: hidden;
-	}
-	.bar span {
-		display: block;
-		height: 100%;
-		border-radius: 2px;
-		background: linear-gradient(90deg, var(--c-chrome-lo), #fff);
-		box-shadow: 0 0 8px rgba(255, 255, 255, 0.5);
-	}
-	.money,
-	.gems {
-		font-size: 14px;
-		font-weight: 600;
 		white-space: nowrap;
+		color: var(--c-good);
+		font-weight: 900;
 	}
-	.money {
-		color: var(--c-amber-soft);
+	@media (max-width: 600px) {
+		.profile {
+			--avatar-size: 38px;
+			--name-size: 15px;
+			--level-size: 11px;
+			padding: 5px 12px 5px 5px;
+			gap: 7px;
+		}
+		.money, .gems {
+			gap: 4px;
+			height: 44px;
+			font-size: 15px;
+			padding: 0 10px;
+		}
+		.money :global(img), .gems :global(img) { width: 19px; height: 19px; }
 	}
 	.gems {
-		position: relative;
-		display: inline-flex;
-		align-items: center;
-		gap: 5px;
-		min-height: 32px;
-		padding: 0 10px;
-		border-radius: var(--r-pill);
-		background: var(--c-well);
-		box-shadow: inset 0 0 0 1px var(--c-line);
-		color: var(--c-text);
+		padding-right: 7px;
 	}
-	.gems b {
-		color: var(--c-amber);
-		font-weight: 700;
+	@media (max-width: 380px) {
+		.top { gap: 5px; }
+		.money, .gems { font-size: 13px; padding: 0 6px; gap: 3px; }
+		.money :global(img), .gems :global(img) { width: 16px; height: 16px; }
+		.profile { --avatar-size: 32px; padding-right: 8px; gap: 5px; }
+	}
+	.add-gems {
+		display: grid;
+		place-items: center;
+		width: 1.6em;
+		aspect-ratio: 1;
+		margin-left: 2px;
+		border-radius: 50%;
+		color: #103d39;
+		background: var(--mint);
+		box-shadow: inset 0 2px 3px #e0fff5a6, inset 0 -2px 3px #127f6b55,
+			0 2px 0 #1b7462, 0 4px 5px #10132c66;
+	}
+	.add-gems svg {
+		width: 60%;
 	}
 	.gems i {
 		position: absolute;
@@ -262,8 +265,9 @@
 		min-width: 16px;
 		height: 16px;
 		border-radius: 8px;
-		background: var(--c-amber);
-		color: #000;
+		background: #ff866a;
+		box-shadow: 0 0 0 2px var(--c-surface-hi);
+		color: var(--c-bg);
 		font-style: normal;
 		font-size: 10px;
 		font-weight: 700;
@@ -273,15 +277,16 @@
 	.credit {
 		position: fixed;
 		left: 12px;
-		bottom: calc(var(--safe-bottom) + 84px);
-		font-size: 10px;
-		color: var(--c-text-3);
+		bottom: calc(var(--safe-bottom) + var(--dock-clearance));
+		font-size: 11px;
+		text-shadow: 0 1px 3px var(--c-bg);
+		color: var(--c-text-2);
 		text-decoration: none;
 		z-index: 5;
 	}
 	.trip {
 		position: fixed;
-		top: calc(var(--safe-top) + 68px);
+		top: calc(var(--safe-top) + var(--hud-clearance));
 		left: 0;
 		right: 0;
 		width: fit-content;
@@ -291,7 +296,7 @@
 		z-index: 5;
 	}
 	.trip.below {
-		top: calc(var(--safe-top) + 112px);
+		top: calc(var(--safe-top) + var(--hud-clearance) + 46px);
 	}
 	.trip button {
 		display: flex;
@@ -303,7 +308,7 @@
 	}
 	.offline {
 		position: fixed;
-		top: calc(var(--safe-top) + 68px);
+		top: calc(var(--safe-top) + var(--hud-clearance));
 		right: 8px;
 		display: flex;
 		align-items: center;
@@ -324,7 +329,7 @@
 	.recenter {
 		position: fixed;
 		right: 10px;
-		bottom: calc(var(--safe-bottom) + 86px);
+		bottom: calc(var(--safe-bottom) + var(--dock-clearance));
 		width: 44px;
 		height: 44px;
 		padding: 0;
@@ -348,7 +353,7 @@
 	}
 	.landed {
 		position: fixed;
-		top: calc(var(--safe-top) + 68px);
+		top: calc(var(--safe-top) + var(--hud-clearance));
 		left: 8px;
 		right: 8px;
 		max-width: 520px;
@@ -383,13 +388,13 @@
 		position: fixed;
 		left: 8px;
 		right: 8px;
-		bottom: calc(var(--safe-bottom) + 8px);
-		max-width: 440px;
+		bottom: calc(var(--safe-bottom) + var(--hud-edge) + 4px);
+		max-width: 410px;
 		margin: 0 auto;
 		display: flex;
 		justify-content: space-between;
 		gap: 2px;
-		padding: 5px;
+		padding: 7px;
 		border-radius: var(--r-lg);
 		z-index: 5;
 	}
@@ -397,19 +402,19 @@
 		position: relative;
 		flex: 1;
 		min-width: 0;
-		min-height: 52px;
+		min-height: 62px;
 		padding: 0;
 		display: flex;
 		flex-direction: column;
 		align-items: center;
 		justify-content: center;
-		gap: 3px;
+		gap: 2px;
 		border-radius: var(--r-md);
 		background: none;
 		box-shadow: none;
 		color: var(--c-text-2);
-		font-size: 10px;
-		font-weight: 500;
+		font-size: 13px;
+		font-weight: 900;
 	}
 	/* The tutorial points here. */
 	.tab.hint {
@@ -434,17 +439,87 @@
 	}
 	.tab i {
 		position: absolute;
-		top: 4px;
-		right: calc(50% - 18px);
+		top: 0;
+		right: calc(50% - 28px);
 		min-width: 16px;
 		height: 16px;
 		border-radius: 8px;
-		background: var(--c-amber);
-		color: #000;
+		background: #ff866a;
+		box-shadow: 0 0 0 2px var(--c-surface-hi);
+		color: var(--c-bg);
 		font-style: normal;
 		font-size: 10px;
 		font-weight: 700;
 		display: grid;
 		place-items: center;
+	}
+	.delivery {
+		position: fixed;
+		bottom: calc(var(--safe-bottom) + var(--hud-edge) + 4px);
+		left: var(--hud-edge);
+		width: max-content;
+		max-width: min(310px, 50vw - 250px);
+		z-index: 5;
+		display: flex;
+		gap: 12px;
+		align-items: center;
+		padding: 14px 18px;
+		border-radius: var(--r-lg);
+		color: var(--c-text);
+		overflow: hidden;
+	}
+	.load {
+		display: grid;
+		min-width: 0;
+		text-align: left;
+		font-size: 18px;
+	}
+	.load small {
+		text-transform: uppercase;
+		letter-spacing: .1em;
+		font-size: 11px;
+		color: var(--c-good);
+	}
+	.load b {
+		text-transform: capitalize;
+		white-space: nowrap;
+		overflow: hidden;
+		text-overflow: ellipsis;
+	}
+	.load b span { text-transform: none; }
+	.distance {
+		position: absolute;
+		bottom: 0;
+		left: 0;
+		height: 4px;
+		background: var(--mint);
+	}
+	@media (max-width: 999px) {
+		.delivery {
+			bottom: calc(var(--safe-bottom) + var(--dock-clearance));
+			max-width: calc(100vw - 116px);
+			padding: 6px 14px;
+			left: 50%;
+			translate: -50% 0;
+			gap: 8px;
+		}
+		.delivery :global(img) { width: 34px; height: 34px; }
+		.load { font-size: 14px; }
+		.load small { font-size: 9px; }
+	}
+	@media (max-height: 500px) {
+		.delivery { display: none; }
+		.profile { --avatar-size: 34px; --name-size: 15px; }
+		.tab { min-height: 50px; }
+		.tab :global(img) { width: 24px; height: 24px; }
+	}
+	@media (min-width: 601px) {
+		.credit { left: auto; right: var(--hud-edge); bottom: calc(var(--safe-bottom) + 10px); }
+	}
+	@media (hover: hover) {
+		.tab:hover { background: #ffffff0d; color: var(--c-text); }
+	}
+	@media (prefers-reduced-motion: reduce) {
+		.tab.hint, .siren, .landed { animation: none; }
 	}
 </style>

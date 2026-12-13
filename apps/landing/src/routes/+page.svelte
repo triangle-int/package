@@ -7,7 +7,7 @@
 	import { RELEASE_AT } from '#lib/release.ts';
 	import { initAnalytics } from '#lib/analytics.ts';
 
-	const PLAY_URL = 'https://play.packagegame.com';
+	const PLAY_URL = import.meta.env.VITE_PLAY_URL || 'https://play.packagegame.com';
 	const NEWS_URL = 'https://t.me/packagegame_news';
 	const SOURCE_URL = 'https://github.com/triangle-int/package';
 

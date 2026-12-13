@@ -8,10 +8,11 @@
 </script>
 
 <script lang="ts">
-	import { onDestroy, onMount, type Snippet } from 'svelte';
+	import { onDestroy, onMount, tick, type Snippet } from 'svelte';
 	import { Drawer } from 'vaul-svelte';
 	import { game, type Panel } from '#lib/game.svelte.ts';
 	import Icon from './Icon.svelte';
+	import BuildingIcon from './BuildingIcon.svelte';
 	import { viewport } from '#lib/viewport.svelte.ts';
 	import { hubs, hubTabsFor, type HubTab } from '#lib/hubs.ts';
 	import { tutorial } from '#lib/tutorial.svelte.ts';
@@ -20,17 +21,29 @@
 	// A bottom sheet on vaul-svelte. The drawer is a full-height glass panel; vaul slides it so only
 	// its top part shows, and the snap points are pixel heights measured from the content:
 	// - plain sheet: one snap point, its content height (capped; the body scrolls past that).
+	// - hub and tabbed sheets: a consistent height with the navigation outside the scroll area.
 	// - `more`: a compact sheet with two: compact (header + children) and open (plus `more`).
 	//   All of it is always rendered, parked below, so nothing pops in.
 	// `bare`: no title bar; a round close button floats above the sheet instead (the taxi screen).
 	let {
 		title,
 		children,
+		tabs,
+		tab,
 		closable = true,
 		bare = false,
 		more,
 		height = $bindable(0)
-	}: { title: string; children: Snippet; closable?: boolean; bare?: boolean; more?: Snippet; height?: number } = $props();
+	}: {
+		title: string;
+		children: Snippet;
+		tabs?: Snippet;
+		tab?: string;
+		closable?: boolean;
+		bare?: boolean;
+		more?: Snippet;
+		height?: number;
+	} = $props();
 
 	// Open from the start: until the content is measured the only snap point is 0px (hidden below
 	// the edge), so the first real snap point slides it up, which is the opening animation.
@@ -109,7 +122,7 @@
 	// A hub's sheets (Cargo, Market, Social) swap the title for the hub's tabs.
 	const hub = $derived(hubTabsFor(game.panel, game.history.length > 0));
 	const tabBadge = (t: HubTab) => (t.kind === 'orders' ? game.contracts.length : t.kind === 'letters' ? game.unread : t.kind === 'support' ? game.supportUnread : 0);
-	function pickTab(t: HubTab) {
+	async function pickTab(t: HubTab, event: MouseEvent) {
 		if (t.kind === game.panel?.kind) return;
 		if (t.kind === 'talk') {
 			game.close();
@@ -117,6 +130,11 @@
 			return;
 		}
 		game.replace({ kind: t.kind } as Panel);
+		// Replacing a hub rebuilds its buttons. Keep keyboard focus on the selected tab.
+		if (event.detail === 0) {
+			await tick();
+			document.querySelector<HTMLButtonElement>('.vsheet .hub button[aria-current]')?.focus({ preventScroll: true });
+		}
 	}
 </script>
 
@@ -151,12 +169,19 @@
 				<Icon name="close" size={16} />
 			</button>
 		{/if}
-		<div class="sheet" class:fill={!more} style:max-height={more ? null : `${cap}px`} bind:offsetHeight={panelH}>
+		<div
+			class="sheet"
+			class:fill={!more}
+			class:tabbed={!!hub || tab !== undefined}
+			class:bare
+			style:max-height={more ? null : `${cap}px`}
+			bind:offsetHeight={panelH}
+		>
 			{#if !bare}
 				<Drawer.Handle class="vhandle" />
 				<header>
 					{#if closable && game.history.length && !more}
-						<button class="back secondary" onclick={() => game.back()}>Back</button>
+						<button class="icon secondary" aria-label="Back" onclick={() => game.back()}><Icon name="back" size={18} /></button>
 					{/if}
 					{#if hub && !more}
 						<nav class="hub" aria-label={title} use:slidingTabs={`hub-${hub}`}>
@@ -166,7 +191,7 @@
 									class:hint={tutorial.hint === t.kind && t.kind !== game.panel?.kind}
 									data-tut={tutorial.hint === t.kind && t.kind !== game.panel?.kind ? 'hint' : undefined}
 									aria-current={t.kind === game.panel?.kind ? 'page' : undefined}
-									onclick={() => pickTab(t)}
+									onclick={(event) => pickTab(t, event)}
 								>
 									{t.label}
 									{#if tabBadge(t)}<i>{tabBadge(t)}</i>{/if}
@@ -175,6 +200,9 @@
 						</nav>
 						<Drawer.Title class="vtitle hidden">{title}</Drawer.Title>
 					{:else}
+						{#if game.panel?.kind === 'building'}
+							<BuildingIcon kind={game.panel.type} size={38} />
+						{/if}
 						<Drawer.Title class="vtitle">{title}</Drawer.Title>
 					{/if}
 					{#if closable}
@@ -184,9 +212,17 @@
 			{:else}
 				<Drawer.Title class="vtitle hidden">{title}</Drawer.Title>
 			{/if}
-			<div class="body" class:compact={!!more} class:bare>
-				{@render children()}
-			</div>
+			{#if tabs && tab !== undefined}
+				<nav class="tabs" aria-label={title} use:slidingTabs>
+					{@render tabs()}
+				</nav>
+			{/if}
+			<!-- Give each tab a fresh scroll position without moving the tab buttons. -->
+			{#key tab}
+				<div class="body" class:compact={!!more} class:bare>
+					{@render children()}
+				</div>
+			{/key}
 		</div>
 		{#if more}
 			<div class="body more" bind:offsetHeight={moreH} inert={level === 0}>
@@ -233,10 +269,25 @@
 		flex-direction: column;
 		min-height: 0;
 	}
+	/* The viewport cap still applies on short screens and above the keyboard. */
+	.sheet.tabbed {
+		height: 580px;
+	}
+	.sheet.tabbed.bare {
+		/* Travel leaves room for picking a destination on the map. */
+		height: 380px;
+	}
+	.sheet > .tabs {
+		flex: none;
+		margin: var(--s-3) var(--s-5) var(--s-1);
+	}
+	.sheet.bare > .tabs {
+		margin-top: var(--s-5);
+	}
 	:global(.vhandle) {
 		flex-shrink: 0;
-		margin: 7px auto 5px !important;
-		width: 36px !important;
+		margin: 9px auto 8px !important;
+		width: 42px !important;
 		height: 4px !important;
 		background: var(--c-line-strong, rgba(255, 255, 255, 0.25)) !important;
 		opacity: 1 !important;
@@ -251,12 +302,10 @@
 	:global(.vtitle) {
 		flex: 1;
 		margin: 0;
-		font-size: var(--t-lg);
-		font-weight: 700;
-		background: linear-gradient(180deg, #fff, #a9acb0);
-		-webkit-background-clip: text;
-		background-clip: text;
-		color: transparent;
+		font-size: 21px;
+		font-weight: 950;
+		color: var(--c-text);
+		overflow-wrap: anywhere;
 	}
 	:global(.vtitle.hidden) {
 		position: absolute;
@@ -274,21 +323,20 @@
 		padding: 3px;
 		border-radius: var(--r-pill);
 		background: var(--c-well);
-		box-shadow: inset 0 0 0 1px var(--c-line);
+		box-shadow: var(--well-shadow);
 	}
 	.hub button {
 		position: relative;
 		flex: 1;
 		min-width: 0;
-		min-height: 30px;
-		height: 30px;
+		min-height: 36px;
 		padding: 0 var(--s-2);
 		border-radius: var(--r-pill);
 		background: none;
 		box-shadow: none;
 		color: var(--c-text-2);
 		font-size: 13px;
-		font-weight: 600;
+		font-weight: 850;
 		white-space: nowrap;
 		transition: color 0.2s ease;
 	}
@@ -320,16 +368,13 @@
 		display: grid;
 		place-items: center;
 	}
-	.back {
-		min-height: 34px;
-		height: 34px;
-		padding: 0 var(--s-3);
-		font-size: var(--t-sm, 14px);
+	@media (max-width: 355px) {
+		.hub button { padding: 0 2px; font-size: 12px; }
 	}
 	.icon {
-		width: 34px;
-		min-height: 34px;
-		height: 34px;
+		width: 38px;
+		min-height: 38px;
+		height: 38px;
 		padding: 0;
 		display: grid;
 		place-items: center;

@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
-import { fileURLToPath } from 'node:url';
-import { api, off, state } from './mock-api';
+import { openGame } from './game-page';
+import { off } from './mock-api';
 
 // Opens every sheet with a slow server (answers arrive one by one, well after the sheet has
 // appeared) and watches the sheet's title bar every frame. Loading skeletons must have the loaded
@@ -47,38 +47,7 @@ let slow = false;
 let step = 0;
 
 async function setUp(page: Page) {
-	await page.addInitScript(() => {
-		const session = {
-			access_token: 'x.eyJzdWIiOiJ1MSJ9.x', token_type: 'bearer', expires_in: 360000,
-			expires_at: Math.floor(Date.now() / 1000) + 360000, refresh_token: 'r',
-			user: { id: 'u1', aud: 'authenticated', role: 'authenticated', email: 'test@example.com', app_metadata: {}, user_metadata: {}, created_at: '2026-01-01' }
-		};
-		localStorage.setItem('sb-localhost-auth-token', JSON.stringify(session));
-	});
-	await page.routeWebSocket(/\/api\/ws/, (ws) => {
-		ws.onMessage(() => {});
-		setTimeout(() => ws.send(JSON.stringify({ channel: 'ready', data: {} })), 200);
-	});
-	await page.route('http://localhost:54321/**', (r) => r.fulfill({ json: {} }));
-	// No map tiles or fonts from the internet: the sheets are what's under test.
-	await page.route(/^https?:\/\/(?!127\.0\.0\.1|localhost)/, (r) => r.abort());
-	await page.route(/\/api\//, async (r) => {
-		const body = JSON.stringify(api(r.request().url()));
-		const ms = slow ? 400 + 300 * step++ : 0;
-		if (ms) await new Promise((done) => setTimeout(done, ms));
-		await r.fulfill({ status: 200, contentType: 'application/json', body }).catch(() => {});
-	});
-	await page.goto('/');
-	await page.waitForFunction(async () => {
-		const { game } = await import('/src/lib/game.svelte.ts');
-		return !!game.me;
-	}, null, { timeout: 60_000 });
-	await page.evaluate(async () => {
-		const { game } = await import('/src/lib/game.svelte.ts');
-		game.menu = false;
-	});
-	const rules = '/@fs' + fileURLToPath(new URL('../../../packages/game/src/index.ts', import.meta.url));
-	state.solo = await page.evaluate(async (rules) => (await import(rules)).soloCatalog(), rules);
+	await openGame(page, () => slow ? 400 + 300 * step++ : 0);
 	// Warm up: the first sheet opened after a cold start waits on the dev server compiling it.
 	for (const [, panel] of panels) {
 		await page.evaluate(async (panel) => {
@@ -107,33 +76,32 @@ test.describe('sheets keep still while their data loads', () => {
 			await page.waitForTimeout(300);
 			slow = true;
 			step = 0;
-			// Every frame from the first one the sheet shows in: where its title bar is.
-			await page.evaluate(async (panel) => {
-				const w = window as unknown as { frames_: Frame[] };
+			const minFrames = 11;
+			const settled = await page.evaluate(async ({ panel, minFrames }) => {
+				const { game } = await import('/src/lib/game.svelte.ts');
 				// What changed size, to say why it moved: each block in the sheet's body and its height.
 				const describe = (s: Element) =>
 					[...s.querySelectorAll('.body > *, .card > *, .card .line > *')]
 						.map((e) => `${e.tagName.toLowerCase()}${e.className ? '.' + String(e.className).split(' ')[0] : ''}=${Math.round(e.getBoundingClientRect().height)}`)
 						.join(' ');
-				w.frames_ = [];
+				const frames: Frame[] = [];
 				const t0 = performance.now();
-				const tick = () => {
+				game.open(panel as never);
+				// Cover the whole loading window even on fast machines. Slow CI renderers
+				// may need longer to collect enough frames after the opening transition.
+				while (performance.now() - t0 < 15_000) {
+					await new Promise(requestAnimationFrame);
 					const s = document.querySelector('.vsheet');
 					const h = s?.querySelector('header, .float');
 					// Only once its opening animation (or vaul's slide-in transition) is over.
 					if (s && h && !s.getAnimations().some((a) => (a instanceof CSSAnimation || a instanceof CSSTransition) && a.playState === 'running'))
-						w.frames_.push({ t: performance.now() - t0, top: h.getBoundingClientRect().top, parts: describe(s) });
-					if (performance.now() - t0 < 3500) requestAnimationFrame(tick);
-				};
-				requestAnimationFrame(tick);
-				const { game } = await import('/src/lib/game.svelte.ts');
-				game.open(panel as never);
-			}, panel);
-			await page.waitForTimeout(3700);
+						frames.push({ t: performance.now() - t0, top: h.getBoundingClientRect().top, parts: describe(s) });
+					if (performance.now() - t0 >= 3500 && frames.length >= minFrames) break;
+				}
+				return frames;
+			}, { panel, minFrames });
 			slow = false;
-			const frames = await page.evaluate(() => (window as unknown as { frames_: Frame[] }).frames_);
-			const settled = frames;
-			expect(settled.length, 'the sheet never showed').toBeGreaterThan(10);
+			expect(settled.length, 'too few settled sheet frames within 15s').toBeGreaterThanOrEqual(minFrames);
 			const tops = settled.map((f) => Math.round(f.top));
 			const moves = settled
 				.map((f, i) => ({ f, prev: settled[i - 1] }))

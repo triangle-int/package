@@ -50,7 +50,7 @@
 		</div>
 	{:else if !codeSent}
 		<form class="row" onsubmit={(e) => (e.preventDefault(), sendCode())}>
-			<input type="email" placeholder="Email" bind:value={email} required autocomplete="email" />
+			<input type="email" aria-label="Email" placeholder="Email" bind:value={email} required autocomplete="email" />
 			<button disabled={busy}>Send code</button>
 		</form>
 		<div class="links"><button class="link" onclick={() => (withEmail = false)}>Back</button></div>
@@ -59,7 +59,7 @@
 			<input
 				inputmode="numeric"
 				autocomplete="one-time-code"
-				placeholder="Code from the email"
+				aria-label="Email verification code" placeholder="Code from the email"
 				maxlength="10"
 				bind:value={code}
 				required
@@ -78,6 +78,7 @@
 		flex-direction: column;
 		gap: var(--s-3);
 	}
+	.row button { flex: none; }
 	.signin .err {
 		font-size: var(--t-sm);
 		text-align: center;
@@ -87,7 +88,8 @@
 		justify-content: space-between;
 	}
 	.telegram {
-		background: #2aabee;
+		background: linear-gradient(#2996db, #1762ae);
+		box-shadow: var(--raised-shadow);
 		color: #fff;
 	}
 </style>
