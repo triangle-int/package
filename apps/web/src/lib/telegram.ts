@@ -174,8 +174,12 @@ const randomString = () => b64url(crypto.getRandomValues(new Uint8Array(32)));
 
 // Telegram only returns to the production site. A login started on a preview build
 // (or locally) puts its origin in `state`; production bounces the code back there,
-// and the preview finishes the login with its own PKCE verifier. PKCE keeps the
-// code useless anywhere else; the allow-list stops this being an open redirect.
+// and the preview finishes the login with its own PKCE verifier. PKCE keeps a leaked
+// code useless, but not when an attacker started the login (they hold the verifier):
+// a link with a localhost return can hand the code to whatever listens on that port,
+// and a preview build can read it too. Accepted risk (Timur, 2026-12-13): it needs code
+// on the victim's machine or a deployment in our Vercel team. The allow-list stops
+// this being an open redirect.
 const RETURN_ORIGINS = [/^https:\/\/package-web-[a-z0-9-]+-triangleint\.vercel\.app$/, /^http:\/\/localhost(:\d+)?$/];
 function stateOrigin(state: string | null): string | null {
 	const part = state?.split('.')[1];
