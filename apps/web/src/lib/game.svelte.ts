@@ -525,7 +525,8 @@ class Game {
 				this.toast('🏳️ The raid was called off.', 'good');
 				break;
 			case 'unitsReady':
-				this.toast(`Units ready at your workbench: ${data.count}`, 'good');
+				// Units land one by one; the toast waits for the batch's last.
+				if (!data.left) this.toast(`Units ready at your workbench: ${data.count}`, 'good');
 				this.version++;
 				break;
 			case 'buildingsChanged':

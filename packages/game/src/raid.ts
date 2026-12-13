@@ -1,6 +1,6 @@
 import { gridDisk, gridDistance } from 'h3-js';
 import { BOOSTER, config, itemByName, resources } from './config';
-import { soloSellPrice, type ActiveBoosters } from './rules';
+import { soloSellPrice } from './rules';
 
 /**
  * PvP: crews, raids and defense (design doc "Package PvP: crews, raids and defense").
@@ -127,11 +127,9 @@ export const isUnitType = (s: unknown): s is UnitType => typeof s === 'string' &
 export const tier1Equiv = (name: string, count: number) => count * 3 ** ((itemByName.get(name)?.level ?? 1) - 1);
 export const unitValue = (t: UnitType) => UNITS[t].recipe.reduce((s, r) => s + tier1Equiv(r.name, r.count), 0);
 /** Craft time: 1 minute per 25 tier 1 equivalents. */
-/** Seconds to make one unit; the production booster makes it as many times faster as it speeds up upgraders. */
-export const craftSeconds = (t: UnitType, b: ActiveBoosters = new Set()) => {
-	const s = Math.round((unitValue(t) / 25) * 60);
-	return b.has(BOOSTER.factoryProduction) ? Math.max(1, Math.ceil(s / config.boosterFactoryFactor)) : s;
-};
+export const craftSeconds = (t: UnitType) => Math.round((unitValue(t) / 25) * 60);
+/** How much faster the workbench works under the factory production booster. */
+export const craftSpeed = (boosters: ReadonlySet<string>) => (boosters.has(BOOSTER.factoryProduction) ? config.boosterFactoryFactor : 1);
 
 /** Metres per second. Below a truck's 25 m/s so crews stay readable on the map. */
 export const SPEED = { foot: 5, vehicle: 15 } as const;

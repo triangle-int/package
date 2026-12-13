@@ -3,7 +3,8 @@ import { and, eq } from "drizzle-orm";
 import { BOOSTER, cellCenter, cellOf, cellsInRadius, config, RAID, UNITS, WALLS, craftSeconds, type Coords } from "@package/game";
 import { makeUser } from "./db";
 import { db } from "../src/db";
-import { booster, building, crew, entity, inventoryItem, job, player, raid, seasonScore, unitStack } from "../src/db/schema";
+import { booster, building, crew, entity, gameClock, inventoryItem, job, player, raid, seasonScore, unitStack } from "../src/db/schema";
+import { tick, TICK_MS } from "../src/game/ticker";
 import { GameError } from "../src/http";
 import { createAccount, me, setLocation } from "../src/game/account";
 import { buildBusiness, buildStorage, buildingsInView, removeBuilding } from "../src/game/buildings";
@@ -13,6 +14,7 @@ import { inTx } from "../src/game/tx";
 import { forcePvpForTest } from "../src/game/pvpflag";
 import {
   addUnits,
+  advanceCrafts,
   army,
   buildWall,
   buildWorkbench,
@@ -97,19 +99,20 @@ describe("pvp", () => {
     await addToBuilding(db, w.id, "wheat", 60);
     await addToBuilding(db, w.id, "gloves", 40);
     const c = await inTx((tx) => craftUnits(tx, a, w.id, "raider", 2));
-    expect(c.doneAt.getTime() - c.startsAt.getTime()).toBe(craftSeconds("raider") * 2 * 1000);
+    const unitMs = craftSeconds("raider") * 1000;
+    expect(c.doneAt.getTime() - c.startsAt.getTime()).toBe(unitMs * 2);
     expect(await stockOf(w.id, "wheat")).toBe(0);
     expect(await code(inTx((tx) => craftUnits(tx, a, w.id, "breacher", 1)))).toBe("workbenchLevelTooLow");
-    await runJob(`unitCraft:${c.id}`);
+    // The tick makes them one at a time: the first lands as soon as its time is worked off.
+    await inTx((tx, fx) => advanceCrafts(tx, fx, unitMs - 1));
+    expect(await stackAt(db, { buildingId: w.id })).toEqual({});
+    await inTx((tx, fx) => advanceCrafts(tx, fx, 1));
+    expect(await stackAt(db, { buildingId: w.id })).toEqual({ raider: 1 });
+    const left = (await getWorkbench(db, a, w.id)) as { queue: { count: number }[] };
+    expect(left.queue.map((q) => q.count)).toEqual([1]);
+    await inTx((tx, fx) => advanceCrafts(tx, fx, unitMs));
     expect(await stackAt(db, { buildingId: w.id })).toEqual({ raider: 2 });
-    // The production booster speeds up the workbench too.
-    await db.insert(booster).values({ playerId: a, type: BOOSTER.factoryProduction, endsAt: new Date(Date.now() + 3600_000) });
-    await addToBuilding(db, w.id, "wheat", 30);
-    await addToBuilding(db, w.id, "gloves", 20);
-    const fast = await inTx((tx) => craftUnits(tx, a, w.id, "raider", 1));
-    expect(fast.doneAt.getTime() - fast.startsAt.getTime()).toBe(Math.ceil(craftSeconds("raider") / config.boosterFactoryFactor) * 1000);
-    await runJob(`unitCraft:${fast.id}`);
-    await db.delete(booster).where(eq(booster.playerId, a));
+    expect(((await getWorkbench(db, a, w.id)) as { queue: unknown[] }).queue).toEqual([]);
     await inTx((tx, fx) => upgradeWorkbench(tx, fx, a, w.id));
     expect((await getWorkbench(db, a, w.id)).level).toBe(2);
     // Someone else's workbench shows whose it is, not what's in it.
@@ -365,5 +368,44 @@ describe("pvp", () => {
     expect(walls.length).toBe(12);
     expect(walls[0].hp).toBe(WALLS[0].hp);
     expect(UNITS.guard.raids).toBe(false);
+  });
+
+  test("the factory booster speeds up the workbench queue, batches already queued too", async () => {
+    const a = await veteran(near(0.2));
+    const w = await workbenchAt(a, near(0.201));
+    await addToBuilding(db, w.id, "wheat", 90);
+    await addToBuilding(db, w.id, "gloves", 60);
+    await inTx((tx) => craftUnits(tx, a, w.id, "raider", 3));
+    await db.insert(booster).values({ playerId: a, type: BOOSTER.factoryProduction, endsAt: new Date(Date.now() + 3600_000) });
+    const unitMs = craftSeconds("raider") * 1000;
+    // Two units' work at x5 speed.
+    await inTx((tx, fx) => advanceCrafts(tx, fx, Math.ceil((2 * unitMs) / config.boosterFactoryFactor)));
+    expect(await stackAt(db, { buildingId: w.id })).toEqual({ raider: 2 });
+    const wb = (await getWorkbench(db, a, w.id)) as { craftSpeed: number };
+    expect(wb.craftSpeed).toBe(config.boosterFactoryFactor);
+  });
+
+  test("time stops while the server is down: a long gap between ticks moves every timer back", async () => {
+    const a = await veteran(near(0.3));
+    const t0 = Date.now();
+    const endsAt = new Date(t0 + 3600_000);
+    await db.insert(booster).values({ playerId: a, type: BOOSTER.businessIncome, endsAt });
+    const [e] = await db.select().from(entity).where(eq(entity.ownerId, a)).limit(1);
+    const departsAt = new Date(t0 - 10_000);
+    const arrivesAt = new Date(t0 + 50_000);
+    await db.update(entity).set({ departsAt, arrivesAt }).where(eq(entity.id, e.id));
+    await db.insert(gameClock).values({ id: 1, beatAt: new Date(t0) }).onConflictDoUpdate({ target: gameClock.id, set: { beatAt: new Date(t0) } });
+    // A normal tick: nothing moves.
+    expect(await tick(new Date(t0 + TICK_MS))).toBe(TICK_MS);
+    // Down for 2 minutes.
+    const away = 120_000;
+    expect(await tick(new Date(t0 + TICK_MS + away))).toBe(TICK_MS);
+    const [b] = await db.select().from(booster).where(and(eq(booster.playerId, a), eq(booster.type, BOOSTER.businessIncome)));
+    expect(b.endsAt.getTime()).toBe(endsAt.getTime() + away - TICK_MS);
+    const [moved] = await db.select().from(entity).where(eq(entity.id, e.id));
+    expect(moved.arrivesAt!.getTime() - moved.departsAt!.getTime()).toBe(60_000);
+    expect(moved.arrivesAt!.getTime()).toBe(arrivesAt.getTime() + away - TICK_MS);
+    // Put the clock back so later ticks see no outage.
+    await db.update(gameClock).set({ beatAt: new Date() });
   });
 });

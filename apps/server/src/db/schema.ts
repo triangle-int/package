@@ -380,6 +380,16 @@ export const job = pgTable(
   (t) => [uniqueIndex("job_key_idx").on(t.key), index("job_run_at_idx").on(t.runAt)],
 ).enableRLS();
 
+/**
+ * The game clock: one row, `beatAt` is the last server tick. A gap longer than
+ * a few ticks means the server was down; every game timer is then pushed back
+ * by that gap, so game time stands still while the server is off.
+ */
+export const gameClock = pgTable("game_clock", {
+  id: integer("id").primaryKey().default(1),
+  beatAt: ts("beat_at").notNull(),
+}).enableRLS();
+
 // Web push subscriptions, one row per browser/device.
 export const pushSubscription = pgTable(
   "push_subscription",
@@ -632,7 +642,12 @@ export const unitStack = pgTable(
   ],
 ).enableRLS();
 
-/** A batch of units being made at a workbench; it lands there at `doneAt`. */
+/**
+ * A batch of units being made at a workbench. The server tick works the first
+ * batch of each workbench: `leftMs` is the work left on its current unit (at
+ * normal speed); each finished unit lands at the workbench and `count` goes
+ * down. `doneAt` is only the estimate the tick last wrote.
+ */
 export const unitCraft = pgTable(
   "unit_craft",
   {
@@ -647,6 +662,7 @@ export const unitCraft = pgTable(
     count: integer("count").notNull(),
     startsAt: ts("starts_at").notNull(),
     doneAt: ts("done_at").notNull(),
+    leftMs: integer("left_ms"),
   },
   (t) => [index("unit_craft_workbench_idx").on(t.workbenchId, t.doneAt)],
 ).enableRLS();
