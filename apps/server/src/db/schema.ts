@@ -643,6 +643,31 @@ export const unitStack = pgTable(
 ).enableRLS();
 
 /**
+ * One unit, its own thing on the map until it dies: stationed at a building
+ * (`buildingId`) or in a group (`crewId`: a crew entity, moving or standing in
+ * the open). Exactly one of the two is set. Replaces `unit_stack` (left unused,
+ * dropped in a later release).
+ */
+export const unit = pgTable(
+  "unit",
+  {
+    id: serial("id").primaryKey(),
+    ownerId: uuid("owner_id")
+      .notNull()
+      .references(() => player.id, { onDelete: "cascade" }),
+    buildingId: bigint("building_id", { mode: "number" }).references(() => entity.id, { onDelete: "cascade" }),
+    crewId: bigint("crew_id", { mode: "number" }).references(() => entity.id, { onDelete: "cascade" }),
+    type: text("type").notNull(),
+    hp: integer("hp").notNull(),
+  },
+  (t) => [
+    index("unit_building_idx").on(t.buildingId).where(sql`building_id is not null`),
+    index("unit_crew_idx").on(t.crewId).where(sql`crew_id is not null`),
+    index("unit_owner_idx").on(t.ownerId),
+  ],
+).enableRLS();
+
+/**
  * A batch of units being made at a workbench. The server tick works the first
  * batch of each workbench: `leftMs` is the work left on its current unit (at
  * normal speed); each finished unit lands at the workbench and `count` goes
@@ -680,7 +705,8 @@ export const crew = pgTable(
       .primaryKey()
       .references(() => entity.id, { onDelete: "cascade" }),
     mission: text("mission").$type<"attack" | "move">().notNull(),
-    phase: text("phase").$type<"outbound" | "returning">().notNull(),
+    /** `idle`: standing in the open at the entity's spot, no route. */
+    phase: text("phase").$type<"outbound" | "returning" | "idle">().notNull(),
     fromId: bigint("from_id", { mode: "number" }).references(() => entity.id, { onDelete: "set null" }),
     targetId: bigint("target_id", { mode: "number" }).references(() => entity.id, { onDelete: "set null" }),
     defenderId: uuid("defender_id").references(() => player.id, { onDelete: "set null" }),

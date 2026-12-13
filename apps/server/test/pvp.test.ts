@@ -1,9 +1,9 @@
 import { describe, expect, test } from "bun:test";
 import { and, eq } from "drizzle-orm";
-import { BOOSTER, cellCenter, cellOf, cellsInRadius, config, RAID, UNITS, WALLS, craftSeconds, type Coords } from "@package/game";
+import { BOOSTER, cellCenter, unitCap, cellOf, cellsInRadius, config, RAID, UNITS, WALLS, craftSeconds, type Coords } from "@package/game";
 import { makeUser } from "./db";
 import { db } from "../src/db";
-import { booster, building, crew, entity, gameClock, inventoryItem, job, player, raid, seasonScore, unitStack } from "../src/db/schema";
+import { booster, building, crew, entity, gameClock, inventoryItem, job, player, raid, seasonScore, unit } from "../src/db/schema";
 import { tick, TICK_MS } from "../src/game/ticker";
 import { GameError } from "../src/http";
 import { createAccount, me, setLocation } from "../src/game/account";
@@ -24,6 +24,8 @@ import {
   defenseOf,
   getRaid,
   getWorkbench,
+  moveOrder,
+  postsInView,
   recallCrew,
   repairWall,
   runUpkeep,
@@ -195,7 +197,7 @@ describe("pvp", () => {
     const box = { minLat: HOME.lat + 0.19, minLng: HOME.lng - 0.01, maxLat: HOME.lat + 0.21, maxLng: HOME.lng + 0.03 };
     const onMap = (await crewsInView(db, def, box)).find((c) => c.id === sent.crew.id)!;
     expect(onMap.size).toBe(14);
-    expect(onMap.units).toEqual({});
+    expect(onMap.units).toEqual({ raider: 10, breacher: 4 });
 
     await runJob(`crew:${sent.crew.id}`);
     const [r] = await db.select().from(raid).where(eq(raid.id, sent.raidId!));
@@ -345,6 +347,50 @@ describe("pvp", () => {
     expect((await db.select().from(job).where(eq(job.key, `crew:${sent.crew.id}`))).length).toBe(0);
     await runJob(`crewHome:${sent.crew.id}`);
     expect(await stackAt(db, { buildingId: w.id })).toEqual({ raider: 5 });
+  });
+
+  test("free units: each one its own row, walk to a spot and stand there, merge, walk on, keep their HP, cap", async () => {
+    const a = await veteran(near(0.85));
+    const w = await workbenchAt(a, near(0.85));
+    const own = await storageAt(a, near(0.85, 0.004));
+    await addUnits(db, a, { buildingId: w.id }, { raider: 6, guard: 2 });
+    expect((await db.select().from(unit).where(eq(unit.buildingId, w.id))).length).toBe(8);
+    // Everyone sees units standing at buildings.
+    const box = { minLat: HOME.lat + 0.84, minLng: HOME.lng - 0.01, maxLat: HOME.lat + 0.86, maxLng: HOME.lng + 0.01 };
+    expect((await postsInView(db, box)).find((p) => p.buildingId === w.id)?.units).toEqual({ raider: 6, guard: 2 });
+
+    // Walk 4 raiders to a spot: a group stands there in the open.
+    const spot = near(0.852, 0.002);
+    const one = await inTx((tx, fx) => moveOrder(tx, fx, a, { from: { buildingId: w.id }, units: { raider: 4 }, to: spot }));
+    // A wounded one keeps its wounds on the way.
+    const [hurt] = await db.select().from(unit).where(eq(unit.crewId, one.crew.id)).limit(1);
+    await db.update(unit).set({ hp: 7 }).where(eq(unit.id, hurt.id));
+    await runJob(`crew:${one.crew.id}`);
+    const [g] = await db.select().from(crew).where(eq(crew.id, one.crew.id));
+    expect(g.phase).toBe("idle");
+    const idle = (await crewsInView(db, await veteran(near(0.9)), box)).find((c) => c.id === one.crew.id)!;
+    expect(idle.phase).toBe("idle");
+    expect(idle.units).toEqual({ raider: 4 });
+
+    // A second group sent next to it joins it.
+    const two = await inTx((tx, fx) => moveOrder(tx, fx, a, { from: { buildingId: w.id }, units: { raider: 2 }, to: near(0.8521, 0.002) }));
+    await runJob(`crew:${two.crew.id}`);
+    expect(await stackAt(db, { crewId: one.crew.id })).toEqual({ raider: 6 });
+    expect((await db.select().from(crew).where(eq(crew.id, two.crew.id))).length).toBe(0);
+
+    // Part of the group walks to the storage; the rest stays.
+    const three = await inTx((tx, fx) => moveOrder(tx, fx, a, { from: { crewId: one.crew.id }, units: { raider: 6 }, to: { buildingId: own.id } }));
+    expect(three.crew.id).toBe(one.crew.id);
+    await runJob(`crew:${three.crew.id}`);
+    expect(await stackAt(db, { buildingId: own.id })).toEqual({ raider: 6 });
+    expect((await db.select().from(unit).where(eq(unit.id, hurt.id)))[0].hp).toBe(7);
+    expect(await code(inTx((tx, fx) => moveOrder(tx, fx, a, { from: { buildingId: own.id }, units: { raider: 1 }, to: near(0.95) })))).toBe("tooFarToMove");
+
+    // The cap counts units made and in the making.
+    await addUnits(db, a, { buildingId: w.id }, { guard: unitCap(1) - 8 });
+    await addToBuilding(db, w.id, "wheat", 60);
+    await addToBuilding(db, w.id, "gloves", 40);
+    expect(await code(inTx((tx) => craftUnits(tx, a, w.id, "raider", 1)))).toBe("tooManyUnits");
   });
 
   test("upkeep eats wheat; without it units desert", async () => {

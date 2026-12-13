@@ -1,4 +1,4 @@
-import { and, asc, count, desc, eq, gt, gte, inArray, isNotNull, or, sql } from "drizzle-orm";
+import { and, asc, count, desc, eq, gt, gte, inArray, isNotNull, or, sql, type SQL } from "drizzle-orm";
 import {
   RAID,
   RING_MAX_K,
@@ -9,6 +9,7 @@ import {
   WALL_NEAR_OWN,
   WORKBENCH,
   breachDamage,
+  unitCap,
   businessIncome,
   cashLoot,
   cellOf,
@@ -43,10 +44,10 @@ import {
   wallDetourM,
 } from "@package/game";
 import type { Q, Tx } from "../db";
-import { booster, building, crew, entity, job, player, raid, unitCraft, unitStack } from "../db/schema";
+import { booster, building, crew, entity, job, player, raid, unit, unitCraft } from "../db/schema";
 import { fail } from "../http";
 import { place } from "./buildings";
-import { getBuilding, h3ToBig, near, pointAt, publicOwner, routeInBox, routeTo, selectBuildings, type Bounds, type Building } from "./entities";
+import { getBuilding, h3ToBig, inBox, near, pointAt, publicOwner, routeInBox, routeTo, selectBuildings, type Bounds, type Building } from "./entities";
 import { notify, toAreas, toUser } from "./events";
 import { addToBuilding, buildingStock, storageTotals, takeFromBuilding, takeFromStorages } from "./inventory";
 import { cancel, onJob, schedule } from "./jobs";
@@ -152,10 +153,15 @@ export async function assertPvp(userId: string) {
   if (!(await pvpEnabled(userId))) fail("pvpOff");
 }
 
-// ---- Unit stacks ----------------------------------------------------------------------
+// ---- Units ------------------------------------------------------------------------------
 
+/**
+ * Every unit is its own row (`unit`) with its own HP. Most rules still think in
+ * stacks (how many of each type at a place), so these helpers count and move
+ * rows by type.
+ */
 type Place = { buildingId: number } | { crewId: number };
-const at = (w: Place) => ("buildingId" in w ? eq(unitStack.buildingId, w.buildingId) : eq(unitStack.crewId, w.crewId));
+const at = (w: Place) => ("buildingId" in w ? eq(unit.buildingId, w.buildingId) : eq(unit.crewId, w.crewId));
 
 const toStack = (rows: { type: string; count: number }[]): Stack => {
   const s: Stack = {};
@@ -163,39 +169,59 @@ const toStack = (rows: { type: string; count: number }[]): Stack => {
   return s;
 };
 
+/** Units counted per place and type, like the old stacks. */
+export function unitCounts(q: Q, where: SQL | undefined) {
+  return q
+    .select({ ownerId: unit.ownerId, buildingId: unit.buildingId, crewId: unit.crewId, type: unit.type, count: sql<number>`count(*)::int`.mapWith(Number) })
+    .from(unit)
+    .where(where)
+    .groupBy(unit.ownerId, unit.buildingId, unit.crewId, unit.type);
+}
+
 export async function stackAt(q: Q, w: Place): Promise<Stack> {
-  return toStack(await q.select({ type: unitStack.type, count: unitStack.count }).from(unitStack).where(at(w)));
+  return toStack(await unitCounts(q, at(w)));
 }
 
+/** New units, at full health. */
 export async function addUnits(tx: Tx, ownerId: string, w: Place, s: Stack) {
-  for (const t of UNIT_TYPES) {
-    const n = s[t] ?? 0;
-    if (n <= 0) continue;
-    const isBuilding = "buildingId" in w;
-    await tx
-      .insert(unitStack)
-      .values({ ownerId, type: t, count: n, ...(isBuilding ? { buildingId: w.buildingId } : { crewId: w.crewId }) })
-      .onConflictDoUpdate({
-        target: isBuilding ? [unitStack.buildingId, unitStack.type] : [unitStack.crewId, unitStack.type],
-        targetWhere: isBuilding ? sql`building_id is not null` : sql`crew_id is not null`,
-        set: { count: sql`${unitStack.count} + ${n}` },
-      });
-  }
+  const rows = UNIT_TYPES.flatMap((t) => Array.from({ length: Math.max(0, s[t] ?? 0) }, () => ({ ownerId, type: t, hp: UNITS[t].hp, ...("buildingId" in w ? { buildingId: w.buildingId } : { crewId: w.crewId }) })));
+  for (let i = 0; i < rows.length; i += 500) await tx.insert(unit).values(rows.slice(i, i + 500));
 }
 
-/** Atomically takes units from a place; fails with `code` if any are missing. */
+/** Picks `n` units of a type at a place (locked), the healthiest first. Fails with `code` if there are fewer. */
+async function pick(tx: Tx, w: Place, t: UnitType, n: number, code: string) {
+  const rows = await tx
+    .select({ id: unit.id })
+    .from(unit)
+    .where(and(at(w), eq(unit.type, t)))
+    .orderBy(desc(unit.hp), asc(unit.id))
+    .limit(n)
+    .for("update");
+  if (rows.length < n) fail(code);
+  return rows.map((r) => r.id);
+}
+
+/** Atomically takes units from a place (they're gone); fails with `code` if any are missing. */
 export async function takeUnits(tx: Tx, w: Place, s: Stack, code = "notEnoughUnits") {
   for (const t of UNIT_TYPES) {
     const n = s[t] ?? 0;
-    if (n <= 0) continue;
-    const rows = await tx
-      .update(unitStack)
-      .set({ count: sql`${unitStack.count} - ${n}` })
-      .where(and(at(w), eq(unitStack.type, t), gte(unitStack.count, n)))
-      .returning({ id: unitStack.id });
-    if (rows.length === 0) fail(code);
+    if (n > 0) await tx.delete(unit).where(inArray(unit.id, await pick(tx, w, t, n, code)));
   }
-  await tx.delete(unitStack).where(and(at(w), sql`${unitStack.count} <= 0`));
+}
+
+/** Moves units from one place to another, keeping each one's HP. */
+export async function moveUnits(tx: Tx, from: Place, to: Place, s: Stack, code = "notEnoughUnits") {
+  const set = "buildingId" in to ? { buildingId: to.buildingId, crewId: null } : { crewId: to.crewId, buildingId: null };
+  for (const t of UNIT_TYPES) {
+    const n = s[t] ?? 0;
+    if (n > 0) await tx.update(unit).set(set).where(inArray(unit.id, await pick(tx, from, t, n, code)));
+  }
+}
+
+/** Moves every unit at a place. */
+async function moveAll(tx: Tx, from: Place, to: Place) {
+  const set = "buildingId" in to ? { buildingId: to.buildingId, crewId: null } : { crewId: to.crewId, buildingId: null };
+  await tx.update(unit).set(set).where(at(from));
 }
 
 const cleanStack = (raw: unknown): Stack => {
@@ -279,6 +305,11 @@ export async function craftUnits(tx: Tx, playerId: string, id: number, type: Uni
   if (n < 1 || n > WORKBENCH.maxBatch) fail("invalid_count", 400);
   const queue = await tx.select().from(unitCraft).where(eq(unitCraft.workbenchId, w.id)).orderBy(asc(unitCraft.id));
   if (queue.length >= WORKBENCH.queue) fail("craftQueueFull");
+  const [[have], [making]] = await Promise.all([
+    tx.select({ n: count() }).from(unit).where(eq(unit.ownerId, p.id)),
+    tx.select({ n: sql<number>`coalesce(sum(${unitCraft.count}), 0)::int`.mapWith(Number) }).from(unitCraft).where(eq(unitCraft.ownerId, p.id)),
+  ]);
+  if (have.n + making.n + n > unitCap(w.level)) fail("tooManyUnits");
   for (const r of def.recipe) await takeFromBuilding(tx, w.id, r.name, r.count * n);
   const unitMs = craftSeconds(type) * 1000;
   const speed = craftSpeed(await activeBoosters(tx, p.id));
@@ -467,7 +498,7 @@ export async function compound(q: Q, b: Pick<Building, "id" | "cell" | "lat" | "
     posts = [...new Set([...posts, ...inside.map((r) => r.id)])];
   }
   const weakest = ring.reduce<(typeof walls)[number] | null>((m, w) => (!m || (w.hp ?? 0) < (m.hp ?? 0) ? w : m), null);
-  const rows = await q.select({ buildingId: unitStack.buildingId, type: unitStack.type, count: unitStack.count }).from(unitStack).where(inArray(unitStack.buildingId, posts));
+  const rows = await unitCounts(q, inArray(unit.buildingId, posts));
   return { enclosed: !!region, cells: region?.length ?? 0, ring, weakest, posts, garrison: toStack(rows), stacks: rows };
 }
 
@@ -609,6 +640,111 @@ export async function sendCrew(tx: Tx, fx: Effects, playerId: string, o: CrewOrd
   return { crew: shown, seconds, raidId };
 }
 
+export type MoveOrder = { from: Place; units: Stack; to: { buildingId: number } | Coords };
+
+/**
+ * Walks units from one of your buildings, or from a group standing in the open,
+ * to another of your buildings (they're stationed there) or to any spot (they
+ * stand there, a group in the open).
+ */
+export async function moveOrder(tx: Tx, fx: Effects, playerId: string, o: MoveOrder) {
+  await assertPvp(playerId);
+  const p = await lockPlayer(tx, playerId);
+  if (stackSize(o.units) < 1) fail("invalid_units", 400);
+  let start: Coords;
+  let group: { id: number } | null = null;
+  if ("buildingId" in o.from) {
+    const b = await getBuilding(tx, o.from.buildingId);
+    if (!b || b.ownerId !== p.id || !isPost(b.kind)) fail("invalidCrewStart");
+    start = b!;
+  } else {
+    const [g] = await tx
+      .select({ id: entity.id, ownerId: entity.ownerId, lat: entity.lat, lng: entity.lng, phase: crew.phase })
+      .from(entity)
+      .innerJoin(crew, eq(crew.id, entity.id))
+      .where(eq(entity.id, o.from.crewId))
+      .for("update");
+    if (!g || g.ownerId !== p.id || g.phase !== "idle") fail("invalidCrewStart");
+    start = g!;
+    group = g!;
+  }
+  let dest: Coords;
+  let targetId: number | null = null;
+  if ("buildingId" in o.to) {
+    const t = await getBuilding(tx, o.to.buildingId);
+    if (!t || t.ownerId !== p.id || !isPost(t.kind)) fail("invalidCrewTarget");
+    if ("buildingId" in o.from && o.from.buildingId === t!.id) fail("invalidTargets");
+    dest = t!;
+    targetId = t!.id;
+  } else {
+    dest = { lat: o.to.lat, lng: o.to.lng };
+  }
+  if (distance(start, dest) > RAID.rangeM) fail("tooFarToMove");
+  if (distance(start, dest) < 5) fail("invalidTargets");
+
+  const now = Date.now();
+  const road = await crewRoute(tx, start, dest, p.id);
+  const seconds = crewSeconds(o.units, road?.metres ?? distance(start, dest));
+  const arrivesAt = new Date(now + seconds * 1000);
+  const all = group ? await stackAt(tx, { crewId: group.id }) : null;
+  const whole = !!all && UNIT_TYPES.every((t) => (all[t] ?? 0) === (o.units[t] ?? 0));
+  let id: number;
+  if (group && whole) {
+    // The whole group walks: same entity, new trip.
+    id = group.id;
+    await tx.update(entity).set({ ...pointAt(start), ...routeTo(start, dest, road), departsAt: new Date(now), arrivesAt, updatedAt: new Date(now) }).where(eq(entity.id, id));
+    await tx.update(crew).set({ phase: "outbound", targetId, fromId: null }).where(eq(crew.id, id));
+  } else {
+    const [e] = await tx
+      .insert(entity)
+      .values({ kind: "crew", ownerId: p.id, ...pointAt(start), ...routeTo(start, dest, road), departsAt: new Date(now), arrivesAt })
+      .returning({ id: entity.id });
+    id = e.id;
+    await tx.insert(crew).values({ id, mission: "move", phase: "outbound", fromId: "buildingId" in o.from ? o.from.buildingId : null, targetId });
+    await moveUnits(tx, o.from, { crewId: id }, o.units);
+  }
+  await schedule(tx, "crewArrive", crewKey(id), arrivesAt, { crewId: id });
+  const shown = publicCrew({ id, ownerId: p.id, mission: "move", phase: "outbound", targetId, lat: start.lat, lng: start.lng, toLat: dest.lat, toLng: dest.lng, route: road?.route ?? null, departsAt: new Date(now), arrivesAt, units: o.units });
+  fx.push(() => toAreas([start, dest], "crewChanged", shown));
+  if (group && !whole) {
+    const rest = await stackAt(tx, { crewId: group.id });
+    const left = publicCrew({ id: group.id, ownerId: p.id, mission: "move", phase: "idle", targetId: null, lat: start.lat, lng: start.lng, toLat: null, toLng: null, route: null, departsAt: null, arrivesAt: null, units: rest });
+    fx.push(() => toAreas([start], "crewChanged", left));
+  }
+  if ("buildingId" in o.from) {
+    const b = o.from.buildingId;
+    fx.push(() => toAreas([start], "buildingsChanged", { ids: [b] }));
+  }
+  fx.push(() => refresh(p.id));
+  return { crew: shown, seconds };
+}
+
+/** A group that walked to a spot stands there; next to another of your groups, it joins it. */
+async function standAt(tx: Tx, fx: Effects, c: { id: number; ownerId: string | null; lat: number; lng: number; toLat: number | null; toLng: number | null }, spot: Coords) {
+  const ownerId = c.ownerId!;
+  const [other] = await tx
+    .select({ id: entity.id, lat: entity.lat, lng: entity.lng })
+    .from(entity)
+    .innerJoin(crew, eq(crew.id, entity.id))
+    .where(and(eq(entity.ownerId, ownerId), eq(crew.phase, "idle"), sql`${entity.id} <> ${c.id}`, near(spot, RAID.mergeM)))
+    .limit(1)
+    .for("update");
+  if (other) {
+    await moveAll(tx, { crewId: c.id }, { crewId: other.id });
+    await endCrew(tx, fx, c);
+    const units = await stackAt(tx, { crewId: other.id });
+    const shown = publicCrew({ id: other.id, ownerId, mission: "move", phase: "idle", targetId: null, lat: other.lat, lng: other.lng, toLat: null, toLng: null, route: null, departsAt: null, arrivesAt: null, units });
+    fx.push(() => toAreas([other], "crewChanged", shown));
+  } else {
+    await tx.update(entity).set({ ...pointAt(spot), toLat: null, toLng: null, route: null, path: null, departsAt: null, arrivesAt: null, updatedAt: new Date() }).where(eq(entity.id, c.id));
+    await tx.update(crew).set({ phase: "idle", targetId: null }).where(eq(crew.id, c.id));
+    const units = await stackAt(tx, { crewId: c.id });
+    const shown = publicCrew({ id: c.id, ownerId, mission: "move", phase: "idle", targetId: null, lat: spot.lat, lng: spot.lng, toLat: null, toLng: null, route: null, departsAt: null, arrivesAt: null, units });
+    fx.push(() => toAreas([spot], "crewChanged", shown));
+  }
+  fx.push(() => refresh(ownerId));
+}
+
 /** Where a crew is right now, along its route. */
 function crewNow(c: { lat: number; lng: number; toLat: number | null; toLng: number | null; route: string | null; departsAt: Date | null; arrivesAt: Date | null }, now: number): Coords {
   const start = c.departsAt?.getTime() ?? now;
@@ -698,11 +834,14 @@ onJob("crewArrive", async (tx, fx, { crewId }) => {
   const origin = c.fromId ? await getBuilding(tx, c.fromId) : null;
 
   if (c.mission === "move") {
+    // Sent to a spot: they stand there in the open.
+    if (!c.targetId && c.toLat != null && c.toLng != null) return standAt(tx, fx, c, { lat: c.toLat, lng: c.toLng });
     // Stationed where they were sent; if it's gone (or not yours any more), they go back.
     if (target && target.ownerId === c.ownerId && isPost(target.kind)) {
-      await addUnits(tx, c.ownerId!, { buildingId: target.id }, units);
+      await moveAll(tx, { crewId: c.id }, { buildingId: target.id });
       await endCrew(tx, fx, c);
       fx.push(() => toAreas([target], "buildingsChanged", { ids: [target.id] }));
+      fx.push(() => refresh(c.ownerId!));
       return;
     }
     return sendHome(tx, fx, c, units, origin, null);
@@ -742,7 +881,7 @@ async function resolveRaid(
     await takeUnits(tx, { buildingId: s.buildingId! }, { [t]: n });
   }
   let survivors = f.attackers;
-  await tx.delete(unitStack).where(eq(unitStack.crewId, c.id));
+  await tx.delete(unit).where(eq(unit.crewId, c.id));
 
   // Walls standing on the crew's path now (built or repaired during the warning count too):
   // its breachers hit them one after another, and every one must fall to get through.
@@ -857,7 +996,7 @@ async function sendHome(
     // Nowhere to go back to: the crew disbands where it is.
     return endCrew(tx, fx, c);
   }
-  await tx.delete(unitStack).where(eq(unitStack.crewId, c.id));
+  await tx.delete(unit).where(eq(unit.crewId, c.id));
   await addUnits(tx, ownerId, { crewId: c.id }, units);
   const road = await crewRoute(tx, from, home, ownerId);
   const now = Date.now();
@@ -919,7 +1058,7 @@ type CrewView = {
   id: number;
   ownerId: string | null;
   mission: "attack" | "move";
-  phase: "outbound" | "returning";
+  phase: "outbound" | "returning" | "idle";
   targetId: number | null;
   lat: number;
   lng: number;
@@ -938,12 +1077,11 @@ export const publicCrew = (c: CrewView) => ({
   phase: c.phase,
   targetId: c.targetId,
   from: { lat: c.lat, lng: c.lng },
-  to: { lat: c.toLat!, lng: c.toLng! },
+  to: c.toLat != null && c.toLng != null ? { lat: c.toLat, lng: c.toLng } : { lat: c.lat, lng: c.lng },
   route: c.route,
   /** Sets off then (an attack crew gears up at the start until this time). */
   startedAt: c.departsAt!,
   arrivesAt: c.arrivesAt!,
-  /** Others see the head count; the make-up is the owner's (scouting comes later). */
   size: stackSize(c.units ?? {}),
   units: c.units ?? {},
   loot: c.loot ?? false,
@@ -956,16 +1094,33 @@ export async function crewsInView(q: Q, viewerId: string, b: Bounds) {
     .from(entity)
     .innerJoin(crew, eq(crew.id, entity.id))
     .leftJoin(player, eq(player.id, entity.ownerId))
-    .where(and(eq(entity.kind, "crew"), gt(entity.arrivesAt, new Date()), routeInBox(b)))
+    .where(and(eq(entity.kind, "crew"), or(and(gt(entity.arrivesAt, new Date()), routeInBox(b)), and(eq(crew.phase, "idle"), inBox(b)))))
     .limit(500);
-  const stacks = rows.length
-    ? await q.select({ crewId: unitStack.crewId, type: unitStack.type, count: unitStack.count }).from(unitStack).where(inArray(unitStack.crewId, rows.map((r) => r.id)))
-    : [];
+  const stacks = rows.length ? await unitCounts(q, inArray(unit.crewId, rows.map((r) => r.id))) : [];
   return rows.map((r) => {
     const units = toStack(stacks.filter((s) => s.crewId === r.id));
     const shown = publicCrew({ ...r, units });
-    return { ...shown, nickname: r.nickname, units: r.ownerId === viewerId ? shown.units : {} };
+    // Every unit is out on the map for all to see.
+    return { ...shown, nickname: r.nickname, mine: r.ownerId === viewerId };
   });
+}
+
+/** Units stationed at buildings in the view, so they stand on the map around them. */
+export async function postsInView(q: Q, b: Bounds) {
+  const rows = await q
+    .select({ buildingId: unit.buildingId, ownerId: unit.ownerId, lat: entity.lat, lng: entity.lng, type: unit.type, count: sql<number>`count(*)::int`.mapWith(Number) })
+    .from(unit)
+    .innerJoin(entity, eq(entity.id, unit.buildingId))
+    .where(inBox(b))
+    .groupBy(unit.buildingId, unit.ownerId, entity.lat, entity.lng, unit.type)
+    .limit(2000);
+  const by = new Map<number, { buildingId: number; ownerId: string; lat: number; lng: number; units: Stack }>();
+  for (const r of rows) {
+    const p = by.get(r.buildingId!) ?? { buildingId: r.buildingId!, ownerId: r.ownerId, lat: r.lat, lng: r.lng, units: {} };
+    if (r.type in UNITS) p.units[r.type as UnitType] = r.count;
+    by.set(r.buildingId!, p);
+  }
+  return [...by.values()];
 }
 
 /** Everything the army screens need in one call: units per building, crews out, raids, limits. */
@@ -976,9 +1131,9 @@ export async function army(q: Q, playerId: string) {
     getPlayer(q, playerId),
     pvpEnabled(playerId),
     selectBuildings(q).where(and(eq(entity.ownerId, playerId), inArray(entity.kind, [...POSTS]))),
-    q.select({ buildingId: unitStack.buildingId, type: unitStack.type, count: unitStack.count }).from(unitStack).where(and(eq(unitStack.ownerId, playerId), isNotNull(unitStack.buildingId))),
+    unitCounts(q, and(eq(unit.ownerId, playerId), isNotNull(unit.buildingId))),
     q.select(crewCols).from(entity).innerJoin(crew, eq(crew.id, entity.id)).where(eq(entity.ownerId, playerId)),
-    q.select({ crewId: unitStack.crewId, type: unitStack.type, count: unitStack.count }).from(unitStack).where(and(eq(unitStack.ownerId, playerId), isNotNull(unitStack.crewId))),
+    unitCounts(q, and(eq(unit.ownerId, playerId), isNotNull(unit.crewId))),
     raidHistory(q, playerId),
     q.select({ n: count() }).from(raid).where(and(eq(raid.attackerId, playerId), gt(raid.launchedAt, since))),
     q.select({ id: entity.id }).from(entity).where(and(eq(entity.ownerId, playerId), eq(entity.kind, "workbench"))).limit(1),
@@ -1047,9 +1202,9 @@ export async function getRaid(q: Q, playerId: string, id: number) {
  */
 export async function runUpkeep(tx: Tx, fx: Effects) {
   const owners = await tx
-    .select({ ownerId: unitStack.ownerId, n: sql<number>`sum(${unitStack.count})::int` })
-    .from(unitStack)
-    .groupBy(unitStack.ownerId);
+    .select({ ownerId: unit.ownerId, n: sql<number>`count(*)::int`.mapWith(Number) })
+    .from(unit)
+    .groupBy(unit.ownerId);
   for (const o of owners) {
     const need = o.n * UPKEEP.perUnit;
     if (need <= 0) continue;
@@ -1059,18 +1214,13 @@ export async function runUpkeep(tx: Tx, fx: Effects) {
       continue;
     }
     if (have > 0) await takeFromStorages(tx, o.ownerId, UPKEEP.name, have);
-    const home = await tx
-      .select()
-      .from(unitStack)
-      .where(and(eq(unitStack.ownerId, o.ownerId), isNotNull(unitStack.buildingId)))
-      .for("update");
+    const home = await unitCounts(tx, and(eq(unit.ownerId, o.ownerId), isNotNull(unit.buildingId)));
     let gone = 0;
     for (const s of home) {
       const n = Math.ceil(s.count * UPKEEP.desert);
       gone += n;
-      await tx.update(unitStack).set({ count: s.count - n }).where(eq(unitStack.id, s.id));
+      await takeUnits(tx, { buildingId: s.buildingId! }, { [s.type as UnitType]: n });
     }
-    await tx.delete(unitStack).where(and(eq(unitStack.ownerId, o.ownerId), sql`${unitStack.count} <= 0`));
     if (gone > 0) fx.push(() => notify(o.ownerId, "🌾 Your units are hungry", `${gone} left without ${need - have} more 🌾. Keep wheat in your storages.`));
     fx.push(() => refresh(o.ownerId));
   }
@@ -1090,7 +1240,7 @@ export async function ensureUpkeepJob(tx: Tx) {
 
 /** A building can't be removed while units are stationed in it. */
 export async function assertNoUnits(q: Q, buildingId: number) {
-  const [s] = await q.select({ id: unitStack.id }).from(unitStack).where(and(eq(unitStack.buildingId, buildingId), gt(unitStack.count, 0))).limit(1);
+  const [s] = await q.select({ id: unit.id }).from(unit).where(eq(unit.buildingId, buildingId)).limit(1);
   if (s) fail("unitsStationed");
 }
 

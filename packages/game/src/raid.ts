@@ -238,7 +238,11 @@ export const RAID = {
 	/** Attack crews one player can have out at once. */
 	crewsOut: 1,
 	/** Units in one crew at most. */
-	maxCrew: 100
+	maxCrew: 100,
+	/** Idle groups this close together merge into one. */
+	mergeM: 40,
+	/** Defense range of units standing in the open (around a post it's guardRadiusM). */
+	openRangeM: 60
 } as const;
 
 /** Wheat each unit eats a day. */
@@ -375,3 +379,6 @@ export function goodsValue(goods: { name: string; count: number }[]) {
 
 /** Extra metres a crew will drive to avoid breaking walls with these hit points. */
 export const wallDetourM = (hps: number[]) => hps.reduce((m, hp) => m + RAID.wallDetourBaseM + RAID.wallDetourPerHpM * Math.max(0, hp), 0);
+
+/** How many units a player can have, made or in the making: 300 with a level 1 workbench, +100 per level. */
+export const unitCap = (workbenchLevel: number) => 200 + 100 * Math.max(1, workbenchLevel);

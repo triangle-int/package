@@ -6,7 +6,7 @@
 	import 'maplibre-gl/dist/maplibre-gl.css';
 	// Bundle MapLibre's worker so it loads from our own origin.
 	import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url';
-	import { airportAt, itemByName, businessMaxLevel, BUILD_RADIUS_M, BUBBLE_MS, HEAR_RADIUS_M, config, cellCenter, cellOf, TAXI_CLASSES, decodePath, deliveryPosition, distance, greatCircleLine, pathStops, pointAlong, travelHeading, travelPosition, type AirportRow, type Path } from '@package/game';
+	import { airportAt, itemByName, businessMaxLevel, BUILD_RADIUS_M, BUBBLE_MS, HEAR_RADIUS_M, config, cellCenter, cellOf, TAXI_CLASSES, decodePath, deliveryPosition, distance, greatCircleLine, pathStops, pointAlong, travelHeading, travelPosition, RAID, UNITS, UNIT_TYPES, type AirportRow, type Path } from '@package/game';
 	import { game } from '#lib/game.svelte.ts';
 	import type { Building, OnlinePlayer, SatelliteNode } from '#lib/types.ts';
 	import { midnightStyle } from '#lib/map/midnight.ts';
@@ -304,6 +304,8 @@
 			map.addSource('ruins', { type: 'geojson', data: empty });
 			map.addSource('trucks', { type: 'geojson', data: empty });
 			map.addSource('crews', { type: 'geojson', data: empty });
+			map.addSource('units', { type: 'geojson', data: empty });
+			map.addSource('unit-range', { type: 'geojson', data: empty });
 			map.addSource('walls', { type: 'geojson', data: empty });
 			map.addSource('players', { type: 'geojson', data: empty });
 			map.addSource('airports', { type: 'geojson', data: empty });
@@ -560,6 +562,28 @@
 				},
 				paint: { 'text-color': '#f0f0f0', 'text-halo-color': 'rgba(0, 0, 0, 0.85)', 'text-halo-width': 1.4 }
 			});
+			// Units: every one a figure on the map, standing at its building or out in the open.
+			for (const t of UNIT_TYPES) emojiImage(`u:${t}`, UNITS[t].emoji);
+			map.addLayer({ id: 'unit-range-fill', type: 'fill', source: 'unit-range', paint: { 'fill-color': ['get', 'color'], 'fill-opacity': 0.12 } });
+			map.addLayer({ id: 'unit-range-line', type: 'line', source: 'unit-range', paint: { 'line-color': ['get', 'color'], 'line-width': 2, 'line-dasharray': [2, 1.5] } });
+			map.addLayer({
+				id: 'units',
+				type: 'symbol',
+				source: 'units',
+				minzoom: 13,
+				layout: {
+					'icon-image': ['concat', 'u:', ['get', 'type']],
+					'icon-size': ['interpolate', ['linear'], ['zoom'], 13, 0.22, 16, 0.4, 19, 0.6],
+					'icon-allow-overlap': true,
+					'icon-ignore-placement': true,
+					'text-field': ['get', 'more'],
+					'text-font': ['Noto Sans Bold'],
+					'text-size': 11,
+					'text-offset': [0, 1.2],
+					'text-allow-overlap': true
+				},
+				paint: { 'text-color': '#f0f0f0', 'text-halo-color': 'rgba(0, 0, 0, 0.85)', 'text-halo-width': 1.4 }
+			});
 			// The Send sheet's choices: a ring under every building it can pick, and the chosen
 			// start and end in amber with a dashed line between them.
 			map.addSource('send', { type: 'geojson', data: empty });
@@ -659,6 +683,25 @@
 				if (pick) send.pick(pick.properties.id as number);
 				return;
 			}
+			// Choosing where units walk: one of your buildings they can stand in, or the spot tapped.
+			const move = game.movePick;
+			if (move) {
+				const b = nearestAt(e.point, ['buildings'], (f) => {
+					const x = game.buildings.find((y) => y.id === f.properties?.id);
+					return !!x && x.ownerId === game.me?.id && ['workbench', 'storage', 'business'].includes(x.kind);
+				});
+				move.pick(b ? { buildingId: b.properties.id as number } : { lat: e.lngLat.lat, lng: e.lngLat.lng });
+				return;
+			}
+			// Units: their card, with how far they defend.
+			const unitHit = nearestAt(e.point, ['units']);
+			if (unitHit) {
+				const { post, group } = unitHit.properties as { post?: number; group?: number };
+				sfx.play('click');
+				game.close();
+				game.open(post ? { kind: 'units', post } : { kind: 'units', group });
+				return;
+			}
 			// A finger is wide and the icons are small, so take the closest marker around the tap,
 			// not only the one right under it.
 			const crewHit = map.queryRenderedFeatures(e.point, { layers: ['crews'] })[0];
@@ -740,6 +783,7 @@
 		frame = requestAnimationFrame(tick);
 		movers.add(drawTrucks);
 		movers.add(drawCrews);
+		movers.add(drawUnits);
 		movers.add(drawPlayers);
 		movers.add(drawBubbles);
 		movers.add(drawLetters);
@@ -1237,9 +1281,9 @@
 		const myId = game.me?.id;
 		source('crews')?.setData(
 			fc(
-				game.crews.map((c) => {
-					const start = new Date(c.startedAt).getTime();
-					const end = new Date(c.arrivesAt).getTime();
+				game.crews.filter((c) => c.phase !== 'idle').map((c) => {
+					const start = new Date(c.startedAt ?? 0).getTime();
+					const end = new Date(c.arrivesAt ?? 0).getTime();
 					const k = Math.min(1, Math.max(0, (now - start) / Math.max(1, end - start)));
 					const state = c.phase === 'returning' ? 'home' : c.mission === 'move' ? 'move' : now < start ? 'gear' : 'attack';
 					const props = { state, size: c.size, mine: c.ownerId === myId };
@@ -1253,6 +1297,74 @@
 			)
 		);
 	}
+
+	/** Where a crew is now (the start while it gears up or stands still). */
+	function crewAt(c: (typeof game.crews)[number], now: number) {
+		if (c.phase === 'idle' || !c.startedAt || !c.arrivesAt) return c.from;
+		const start = new Date(c.startedAt).getTime();
+		const end = new Date(c.arrivesAt).getTime();
+		const k = Math.min(1, Math.max(0, (now - start) / Math.max(1, end - start)));
+		if (c.route) {
+			const r = road(c.route);
+			return pointAlong(r.path, k, r.stops);
+		}
+		return { lng: c.from.lng + (c.to.lng - c.from.lng) * k, lat: c.from.lat + (c.to.lat - c.from.lat) * k };
+	}
+
+	/** Most figures drawn per group; the rest show as a +N under the last one. */
+	const FIGURES = 16;
+	/** A slow random walk around a spot, the same on every phone for the same unit. */
+	function wander(seed: number, now: number, radius: number) {
+		const t = now / 1000;
+		const a = Math.sin(seed * 12.9898) * 43758.5453;
+		const r1 = a - Math.floor(a);
+		const r2 = (a * 7.13) % 1;
+		const x = Math.sin(t * (0.05 + r1 * 0.07) + r1 * 6.28) * 0.6 + Math.sin(t * (0.11 + r2 * 0.05) + r2 * 6.28) * 0.4;
+		const y = Math.cos(t * (0.06 + r2 * 0.06) + r2 * 6.28) * 0.6 + Math.cos(t * (0.09 + r1 * 0.04) + r1 * 6.28) * 0.4;
+		return { x: x * radius, y: y * radius };
+	}
+
+	let hadUnits = false;
+	function drawUnits(now: number) {
+		if (!ready) return;
+		const any = game.posts.length > 0 || game.crews.length > 0;
+		if (!any && !hadUnits) return;
+		hadUnits = any;
+		const out: Feature[] = [];
+		const place = (at: { lat: number; lng: number }, units: Partial<Record<string, number>>, props: Record<string, unknown>, id: number, ring: number, roam: number) => {
+			const list = UNIT_TYPES.flatMap((t) => Array.from({ length: units[t] ?? 0 }, () => t));
+			const shown = list.slice(0, FIGURES);
+			const cosLat = Math.cos((at.lat * Math.PI) / 180);
+			shown.forEach((type, i) => {
+				const seed = id * 31 + i;
+				const angle = (i / Math.max(1, shown.length)) * Math.PI * 2 + id;
+				const w = wander(seed, now, roam);
+				const dx = Math.cos(angle) * ring + w.x;
+				const dy = Math.sin(angle) * ring + w.y;
+				const more = i === shown.length - 1 && list.length > shown.length ? `+${list.length - shown.length}` : '';
+				out.push(pt(at.lng + dx / (111_320 * cosLat), at.lat + dy / 111_320, { ...props, type, more }));
+			});
+		};
+		// Around a building: on a ring just outside it, wandering a little.
+		for (const p of game.posts) place(p, p.units, { post: p.buildingId }, p.buildingId, 28, 8);
+		// In the open: wandering up to 30 m around their spot. On the move: bunched up.
+		for (const c of game.crews) place(crewAt(c, now), c.units, { group: c.id }, c.id, c.phase === 'idle' ? 8 : 4, c.phase === 'idle' ? 22 : 2);
+		source('units')?.setData(fc(out));
+	}
+
+	// The defense range of the units tapped: around their building, or around them in the open.
+	$effect(() => {
+		const pick = game.unitPick;
+		if (!ready) return;
+		const p = pick?.post != null ? game.posts.find((x) => x.buildingId === pick.post) : null;
+		const c = pick?.group != null ? game.crews.find((x) => x.id === pick.group) : null;
+		const mine = (p ? p.ownerId : c?.ownerId) === game.me?.id;
+		const color = mine ? '#4cc38a' : '#e5484d';
+		const at = p ?? (c ? crewAt(c, Date.now()) : null);
+		const f = at ? circle(at, p ? RAID.guardRadiusM : RAID.openRangeM) : null;
+		if (f) f.properties = { color };
+		source('unit-range')?.setData(fc(f ? [f] : []));
+	});
 
 	let hadTrucks = false;
 	function drawTrucks(now: number) {

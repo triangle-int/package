@@ -325,18 +325,22 @@ export type Crew = {
 	ownerId: string | null;
 	nickname?: string | null;
 	mission: 'attack' | 'move';
-	phase: 'outbound' | 'returning';
+	/** idle: a group standing in the open at `from`. */
+	phase: 'outbound' | 'returning' | 'idle';
 	targetId: number | null;
 	from: Coords;
 	to: Coords;
 	route: string | null;
-	startedAt: string;
-	arrivesAt: string;
+	startedAt: string | null;
+	arrivesAt: string | null;
 	size: number;
-	/** Only for your own crews. */
 	units: Units;
+	mine?: boolean;
 	loot: boolean;
 };
+
+/** Units stationed at a building, standing around it on the map. */
+export type UnitPost = { buildingId: number; ownerId: string; lat: number; lng: number; units: Units };
 
 export type RaidStatus = 'coming' | 'won' | 'lost' | 'retreat' | 'held' | 'recalled' | 'gone';
 export type RaidRow = {
