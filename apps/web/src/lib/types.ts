@@ -19,6 +19,8 @@ export type Me = {
 	tutorial: string | null;
 	/** Signed in with Telegram: the bot can message them. */
 	telegram: boolean;
+	/** PvP (crews, raids, walls) is on for this player: the PostHog flag `pvp`. */
+	pvp?: boolean;
 	/** Game notifications as Telegram bot messages (Telegram players only). */
 	telegramNotify: boolean;
 	inventory: { storages: { id: number; slot: number; items: Stack[] }[]; market: MarketGoods[] };
