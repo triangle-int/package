@@ -1,4 +1,4 @@
-import { and, asc, count, desc, eq, gt, gte, inArray, isNotNull, or, sql, type SQL } from "drizzle-orm";
+import { and, asc, count, desc, eq, ne, gt, gte, inArray, isNotNull, or, sql, type SQL } from "drizzle-orm";
 import {
   RAID,
   RING_MAX_K,
@@ -22,7 +22,6 @@ import {
   decodePath,
   distance,
   enclosure,
-  fight,
   goodsValue,
   itemByName,
   pathStops,
@@ -751,7 +750,7 @@ export function crewNow(c: { lat: number; lng: number; toLat: number | null; toL
   const end = c.arrivesAt?.getTime() ?? now;
   if (now <= start) return { lat: c.lat, lng: c.lng };
   const path: Path = c.route ? decodePath(c.route) : [[c.lng, c.lat], [c.toLng!, c.toLat!]];
-  const k = end > start ? (now - start) / (end - start) : 1;
+  const k = end > start ? Math.min(1, (now - start) / (end - start)) : 1;
   const p = pointAlong(path, k, pathStops(path));
   return { lat: p.lat, lng: p.lng };
 }
@@ -813,7 +812,7 @@ async function landUnits(tx: Tx, ownerId: string, home: Building | null, units: 
   if (dest) await addUnits(tx, ownerId, { buildingId: dest.id }, units);
   return dest;
 }
-async function fallbackPost(tx: Tx, ownerId: string) {
+export async function fallbackPost(tx: Tx, ownerId: string) {
   const [b] = (await selectBuildings(tx)
     .where(and(eq(entity.ownerId, ownerId), inArray(entity.kind, ["workbench", "storage"])))
     .orderBy(sql`${entity.kind} = 'workbench' desc`, asc(entity.level))
@@ -821,7 +820,7 @@ async function fallbackPost(tx: Tx, ownerId: string) {
   return b ?? null;
 }
 
-onJob("crewArrive", async (tx, fx, { crewId }) => {
+onJob("crewArrive", async (tx, fx, { crewId, since }) => {
   const [c] = await tx
     .select({ ...crewCols, fromId: crew.fromId, raidId: crew.raidId, defenderId: crew.defenderId })
     .from(entity)
@@ -852,9 +851,53 @@ onJob("crewArrive", async (tx, fx, { crewId }) => {
     if (c.raidId) await tx.update(raid).set({ status: "gone" }).where(eq(raid.id, c.raidId));
     return sendHome(tx, fx, c, units, origin, null);
   }
-  const result = await resolveRaid(tx, fx, c, target, units);
+  // Defenders still standing at the target or nearby: the crew stays at the gate and
+  // fights them in the open (clash.ts) until one side falls, or gives up after a while.
+  const now = Date.now();
+  const comp = await compound(tx, target);
+  if (stackSize(comp.garrison) > 0) {
+    const start = typeof since === "number" ? since : now;
+    if (now - start < RAID.siegeMs) {
+      // It stands at the end of its road (the route stays, for the walls on it).
+      if (start === now && (!c.arrivesAt || c.arrivesAt.getTime() > now)) {
+        const departsAt = new Date(Math.min(c.departsAt?.getTime() ?? now, now - 1000));
+        const arrivesAt = new Date(now);
+        await tx.update(entity).set({ departsAt, arrivesAt, updatedAt: new Date(now) }).where(eq(entity.id, c.id));
+        const shown = publicCrew({ ...c, departsAt, arrivesAt, units });
+        fx.push(() => toAreas([target], "crewChanged", shown));
+      }
+      const next = new Date(now + RAID.siegeCheckMs);
+      await schedule(tx, "crewArrive", crewKey(c.id), next, { crewId: c.id, since: start });
+      return next;
+    }
+    return giveUp(tx, fx, c, target, units, origin);
+  }
+  const result = await resolveRaid(tx, fx, c, target, units, comp.enclosed);
   return sendHome(tx, fx, c, result.survivors, origin, result.loot);
 });
+
+/** The defenders outlasted the crew at the gate: it goes home empty-handed. */
+async function giveUp(
+  tx: Tx,
+  fx: Effects,
+  c: { id: number; ownerId: string | null; raidId: number | null; lat: number; lng: number; toLat: number | null; toLng: number | null; mission: string },
+  target: Building,
+  units: Stack,
+  origin: Building | null,
+) {
+  const attackerId = c.ownerId!;
+  const defenderId = target.ownerId!;
+  if (c.raidId) await tx.update(raid).set({ status: "retreat" }).where(eq(raid.id, c.raidId));
+  await addHeld(tx, defenderId);
+  const [a, d] = await Promise.all([getPlayer(tx, attackerId), getPlayer(tx, defenderId)]);
+  const summary = { raidId: c.raidId, targetId: target.id, outcome: "retreat" };
+  fx.push(() => toUser(attackerId, "raidDone", { ...summary, side: "attacker" }));
+  fx.push(() => toUser(defenderId, "raidDone", { ...summary, side: "defender" }));
+  fx.push(() => notify(attackerId, "🏃 Crew retreated", `${d?.nickname ?? "Their"} defenders held out. Your crew is coming back.`));
+  fx.push(() => notify(defenderId, "🛡️ Raid held off", `${a?.nickname ?? "A rival"}'s crew gave up and went home.`));
+  fx.push(() => refresh(defenderId));
+  return sendHome(tx, fx, c, units, origin, null);
+}
 
 /** The fight at the target, the breach and the loot. */
 async function resolveRaid(
@@ -863,25 +906,14 @@ async function resolveRaid(
   c: { id: number; ownerId: string | null; raidId: number | null; route: string | null; lat: number; lng: number },
   target: Building,
   units: Stack,
+  enclosed: boolean,
 ) {
   const now = Date.now();
   const attackerId = c.ownerId!;
   const defenderId = target.ownerId!;
-  const comp = await compound(tx, target);
-  const f = fight(units, comp.garrison);
-
-  // Defenders' losses come off the target first, then the other posts that helped.
-  const lost = { ...f.defendersLost };
-  const order = [...comp.stacks].sort((a, b) => Number(b.buildingId === target.id) - Number(a.buildingId === target.id));
-  for (const s of order) {
-    const t = s.type as UnitType;
-    const n = Math.min(lost[t] ?? 0, s.count);
-    if (n <= 0) continue;
-    lost[t]! -= n;
-    await takeUnits(tx, { buildingId: s.buildingId! }, { [t]: n });
-  }
-  let survivors = f.attackers;
-  await tx.delete(unit).where(eq(unit.crewId, c.id));
+  // The fight already happened in the open on the way in (clash.ts): nobody is left to stop the crew.
+  const f = { outcome: "won" as const, rounds: [], attackers: units, defenders: {}, attackersLost: {}, defendersLost: {} };
+  let survivors = units;
 
   // Walls standing on the crew's path now (built or repaired during the warning count too):
   // its breachers hit them one after another, and every one must fall to get through.
@@ -905,6 +937,8 @@ async function resolveRaid(
     if (breachDamage(survivors) > 0) {
       survivors = { ...survivors };
       delete survivors.breacher;
+      // Used up on the breach.
+      await tx.delete(unit).where(and(eq(unit.crewId, c.id), eq(unit.type, "breacher")));
     }
     const hitIds = walls.filter((w) => w.after !== w.before).map((w) => w.id);
     if (hitIds.length) {
@@ -934,16 +968,16 @@ async function resolveRaid(
     }
   }
 
-  const outcome = f.outcome === "won" ? (through ? "won" : "held") : f.outcome;
+  const outcome = through ? "won" : "held";
   const shieldUntil = new Date(now + RAID.shieldMs);
   await tx.update(building).set({ shieldUntil }).where(eq(building.id, target.id));
   const stolen = goodsValue(taken) + cash.taken;
   if (stolen > 0) await addRaided(tx, attackerId, stolen);
-  if (outcome !== "won") await addHeld(tx, defenderId);
+  if (outcome === "held") await addHeld(tx, defenderId);
   const result = {
     fight: f,
-    garrison: comp.garrison,
-    enclosed: comp.enclosed,
+    garrison: {},
+    enclosed,
     wall,
     walls,
     taken,
@@ -961,16 +995,12 @@ async function resolveRaid(
   fx.push(() => toUser(attackerId, "raidDone", { ...summary, side: "attacker" }));
   fx.push(() => toUser(defenderId, "raidDone", { ...summary, side: "defender" }));
   const aMsg: Record<string, [string, string]> = {
-    won: ["💰 Raid won", `Your crew beat ${d?.nickname ?? "them"} and is bringing home ${lootLine}.`],
-    held: ["🧱 The wall held", `Your crew won the fight at ${d?.nickname ?? "their"} base but couldn't break the wall.`],
-    lost: ["💀 Raid lost", `${d?.nickname ?? "Their"} defenders wiped out your crew.`],
-    retreat: ["🏃 Crew retreated", `Neither side broke at ${d?.nickname ?? "their"} base. Your crew is coming back.`],
+    won: ["💰 Raid won", `Your crew got into ${d?.nickname ?? "their"} base and is bringing home ${lootLine}.`],
+    held: ["🧱 The wall held", `Your crew got to ${d?.nickname ?? "their"} base but couldn't break the wall.`],
   };
   const dMsg: Record<string, [string, string]> = {
     won: ["🚨 You were raided", `${a?.nickname ?? "A rival"} broke in and took ${lostLine}.`],
-    held: ["🧱 Your wall held", `${a?.nickname ?? "A rival"} beat your defenders but couldn't get through the wall.`],
-    lost: ["🛡️ Raid beaten off", `Your defenders wiped out ${a?.nickname ?? "a rival"}'s crew.`],
-    retreat: ["🛡️ Raid held off", `${a?.nickname ?? "A rival"}'s crew gave up and went home.`],
+    held: ["🧱 Your wall held", `${a?.nickname ?? "A rival"}'s crew couldn't get through the wall.`],
   };
   fx.push(() => notify(attackerId, ...aMsg[outcome]));
   fx.push(() => notify(defenderId, ...dMsg[outcome]));
@@ -996,8 +1026,6 @@ async function sendHome(
     // Nowhere to go back to: the crew disbands where it is.
     return endCrew(tx, fx, c);
   }
-  await tx.delete(unit).where(eq(unit.crewId, c.id));
-  await addUnits(tx, ownerId, { crewId: c.id }, units);
   const road = await crewRoute(tx, from, home, ownerId);
   const now = Date.now();
   const arrivesAt = new Date(now + crewSeconds(units, road?.metres ?? distance(from, home)) * 1000);
@@ -1094,7 +1122,7 @@ export async function crewsInView(q: Q, viewerId: string, b: Bounds) {
     .from(entity)
     .innerJoin(crew, eq(crew.id, entity.id))
     .leftJoin(player, eq(player.id, entity.ownerId))
-    .where(and(eq(entity.kind, "crew"), or(and(gt(entity.arrivesAt, new Date()), routeInBox(b)), and(eq(crew.phase, "idle"), inBox(b)))))
+    .where(and(eq(entity.kind, "crew"), or(and(ne(crew.phase, "idle"), routeInBox(b)), and(eq(crew.phase, "idle"), inBox(b)))))
     .limit(500);
   const ids = rows.map((r) => r.id);
   const [stacks, hps] = rows.length

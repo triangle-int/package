@@ -67,6 +67,10 @@ const workbenchAt = async (id: string, at: Coords) => {
   await go(id, at);
   return inTx((tx, fx) => buildWorkbench(tx, fx, id, at));
 };
+/** Fight rounds until the units at a building are gone (or 20 rounds). */
+const fightOut = async (buildingId: number) => {
+  for (let i = 0; i < 20 && Object.keys(await stackAt(db, { buildingId })).length; i++) await inTx((tx, fx) => clashRound(tx, fx));
+};
 /** Runs a job now. */
 const runJob = async (key: string) => {
   await db.update(job).set({ runAt: new Date(0) }).where(eq(job.key, key));
@@ -200,11 +204,16 @@ describe("pvp", () => {
     expect(onMap.size).toBe(14);
     expect(onMap.units).toEqual({ raider: 10, breacher: 4 });
 
+    // At the gate the guards still stand: the crew waits there and fights them in the open.
+    await runJob(`crew:${sent.crew.id}`);
+    expect((await db.select().from(raid).where(eq(raid.id, sent.raidId!)))[0].status).toBe("coming");
+    expect((await db.select().from(entity).where(eq(entity.id, sent.crew.id)))[0].arrivesAt!.getTime()).toBeLessThanOrEqual(Date.now());
+    await fightOut(s.id);
     await runJob(`crew:${sent.crew.id}`);
     const [r] = await db.select().from(raid).where(eq(raid.id, sent.raidId!));
     expect(r.status).toBe("won");
     const result = r.result as any;
-    // The design doc's example: 8 raiders left, 4 breachers break a level 1 wall.
+    // 8 raiders left after the fight at the gate, 4 breachers break a level 1 wall.
     expect(result.fight.attackers).toEqual({ raider: 8, breacher: 4 });
     expect(result.wall.breached).toBe(true);
     // 30% of what's above the 500 stash, up to 8 x 20 carry; wheat under the stash is safe.
@@ -246,6 +255,8 @@ describe("pvp", () => {
     await addUnits(db, def, { buildingId: s.id }, { guard: 4 });
     await ringAround(def, s, 2);
     const sent = await inTx((tx, fx) => sendCrew(tx, fx, atk, { fromId: w.id, targetId: s.id, units: { raider: 10, breacher: 4 }, mission: "attack" }));
+    await runJob(`crew:${sent.crew.id}`);
+    await fightOut(s.id);
     await runJob(`crew:${sent.crew.id}`);
     const [r] = await db.select().from(raid).where(eq(raid.id, sent.raidId!));
     expect(r.status).toBe("held");
@@ -402,7 +413,7 @@ describe("pvp", () => {
     const wb = await workbenchAt(b, near(1.23));
     await addUnits(db, b, { buildingId: wb.id }, { raider: 4 });
     // Two buildings 3 km apart don't fight; b's raiders walk up to 100 m from a's workbench.
-    expect((await inTx((tx, fx) => clashRound(tx, fx))).size).toBe(0);
+    expect((await inTx((tx, fx) => clashRound(tx, fx))).has(w.id)).toBe(false);
     const g = await inTx((tx, fx) => moveOrder(tx, fx, b, { from: { buildingId: wb.id }, units: { raider: 4 }, to: near(1.2009) }));
     await runJob(`crew:${g.crew.id}`);
 
@@ -426,6 +437,37 @@ describe("pvp", () => {
     expect(Math.min(...(await db.select().from(unit).where(eq(unit.buildingId, w.id))).map((u) => u.hp))).toBe(10);
     await inTx((tx) => healPosts(tx));
     expect(Math.min(...(await db.select().from(unit).where(eq(unit.buildingId, w.id))).map((u) => u.hp))).toBe(10 + healStep("guard"));
+  });
+
+  test("a crew at the gate gives up after a while; a crew carrying loot that falls leaves half to its killer", async () => {
+    const atk = await veteran(near(1.5));
+    const def = await veteran(near(1.5, 0.02));
+    const w = await workbenchAt(atk, near(1.5));
+    await addUnits(db, atk, { buildingId: w.id }, { raider: 1 });
+    const s = await storageAt(def, near(1.5, 0.02));
+    await addUnits(db, def, { buildingId: s.id }, { guard: 10 });
+    const sent = await inTx((tx, fx) => sendCrew(tx, fx, atk, { fromId: w.id, targetId: s.id, units: { raider: 1 }, mission: "attack" }));
+    await runJob(`crew:${sent.crew.id}`);
+    expect((await db.select().from(crew).where(eq(crew.id, sent.crew.id)))[0].phase).toBe("outbound");
+    // Past the siege time with the guards still up: the crew turns for home.
+    const [j] = await db.select().from(job).where(eq(job.key, `crew:${sent.crew.id}`));
+    await db.update(job).set({ payload: { crewId: sent.crew.id, since: Date.now() - RAID.siegeMs - 1000 } }).where(eq(job.id, j.id));
+    await runJob(`crew:${sent.crew.id}`);
+    expect((await db.select().from(raid).where(eq(raid.id, sent.raidId!)))[0].status).toBe("retreat");
+    expect((await db.select().from(crew).where(eq(crew.id, sent.crew.id)))[0].phase).toBe("returning");
+
+    // A crew on its way home with loot walks past the guards and falls: their owner takes half.
+    await addUnits(db, atk, { buildingId: w.id }, { raider: 1 });
+    const m = await inTx((tx, fx) => moveOrder(tx, fx, atk, { from: { buildingId: w.id }, units: { raider: 1 }, to: near(1.5, 0.0195) }));
+    await runJob(`crew:${m.crew.id}`);
+    await db.update(crew).set({ loot: { goods: [{ name: "sailboat", count: 100 }], cash: 1_000 } }).where(eq(crew.id, m.crew.id));
+    const money = async () => Number((await db.select().from(player).where(eq(player.id, def)))[0].money);
+    const before = await money();
+    // (The guards finish off the retreating crew at the gate first, then this one.)
+    for (let i = 0; i < 5 && (await db.select().from(entity).where(eq(entity.id, m.crew.id))).length; i++) await inTx((tx, fx) => clashRound(tx, fx));
+    expect((await db.select().from(entity).where(eq(entity.id, m.crew.id))).length).toBe(0);
+    expect((await money()) - before).toBe(500);
+    expect(await stockOf(s.id, "sailboat")).toBe(50);
   });
 
   test("fight rules: who's in reach, who takes the hits", () => {
