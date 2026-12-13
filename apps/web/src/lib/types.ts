@@ -335,12 +335,16 @@ export type Crew = {
 	arrivesAt: string | null;
 	size: number;
 	units: Units;
+	/** Health left, all units together. */
+	hp?: number;
 	mine?: boolean;
 	loot: boolean;
 };
 
 /** Units stationed at a building, standing around it on the map. */
-export type UnitPost = { buildingId: number; ownerId: string; lat: number; lng: number; units: Units };
+export type UnitPost = { buildingId: number; ownerId: string; lat: number; lng: number; units: Units; /** Health left, all units together. */ hp?: number };
+/** One group hitting another in a round of a fight (drawn as a flash between them). */
+export type UnitHit = { from: Coords; to: Coords };
 
 export type RaidStatus = 'coming' | 'won' | 'lost' | 'retreat' | 'held' | 'recalled' | 'gone';
 export type RaidRow = {

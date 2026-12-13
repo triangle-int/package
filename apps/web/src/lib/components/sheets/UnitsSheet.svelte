@@ -17,6 +17,8 @@
 	const range = $derived(at ? RAID.guardRadiusM : RAID.openRangeM);
 	const idle = $derived(!!at || crew?.phase === 'idle');
 	const types = $derived(UNIT_TYPES.filter((t) => (units[t] ?? 0) > 0));
+	const hp = $derived(at?.hp ?? crew?.hp);
+	const maxHp = $derived(UNIT_TYPES.reduce((s, t) => s + (units[t] ?? 0) * UNITS[t].hp, 0));
 
 	let pick = $state<Units>({});
 	$effect(() => {
@@ -55,8 +57,14 @@
 		<div class="stats">
 			<span>{owner}</span>
 			<span>{num(stackSize(units))} units</span>
-			<span>{idle ? `🛡️ Defends ${metres(range)} around` : '🚶 On the move'}</span>
+			<span>{idle ? `🛡️ Defends ${metres(range)} around` : `🚶 On the move, fights within ${metres(range)}`}</span>
 		</div>
+		{#if hp != null && maxHp > 0}
+			<div class="health" title="Health">
+				<span>❤️ {num(hp)} / {num(maxHp)}</span>
+				<i style="width: {Math.round((100 * Math.min(hp, maxHp)) / maxHp)}%"></i>
+			</div>
+		{/if}
 		{#each types as t (t)}
 			{@const u = UNITS[t]}
 			<div class="unit">
@@ -78,6 +86,23 @@
 </Sheet>
 
 <style>
+	.health {
+		position: relative;
+		overflow: hidden;
+		border-radius: 8px;
+		background: rgba(255, 255, 255, 0.06);
+		padding: 6px 10px;
+		font-size: 13px;
+	}
+	.health span {
+		position: relative;
+		z-index: 1;
+	}
+	.health i {
+		position: absolute;
+		inset: 0 auto 0 0;
+		background: rgba(229, 72, 77, 0.35);
+	}
 	.unit {
 		display: flex;
 		align-items: center;

@@ -382,3 +382,61 @@ export const wallDetourM = (hps: number[]) => hps.reduce((m, hp) => m + RAID.wal
 
 /** How many units a player can have, made or in the making: 300 with a level 1 workbench, +100 per level. */
 export const unitCap = (workbenchLevel: number) => 200 + 100 * Math.max(1, workbenchLevel);
+
+// ---- Fights in the open -----------------------------------------------------------
+
+/**
+ * Units fight whatever hostile units they meet, anywhere on the map. Every round
+ * each group (a group in the open, on the move, or the units stationed at a
+ * building) hits its nearest hostile group in reach. Units at a building reach
+ * RAID.guardRadiusM and get their home bonus; everyone else reaches
+ * RAID.openRangeM. Two buildings' units never fight each other: someone has to
+ * walk up.
+ */
+export const CLASH = {
+	/** One exchange of blows this often. */
+	roundMs: 3_000,
+	/** Units at a building heal this share of their full health a minute. */
+	healPerMin: 0.02,
+	/** A player hears about a new fight with the same rival at most this often. */
+	alertEveryMs: 10 * 60_000
+} as const;
+
+/** How far a group's units reach: around their building, or around them in the open. */
+export const reachM = (atPost: boolean) => (atPost ? RAID.guardRadiusM : RAID.openRangeM);
+
+/** Two groups of different owners fight when one reaches the other; buildings' units never fight each other. */
+export const inContact = (aPost: boolean, bPost: boolean, metres: number) =>
+	!(aPost && bPost) && metres <= Math.max(reachM(aPost), reachM(bPost));
+
+/** A group's blow in one round: every unit's attack, with the home bonus at its own building. */
+export const groupAttack = (types: readonly string[], atPost: boolean) =>
+	Math.floor(types.reduce((s, t) => s + (isUnitType(t) ? UNITS[t].attack * (atPost ? UNITS[t].homeBonus : 1) : 0), 0));
+
+/**
+ * Deals `damage` to a group's units: front-line units first, the most hurt of
+ * them first, the leftover carrying on to the next. Returns the units that
+ * died and the new health of the one left hurt.
+ */
+export function takeHits<U extends { id: number; type: string; hp: number }>(units: readonly U[], damage: number) {
+	const order = [...units].sort(
+		(a, b) => Number(isUnitType(b.type) && UNITS[b.type].front) - Number(isUnitType(a.type) && UNITS[a.type].front) || a.hp - b.hp || a.id - b.id
+	);
+	const dead: number[] = [];
+	const hurt: { id: number; hp: number }[] = [];
+	let left = Math.max(0, Math.floor(damage));
+	for (const u of order) {
+		if (left <= 0) break;
+		if (left >= u.hp) {
+			left -= u.hp;
+			dead.push(u.id);
+		} else {
+			hurt.push({ id: u.id, hp: u.hp - left });
+			left = 0;
+		}
+	}
+	return { dead, hurt };
+}
+
+/** Health a unit at a building gets back in a minute. */
+export const healStep = (t: UnitType) => Math.max(1, Math.round(UNITS[t].hp * CLASH.healPerMin));

@@ -163,7 +163,7 @@ export async function assertPvp(userId: string) {
 type Place = { buildingId: number } | { crewId: number };
 const at = (w: Place) => ("buildingId" in w ? eq(unit.buildingId, w.buildingId) : eq(unit.crewId, w.crewId));
 
-const toStack = (rows: { type: string; count: number }[]): Stack => {
+export const toStack = (rows: { type: string; count: number }[]): Stack => {
   const s: Stack = {};
   for (const r of rows) if (r.count > 0 && r.type in UNITS) s[r.type as UnitType] = (s[r.type as UnitType] ?? 0) + r.count;
   return s;
@@ -746,7 +746,7 @@ async function standAt(tx: Tx, fx: Effects, c: { id: number; ownerId: string | n
 }
 
 /** Where a crew is right now, along its route. */
-function crewNow(c: { lat: number; lng: number; toLat: number | null; toLng: number | null; route: string | null; departsAt: Date | null; arrivesAt: Date | null }, now: number): Coords {
+export function crewNow(c: { lat: number; lng: number; toLat: number | null; toLng: number | null; route: string | null; departsAt: Date | null; arrivesAt: Date | null }, now: number): Coords {
   const start = c.departsAt?.getTime() ?? now;
   const end = c.arrivesAt?.getTime() ?? now;
   if (now <= start) return { lat: c.lat, lng: c.lng };
@@ -799,7 +799,7 @@ export async function recallCrew(tx: Tx, fx: Effects, playerId: string, id: numb
   return { recalled: true, home: false, crew: shown };
 }
 
-async function endCrew(tx: Tx, fx: Effects, c: { id: number; lat: number; lng: number; toLat: number | null; toLng: number | null; ownerId: string | null }) {
+export async function endCrew(tx: Tx, fx: Effects, c: { id: number; lat: number; lng: number; toLat: number | null; toLng: number | null; ownerId: string | null }) {
   await cancel(tx, crewKey(c.id));
   await cancel(tx, homeKey(c.id));
   await tx.delete(entity).where(eq(entity.id, c.id));
@@ -1039,7 +1039,7 @@ onJob("crewHome", async (tx, fx, { crewId }) => {
 
 // ---- Map and lists --------------------------------------------------------------------
 
-const crewCols = {
+export const crewCols = {
   id: entity.id,
   ownerId: entity.ownerId,
   mission: crew.mission,
@@ -1096,28 +1096,36 @@ export async function crewsInView(q: Q, viewerId: string, b: Bounds) {
     .leftJoin(player, eq(player.id, entity.ownerId))
     .where(and(eq(entity.kind, "crew"), or(and(gt(entity.arrivesAt, new Date()), routeInBox(b)), and(eq(crew.phase, "idle"), inBox(b)))))
     .limit(500);
-  const stacks = rows.length ? await unitCounts(q, inArray(unit.crewId, rows.map((r) => r.id))) : [];
+  const ids = rows.map((r) => r.id);
+  const [stacks, hps] = rows.length
+    ? await Promise.all([
+        unitCounts(q, inArray(unit.crewId, ids)),
+        q.select({ crewId: unit.crewId, hp: sql<number>`sum(${unit.hp})::int`.mapWith(Number) }).from(unit).where(inArray(unit.crewId, ids)).groupBy(unit.crewId),
+      ])
+    : [[], []];
+  const hpOf = new Map(hps.map((h) => [h.crewId, h.hp]));
   return rows.map((r) => {
     const units = toStack(stacks.filter((s) => s.crewId === r.id));
     const shown = publicCrew({ ...r, units });
     // Every unit is out on the map for all to see.
-    return { ...shown, nickname: r.nickname, mine: r.ownerId === viewerId };
+    return { ...shown, hp: hpOf.get(r.id) ?? 0, nickname: r.nickname, mine: r.ownerId === viewerId };
   });
 }
 
 /** Units stationed at buildings in the view, so they stand on the map around them. */
 export async function postsInView(q: Q, b: Bounds) {
   const rows = await q
-    .select({ buildingId: unit.buildingId, ownerId: unit.ownerId, lat: entity.lat, lng: entity.lng, type: unit.type, count: sql<number>`count(*)::int`.mapWith(Number) })
+    .select({ buildingId: unit.buildingId, ownerId: unit.ownerId, lat: entity.lat, lng: entity.lng, type: unit.type, count: sql<number>`count(*)::int`.mapWith(Number), hp: sql<number>`sum(${unit.hp})::int`.mapWith(Number) })
     .from(unit)
     .innerJoin(entity, eq(entity.id, unit.buildingId))
     .where(inBox(b))
     .groupBy(unit.buildingId, unit.ownerId, entity.lat, entity.lng, unit.type)
     .limit(2000);
-  const by = new Map<number, { buildingId: number; ownerId: string; lat: number; lng: number; units: Stack }>();
+  const by = new Map<number, { buildingId: number; ownerId: string; lat: number; lng: number; units: Stack; hp: number }>();
   for (const r of rows) {
-    const p = by.get(r.buildingId!) ?? { buildingId: r.buildingId!, ownerId: r.ownerId, lat: r.lat, lng: r.lng, units: {} };
+    const p = by.get(r.buildingId!) ?? { buildingId: r.buildingId!, ownerId: r.ownerId, lat: r.lat, lng: r.lng, units: {}, hp: 0 };
     if (r.type in UNITS) p.units[r.type as UnitType] = r.count;
+    p.hp += r.hp;
     by.set(r.buildingId!, p);
   }
   return [...by.values()];

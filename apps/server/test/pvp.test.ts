@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { and, eq } from "drizzle-orm";
-import { BOOSTER, cellCenter, unitCap, cellOf, cellsInRadius, config, RAID, UNITS, WALLS, craftSeconds, type Coords } from "@package/game";
+import { BOOSTER, CLASH, healStep, inContact, takeHits, cellCenter, unitCap, cellOf, cellsInRadius, config, RAID, UNITS, WALLS, craftSeconds, type Coords } from "@package/game";
 import { makeUser } from "./db";
 import { db } from "../src/db";
 import { booster, building, crew, entity, gameClock, inventoryItem, job, player, raid, seasonScore, unit } from "../src/db/schema";
@@ -35,6 +35,7 @@ import {
   upgradeWorkbench,
 } from "../src/game/pvp";
 import { getBuilding } from "../src/game/entities";
+import { clashRound, healPosts } from "../src/game/clash";
 import { leaderboard } from "../src/game/season";
 
 // Almaty: away from the other test files' players and buildings.
@@ -391,6 +392,57 @@ describe("pvp", () => {
     await addToBuilding(db, w.id, "wheat", 60);
     await addToBuilding(db, w.id, "gloves", 40);
     expect(await code(inTx((tx) => craftUnits(tx, a, w.id, "raider", 1)))).toBe("tooManyUnits");
+  });
+
+  test("units fight what they meet: a group in the open walks into a building's guards", async () => {
+    const a = await veteran(near(1.2));
+    const w = await workbenchAt(a, near(1.2));
+    await addUnits(db, a, { buildingId: w.id }, { guard: 5 });
+    const b = await veteran(near(1.23));
+    const wb = await workbenchAt(b, near(1.23));
+    await addUnits(db, b, { buildingId: wb.id }, { raider: 4 });
+    // Two buildings 3 km apart don't fight; b's raiders walk up to 100 m from a's workbench.
+    expect((await inTx((tx, fx) => clashRound(tx, fx))).size).toBe(0);
+    const g = await inTx((tx, fx) => moveOrder(tx, fx, b, { from: { buildingId: wb.id }, units: { raider: 4 }, to: near(1.2009) }));
+    await runJob(`crew:${g.crew.id}`);
+
+    // One round: 5 guards at home hit for 5 x 8 x 1.5 = 60 (two raiders dead), 4 raiders hit for 40 (one guard dead).
+    const fought = await inTx((tx, fx) => clashRound(tx, fx));
+    expect(fought.has(w.id)).toBe(true);
+    expect(await stackAt(db, { crewId: g.crew.id })).toEqual({ raider: 2 });
+    expect(await stackAt(db, { buildingId: w.id })).toEqual({ guard: 4 });
+    // Next rounds: 4 guards hit for 48 (one raider dead, the other at 12), then finish it;
+    // the raiders' 20 and 10 land on the same guard, the most hurt.
+    await inTx((tx, fx) => clashRound(tx, fx));
+    expect(await stackAt(db, { crewId: g.crew.id })).toEqual({ raider: 1 });
+    await inTx((tx, fx) => clashRound(tx, fx));
+    expect(await stackAt(db, { crewId: g.crew.id })).toEqual({});
+    expect((await db.select().from(entity).where(eq(entity.id, g.crew.id))).length).toBe(0);
+    const guards = await db.select().from(unit).where(eq(unit.buildingId, w.id));
+    expect(guards.map((u) => u.hp).sort((x, y) => x - y)).toEqual([10, 40, 40, 40]);
+
+    // Units at buildings heal a little every minute, not while their building fights.
+    await inTx((tx) => healPosts(tx, new Set([w.id])));
+    expect(Math.min(...(await db.select().from(unit).where(eq(unit.buildingId, w.id))).map((u) => u.hp))).toBe(10);
+    await inTx((tx) => healPosts(tx));
+    expect(Math.min(...(await db.select().from(unit).where(eq(unit.buildingId, w.id))).map((u) => u.hp))).toBe(10 + healStep("guard"));
+  });
+
+  test("fight rules: who's in reach, who takes the hits", () => {
+    expect(inContact(true, true, 10)).toBe(false);
+    expect(inContact(true, false, RAID.guardRadiusM)).toBe(true);
+    expect(inContact(false, false, RAID.openRangeM + 1)).toBe(false);
+    expect(CLASH.roundMs).toBeGreaterThan(0);
+    // Front line first (the breacher waits behind), the most hurt first, leftovers carry on.
+    const r = takeHits(
+      [
+        { id: 1, type: "breacher", hp: 5 },
+        { id: 2, type: "raider", hp: 30 },
+        { id: 3, type: "raider", hp: 12 },
+      ],
+      20,
+    );
+    expect(r).toEqual({ dead: [3], hurt: [{ id: 2, hp: 22 }] });
   });
 
   test("upkeep eats wheat; without it units desert", async () => {
