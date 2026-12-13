@@ -19,8 +19,10 @@
 		y: number;
 		w: number;
 		h: number;
-		/** A place on the map gets a circle; a button, a rounded box. */
+		/** A place on the map gets a circle; a button, a box with the button's own corners. */
 		round: boolean;
+		/** The target's corner radius in px, so the ring follows its shape. */
+		radius?: number;
 		/** Which way the finger points. */
 		dir: 'up' | 'down' | 'left' | 'right';
 		/** Off screen: the hand sits at the edge and moves the map there when tapped. */
@@ -74,6 +76,14 @@
 		return !!hit && (hit === el || el.contains(hit));
 	};
 
+	/** The element's top-left corner radius in px (a pill's 999px or 50% comes out as half its height). */
+	function cornerOf(el: Element, r: DOMRect) {
+		const v = getComputedStyle(el).borderTopLeftRadius;
+		const n = parseFloat(v) || 0;
+		const px = v.endsWith('%') ? (n / 100) * Math.min(r.width, r.height) : n;
+		return Math.min(px, r.height / 2, r.width / 2);
+	}
+
 	function find(targets: Target[]): Shown | null {
 		const W = innerWidth;
 		const H = innerHeight;
@@ -83,7 +93,7 @@
 				for (const el of document.querySelectorAll(`[data-tut="${t}"]`)) {
 					const r = el.getBoundingClientRect();
 					if (!r.width || !r.height || !onTop(el, r.left + r.width / 2, r.top + r.height / 2)) continue;
-					return { x: r.left, y: r.top, w: r.width, h: r.height, round: false, dir: dirFor(r.top + r.height / 2) };
+					return { x: r.left, y: r.top, w: r.width, h: r.height, round: false, radius: cornerOf(el, r), dir: dirFor(r.top + r.height / 2) };
 				}
 				continue;
 			}
@@ -120,7 +130,7 @@
 		let frame = 0;
 		const loop = () => {
 			const next = find(targets);
-			const k = next ? [next.x, next.y, next.w, next.h, next.dir].map((v) => (typeof v === 'number' ? Math.round(v) : v)).join() : '';
+			const k = next ? [next.x, next.y, next.w, next.h, next.radius ?? 0, next.dir].map((v) => (typeof v === 'number' ? Math.round(v) : v)).join() : '';
 			if (k !== key) {
 				key = k;
 				shown = next;
@@ -152,6 +162,7 @@
 			style:top="{shown.y - 4}px"
 			style:width="{shown.w + 8}px"
 			style:height="{shown.h + 8}px"
+			style:border-radius={shown.round ? undefined : `${(shown.radius ?? 0) + 4}px`}
 		></div>
 	{/if}
 	{#if shown.away}
@@ -171,7 +182,6 @@
 		pointer-events: none;
 		box-sizing: border-box;
 		border: 2px solid var(--c-amber);
-		border-radius: var(--r-md);
 		box-shadow:
 			0 0 0 2px rgba(0, 0, 0, 0.35),
 			0 0 18px var(--c-amber);
@@ -180,10 +190,13 @@
 	.ring.round {
 		border-radius: 50%;
 	}
+	/* Pulse the glow, not the size: scaling a wide button's ring pushed it far past the button's ends. */
 	@keyframes pulse {
 		50% {
-			transform: scale(1.08);
-			opacity: 0.65;
+			box-shadow:
+				0 0 0 2px rgba(0, 0, 0, 0.35),
+				0 0 30px 4px var(--c-amber);
+			opacity: 0.7;
 		}
 	}
 	.hand {
