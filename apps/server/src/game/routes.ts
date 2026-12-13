@@ -64,6 +64,8 @@ import {
   buildWorkbench,
   craftUnits,
   crewsInView,
+  moveOrder,
+  postsInView,
   defenseOf,
   getRaid,
   getWall,
@@ -324,14 +326,15 @@ export const gameRoutes = {
   "/api/map": {
     GET: read(async ({ user, query }) => {
       const b = bounds(query);
-      const [buildings, trucks, players, ruins, crews] = await Promise.all([
+      const [buildings, trucks, players, ruins, crews, posts] = await Promise.all([
         buildingsInView(db, b),
         trucksInView(db, b),
         playersInView(db, user.id, b),
         ruinsInView(db, b),
         crewsInView(db, user.id, b),
+        postsInView(db, b),
       ]);
-      return { buildings, trucks, players, ruins, crews };
+      return { buildings, trucks, players, ruins, crews, posts };
     }),
   },
 
@@ -565,6 +568,17 @@ export const gameRoutes = {
       const mission = b.mission === "move" ? "move" : b.mission === "attack" ? "attack" : fail("invalid_mission", 400);
       return sendCrew(tx, fx, user.id, { fromId: int(b.fromId, "fromId", 1), targetId: int(b.targetId, "targetId", 1), units: parseStack(b.units), mission });
     }, t("crew_sent", (b) => ({ mission: b.mission, units: b.units }))),
+  },
+  /** { from: { buildingId } | { crewId }, units, to: { buildingId } | { lat, lng } } */
+  "/api/units/move": {
+    POST: act(async ({ tx, fx, user, body }) => {
+      const b = await body();
+      const f = (b.from ?? {}) as Record<string, unknown>;
+      const from = f.crewId != null ? { crewId: int(f.crewId, "crewId", 1) } : { buildingId: int(f.buildingId, "buildingId", 1) };
+      const t = (b.to ?? {}) as Record<string, unknown>;
+      const to = t.buildingId != null ? { buildingId: int(t.buildingId, "buildingId", 1) } : { lat: num(t.lat, "lat", -90, 90), lng: num(t.lng, "lng", -180, 180) };
+      return moveOrder(tx, fx, user.id, { from, to, units: parseStack(b.units) });
+    }, t("units_moved", (b) => ({ units: b.units }))),
   },
   "/api/crews/:id/recall": { POST: act(({ tx, fx, user, id }) => recallCrew(tx, fx, user.id, id()), t("crew_recalled")) },
   "/api/raids/:id": { GET: read(({ user, id }) => getRaid(db, user.id, id())) },

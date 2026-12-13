@@ -2,7 +2,7 @@ import { areasForView, BOOSTER, BUBBLE_MS, itemByName, inPlayArea, type QuickLin
 import { supabase } from './auth';
 import { ApiError, get, post } from './api';
 import { errorText } from './errors';
-import type { Army, Building, Contract, Crew, Kind, Letter, MarketOrder, Me, OnlinePlayer, Ruin, Said, SatelliteNode, SupportMessage, Truck } from './types';
+import type { Army, Building, Contract, Crew, Kind, Letter, MarketOrder, Me, OnlinePlayer, Ruin, Said, SatelliteNode, SupportMessage, Truck, UnitPost } from './types';
 import { sfx, type Sound } from './sfx';
 import { setPlayer } from './analytics';
 
@@ -29,10 +29,15 @@ export type Panel =
 	| { kind: 'army' }
 	| { kind: 'crew'; targetId: number; fromId?: number; mission: 'attack' | 'move' }
 	| { kind: 'raid'; id: number }
+	| { kind: 'units'; post?: number; group?: number }
 	| { kind: 'ideas'; id?: number; tab?: 'top' | 'new' | 'planned' | 'done' | 'mine'; write?: boolean }
 	| { kind: 'support' };
 
 export type SendPoint = { id: number; lat: number; lng: number; name: string; role: 'from' | 'to' | 'option' };
+/** Units tapped on the map: drawn with their defense range. */
+export type UnitPick = { post?: number; group?: number };
+/** Choosing where units walk: the next map tap picks a spot or one of your buildings. */
+export type MovePick = { pick: (to: { buildingId: number } | { lat: number; lng: number }) => void };
 export type SendPick = { points: SendPoint[]; focus: { lat: number; lng: number }[]; pick: (id: number) => void };
 
 type Toast = { id: number; text: string; tone: 'info' | 'error' | 'good' };
@@ -44,6 +49,10 @@ class Game {
 	trucks = $state<Truck[]>([]);
 	/** Crews on the road in view (PvP): attack crews gearing up or driving, and units moving between buildings. */
 	crews = $state<Crew[]>([]);
+	/** Units stationed at buildings in view (PvP). */
+	posts = $state<UnitPost[]>([]);
+	unitPick = $state<UnitPick | null>(null);
+	movePick = $state<MovePick | null>(null);
 	/** Raids coming at my buildings: crew id -> arrival time, for the alarm pill. */
 	alarms = $state<{ crewId: number; raidId: number; targetId: number; attacker: string; size: number; arrivesAt: number }[]>([]);
 	players = $state<OnlinePlayer[]>([]);
@@ -349,11 +358,12 @@ class Game {
 		const ctl = (this.mapLoad = new AbortController());
 		try {
 			const q = new URLSearchParams(Object.entries(b).map(([k, v]) => [k, v.toFixed(5)]));
-			const data = await get<{ buildings: Building[]; trucks: Truck[]; players: OnlinePlayer[]; ruins?: Ruin[]; crews?: Crew[] }>(`/api/map?${q}`, ctl.signal);
+			const data = await get<{ buildings: Building[]; trucks: Truck[]; players: OnlinePlayer[]; ruins?: Ruin[]; crews?: Crew[]; posts?: UnitPost[] }>(`/api/map?${q}`, ctl.signal);
 			this.buildings = data.buildings;
 			this.ruins = data.ruins ?? [];
 			this.trucks = data.trucks;
 			this.crews = data.crews ?? [];
+			this.posts = data.posts ?? [];
 			this.players = data.players;
 			this.version++;
 		} catch (e) {

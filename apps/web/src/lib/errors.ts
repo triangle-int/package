@@ -51,6 +51,8 @@ const messages: Record<string, string> = {
 	ownBuilding: "You can't raid your own building.",
 	guardsDontRaid: "Guards defend; they can't go on raids.",
 	tooFarToRaid: 'Too far: raids reach 8 km from where the crew leaves.',
+	tooFarToMove: 'Too far: units walk up to 8 km in one go.',
+	tooManyUnits: 'You have as many units as you can keep. Upgrade the Workbench for more.',
 	buildingShielded: 'This building was raided recently and is shielded.',
 	playerHasNoPvp: "This player doesn't take part in raids.",
 	newPlayerProtected: 'This player is new and protected for now.',

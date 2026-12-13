@@ -27,6 +27,7 @@
 	import ArmySheet from './sheets/ArmySheet.svelte';
 	import CrewSheet from './sheets/CrewSheet.svelte';
 	import RaidSheet from './sheets/RaidSheet.svelte';
+	import UnitsSheet from './sheets/UnitsSheet.svelte';
 	import IdeasSheet from './sheets/IdeasSheet.svelte';
 	import SupportSheet from './sheets/SupportSheet.svelte';
 
@@ -81,6 +82,8 @@
 			<CrewSheet targetId={p.targetId} fromId={p.fromId} mission={p.mission} />
 		{:else if p.kind === 'raid'}
 			<RaidSheet id={p.id} />
+		{:else if p.kind === 'units'}
+			<UnitsSheet post={p.post} group={p.group} />
 		{:else if p.kind === 'ideas'}
 			<IdeasSheet id={p.id} tab={p.tab} write={p.write} />
 		{:else if p.kind === 'support'}

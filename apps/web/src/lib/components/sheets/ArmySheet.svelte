@@ -23,7 +23,7 @@
 		);
 		return () => ctl.abort();
 	});
-	const left = (iso: string) => Math.max(0, (new Date(iso).getTime() - game.now) / 1000);
+	const left = (iso: string | null) => (iso ? Math.max(0, (new Date(iso).getTime() - game.now) / 1000) : 0);
 	const POST = { workbench: '🛠️ Workbench', storage: '📦 Storage', business: '🏪 Business' } as Record<string, string>;
 	const STATUS: Record<RaidRow['status'], string> = {
 		coming: 'on the way',
@@ -53,10 +53,19 @@
 			<span>Raids left today <b>{army.raidsLeft}</b></span>
 			{#if army.protectedUntil}<span>🛡️ Protected {duration(left(army.protectedUntil))}</span>{/if}
 		</div>
-		{#if army.crews.length}
+		{#if army.crews.some((c) => c.phase === 'idle')}
+			<h4>In the open</h4>
+			{#each army.crews.filter((c) => c.phase === 'idle') as c (c.id)}
+				<button class="row" onclick={() => game.open({ kind: 'units', group: c.id })}>
+					<span class="info"><b>🧍 Standing guard</b><UnitChips units={c.units} /></span>
+					<small>{c.size}</small>
+				</button>
+			{/each}
+		{/if}
+		{#if army.crews.some((c) => c.phase !== 'idle')}
 			<h4>On the road</h4>
-			{#each army.crews as c (c.id)}
-				{@const gearing = c.mission === 'attack' && c.phase === 'outbound' && new Date(c.startedAt).getTime() > game.now}
+			{#each army.crews.filter((c) => c.phase !== 'idle') as c (c.id)}
+				{@const gearing = c.mission === 'attack' && c.phase === 'outbound' && new Date(c.startedAt ?? 0).getTime() > game.now}
 				<div class="row">
 					<span class="info">
 						<b>{c.phase === 'returning' ? '🏠 Coming home' : c.mission === 'attack' ? (gearing ? '🚨 Gearing up' : '⚔️ Raiding') : '🚶 Moving'}</b>
