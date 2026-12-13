@@ -1,5 +1,5 @@
-import { expect, test } from "bun:test";
-import { areaOf, areasForView, inPlayArea, isArea, MOSCOW, parsePlayAreas, truckFlies, truckRoute } from "@package/game";
+import { describe, expect, test } from "bun:test";
+import { areaOf, cellOf, cellsInRadius, cellOutlines, cellsAlong, wallDetourM, areasForView, inPlayArea, isArea, MOSCOW, parsePlayAreas, truckFlies, truckRoute } from "@package/game";
 
 test("a city-sized view maps to a few dozen live-update areas", () => {
   const view = { minLat: 42.82, minLng: 74.52, maxLat: 42.92, maxLng: 74.66 };
@@ -108,4 +108,24 @@ test("an order on its way loads, then drives, then flies", async () => {
 
 test("only planes fly straight over the city", () => {
   expect([0, 1, 2].map(truckFlies)).toEqual([false, false, true]);
+});
+
+describe("walls on the way", () => {
+  test("a wall's weight grows with its hit points", () => {
+    expect(wallDetourM([300])).toBe(1100);
+    expect(wallDetourM([2500])).toBe(5500);
+    expect(wallDetourM([300, 300])).toBe(2200);
+  });
+  test("every cell a long straight segment crosses is found", () => {
+    const a = { lat: 55.75, lng: 37.6 };
+    const b = { lat: 55.75, lng: 37.64 };
+    const cells = cellsAlong([[a.lng, a.lat], [b.lng, b.lat]]);
+    expect(cells[0]).toBe(cellOf(a));
+    expect(cells[cells.length - 1]).toBe(cellOf(b));
+    for (let i = 1; i < cells.length; i++) expect(cellsInRadius(cells[i - 1], 1)).toContain(cells[i]);
+  });
+  test("outlines of neighbouring cells merge into one shape", () => {
+    const c = cellOf({ lat: 55.75, lng: 37.6 });
+    expect(cellOutlines(cellsInRadius(c, 1)).length).toBe(1);
+  });
 });

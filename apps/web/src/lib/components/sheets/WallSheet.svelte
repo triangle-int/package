@@ -46,8 +46,8 @@
 		<div class="bar"><span style:width="{(hp / w.maxHp) * 100}%" class:low={hp < w.maxHp / 3}></span></div>
 		{#if mine}
 			<p class="muted">
-				Walls on cells next to each other link up. When your walls close a ring, everything of yours inside is protected: raiders must break through with Breachers.
-				{#if hp === 0}This one is broken, so the ring has a gap until you repair it.{/if}
+				Raider crews drive real roads and treat your walls as closed. If the road round them is not much longer, they take it. If it is too far, they drive through and must break every wall on their road with Breachers. Stronger walls make crews go further round.
+				{#if hp === 0}This one is broken, so crews drive through until you repair it.{/if}
 			</p>
 			<div class="row">
 				{#if w.repair.count > 0}

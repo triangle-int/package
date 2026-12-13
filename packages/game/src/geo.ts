@@ -1,5 +1,6 @@
-import { cellToLatLng, cellToParent, getResolution, gridDisk, isValidCell, latLngToCell, polygonToCells } from 'h3-js';
+import { cellsToMultiPolygon, cellToLatLng, cellToParent, getResolution, gridDisk, isValidCell, latLngToCell, polygonToCells } from 'h3-js';
 import { config } from './config';
+import type { Path } from './route';
 
 export type Coords = { lat: number; lng: number };
 
@@ -85,3 +86,23 @@ export function areasForView(b: { minLat: number; minLng: number; maxLat: number
 }
 export const isArea = (s: unknown): s is string =>
 	typeof s === 'string' && /^[0-9a-f]{15}$/.test(s) && isValidCell(s) && getResolution(s) === AREA_RES;
+
+/** Closed outlines ([lng, lat] rings) around a set of cells, neighbours merged into one shape. */
+export const cellOutlines = (cells: string[]): Path[] =>
+	cells.length ? cellsToMultiPolygon(cells, true).map((poly) => poly[0] as Path) : [];
+
+/** The cells a path passes through, in order, sampled every few metres so a segment can't skip one. */
+export function cellsAlong(path: Path, stepM = 20): string[] {
+	const out: string[] = [];
+	const add = (c: string) => out[out.length - 1] !== c && out.push(c);
+	for (let i = 0; i < path.length; i++) {
+		const [lng, lat] = path[i];
+		if (i > 0) {
+			const [plng, plat] = path[i - 1];
+			const n = Math.ceil(distance({ lat: plat, lng: plng }, { lat, lng }) / stepM);
+			for (let k = 1; k < n; k++) add(cellOf({ lat: plat + ((lat - plat) * k) / n, lng: plng + ((lng - plng) * k) / n }));
+		}
+		add(cellOf({ lat, lng }));
+	}
+	return out;
+}

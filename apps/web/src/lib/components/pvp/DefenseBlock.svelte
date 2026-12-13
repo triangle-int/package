@@ -30,7 +30,7 @@
 				<p class="alarm">🚨 Raid arrives in {duration(left(c.arrivesAt))}</p>
 			{/each}
 			<div class="line">
-				<span>{d.enclosed ? `🧱 Inside a ring of ${d.ring.length} walls` : '🧱 No ring of walls'}</span>
+				<span>{d.enclosed ? `🧱 Walled in (${d.ring.length} walls)` : '🧱 No walls around it'}</span>
 				{#if d.weakest}<small>weakest {num(d.weakest.hp)} HP</small>{/if}
 			</div>
 			<div class="line">
