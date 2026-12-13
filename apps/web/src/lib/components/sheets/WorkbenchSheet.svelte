@@ -39,7 +39,7 @@
 </script>
 
 {#snippet extra()}
-	{#if w}
+	{#if w?.mine}
 		<button class="secondary" onclick={() => game.open({ kind: 'army' })}>⚔️ All my units and raids</button>
 		<Demolish onConfirm={() => game.act(del(`/api/buildings/${id}`), 'Demolished').then((r) => r && game.close())} />
 	{/if}
@@ -51,6 +51,9 @@
 	{:else if !w}
 		<div class="stats"><span class="sk t">Level 1</span><span class="sk t">Units here 0</span></div>
 		{#each { length: 2 } as _, i (i)}<div class="unit sk"><span class="t">Raider</span></div>{/each}
+	{:else if !w.mine}
+		<div class="stats"><span>Level <b>{w.level}</b></span></div>
+		<p class="muted">Owned by {w.owner?.avatar ?? ''} {w.owner?.nickname ?? 'another player'}. They make raiders and guards here.</p>
 	{:else}
 		<div class="stats">
 			<span>Level <b>{w.level}</b>{w.level >= WORKBENCH.maxLevel ? ' (max)' : ''}</span>
