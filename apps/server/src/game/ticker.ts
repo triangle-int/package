@@ -1,6 +1,7 @@
 import { sql } from "drizzle-orm";
 import type { Tx } from "../db";
 import { gameClock } from "../db/schema";
+import { advanceClashes } from "./clash";
 import { advanceCrafts } from "./pvp";
 import { inTx, type Effects } from "./tx";
 
@@ -74,6 +75,7 @@ export async function tick(now = new Date()) {
 
 async function advance(tx: Tx, fx: Effects, dt: number, now: number) {
   await advanceCrafts(tx, fx, dt, now);
+  await advanceClashes(tx, fx, dt, now);
 }
 
 let timer: Timer | null = null;

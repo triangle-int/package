@@ -305,6 +305,7 @@
 			map.addSource('trucks', { type: 'geojson', data: empty });
 			map.addSource('crews', { type: 'geojson', data: empty });
 			map.addSource('units', { type: 'geojson', data: empty });
+			map.addSource('unit-hits', { type: 'geojson', data: empty });
 			map.addSource('unit-range', { type: 'geojson', data: empty });
 			map.addSource('walls', { type: 'geojson', data: empty });
 			map.addSource('players', { type: 'geojson', data: empty });
@@ -566,6 +567,15 @@
 			for (const t of UNIT_TYPES) emojiImage(`u:${t}`, UNITS[t].emoji);
 			map.addLayer({ id: 'unit-range-fill', type: 'fill', source: 'unit-range', paint: { 'fill-color': ['get', 'color'], 'fill-opacity': 0.12 } });
 			map.addLayer({ id: 'unit-range-line', type: 'line', source: 'unit-range', paint: { 'line-color': ['get', 'color'], 'line-width': 2, 'line-dasharray': [2, 1.5] } });
+			// Blows in a fight: a quick streak from each group to the one it hits.
+			map.addLayer({
+				id: 'unit-hits',
+				type: 'line',
+				source: 'unit-hits',
+				minzoom: 12,
+				layout: { 'line-cap': 'round' },
+				paint: { 'line-color': '#ff7a45', 'line-width': 3, 'line-opacity': ['get', 'o'] }
+			});
 			map.addLayer({
 				id: 'units',
 				type: 'symbol',
@@ -1324,9 +1334,30 @@
 		return { x: x * radius, y: y * radius };
 	}
 
+	/** A blow flies for this long, then fades. */
+	const HIT_MS = 500;
+	let hadHits = false;
+	function drawHits(now: number) {
+		const live = game.hits.filter((h) => now - h.at < HIT_MS * 2);
+		if (!live.length && !hadHits) return;
+		hadHits = live.length > 0;
+		source('unit-hits')?.setData(
+			fc(
+				live.map((h) => {
+					const k = Math.min(1, (now - h.at) / HIT_MS);
+					const a = Math.max(0, k - 0.35);
+					const at = (t: number) => [h.from.lng + (h.to.lng - h.from.lng) * t, h.from.lat + (h.to.lat - h.from.lat) * t];
+					const fade = now - h.at < HIT_MS ? 1 : 1 - (now - h.at - HIT_MS) / HIT_MS;
+					return { type: 'Feature', properties: { o: Math.max(0, fade) }, geometry: { type: 'LineString', coordinates: [at(a), at(k)] } };
+				})
+			)
+		);
+	}
+
 	let hadUnits = false;
 	function drawUnits(now: number) {
 		if (!ready) return;
+		drawHits(now);
 		const any = game.posts.length > 0 || game.crews.length > 0;
 		if (!any && !hadUnits) return;
 		hadUnits = any;

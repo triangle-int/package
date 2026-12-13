@@ -2,7 +2,7 @@ import { areasForView, BOOSTER, BUBBLE_MS, itemByName, inPlayArea, type QuickLin
 import { supabase } from './auth';
 import { ApiError, get, post } from './api';
 import { errorText } from './errors';
-import type { Army, Building, Contract, Crew, Kind, Letter, MarketOrder, Me, OnlinePlayer, Ruin, Said, SatelliteNode, SupportMessage, Truck, UnitPost } from './types';
+import type { Army, Building, Contract, Crew, Kind, Letter, MarketOrder, Me, OnlinePlayer, Ruin, Said, SatelliteNode, SupportMessage, Truck, UnitHit, UnitPost } from './types';
 import { sfx, type Sound } from './sfx';
 import { setPlayer } from './analytics';
 
@@ -51,6 +51,8 @@ class Game {
 	crews = $state<Crew[]>([]);
 	/** Units stationed at buildings in view (PvP). */
 	posts = $state<UnitPost[]>([]);
+	/** Blows of the last fight rounds, with when they landed, for the map's flashes. */
+	hits: (UnitHit & { at: number })[] = [];
 	unitPick = $state<UnitPick | null>(null);
 	movePick = $state<MovePick | null>(null);
 	/** Raids coming at my buildings: crew id -> arrival time, for the alarm pill. */
@@ -508,6 +510,19 @@ class Game {
 				const i = this.crews.findIndex((c) => c.id === data.id);
 				if (i >= 0) this.crews[i] = data;
 				else this.crews.push(data);
+				break;
+			}
+			case 'unitsHit': {
+				// A round of a fight: flash the blows, and update the buildings' units.
+				const now = Date.now();
+				this.hits = [...this.hits.filter((h) => now - h.at < 2000), ...(data.hits as UnitHit[]).map((h) => ({ ...h, at: now }))];
+				for (const p of data.posts as UnitPost[]) {
+					const i = this.posts.findIndex((x) => x.buildingId === p.buildingId);
+					const empty = !Object.values(p.units).some((n) => (n ?? 0) > 0);
+					if (empty) this.posts = this.posts.filter((x) => x.buildingId !== p.buildingId);
+					else if (i >= 0) this.posts[i] = p;
+					else this.posts.push(p);
+				}
 				break;
 			}
 			case 'crewGone':
