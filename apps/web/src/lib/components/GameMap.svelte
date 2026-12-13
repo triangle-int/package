@@ -215,6 +215,8 @@
 		// The map API needs a player; the menu's city tour runs before sign-in too.
 		if (!game.me) return;
 		if (!zoomedOut) game.loadMap(bounds()).catch((e) => game.fail(e));
+		// Players and trucks stay on the map however far out you go.
+		else game.loadMovers(bounds()).catch(() => {});
 		if (map.getZoom() < FAR_ZOOM) game.loadFar(bounds(), map.getZoom()).catch(() => {});
 	}
 

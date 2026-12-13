@@ -66,6 +66,10 @@ export const areaOf = (c: Coords) => cellToParent(cellOf(c), AREA_RES);
 
 /** Areas covering a map view, padded by one ring so edges aren't missed. Empty if the view is too large. */
 export function areasForView(b: { minLat: number; minLng: number; maxLat: number; maxLng: number }) {
+	// A rough size check first: listing the cells of a whole-world view would hang the page.
+	const kmLat = (b.maxLat - b.minLat) * 111;
+	const kmLng = (b.maxLng - b.minLng) * 111 * Math.cos((((b.minLat + b.maxLat) / 2) * Math.PI) / 180);
+	if (kmLat * kmLng > MAX_AREAS * 36 * 2) return [];
 	const ring = [
 		[b.minLat, b.minLng],
 		[b.minLat, b.maxLng],

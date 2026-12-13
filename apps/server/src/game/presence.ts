@@ -3,7 +3,7 @@ import { areaOf, decodePath, greatCircleLine, type Coords, type TravelMode } fro
 import { db, type Q } from "../db";
 import { entity, job, player } from "../db/schema";
 import { inBox, routeInBox, type Bounds } from "./entities";
-import { onlinePlayers, toAreaIds } from "./events";
+import { onlinePlayers, toAreaIds, toWorld } from "./events";
 
 /**
  * Other players on the map, live. A player shows while they have the game open:
@@ -74,6 +74,14 @@ export async function playersInView(q: Q, userId: string, b: Bounds) {
   );
 }
 
+/** Every online player but me, wherever they are (zoomed-out maps). Few enough to send them all. */
+export async function allPlayers(q: Q, userId: string) {
+  const online = onlinePlayers();
+  online.delete(userId);
+  if (online.size === 0) return [];
+  return spots(q, inArray(entity.ownerId, [...online]));
+}
+
 /** Every map area a player's spot or trip touches, so everyone watching any part of it hears. */
 function areasOf(s: PlayerSpot): Set<string> {
   const points: Coords[] = [{ lat: s.lat, lng: s.lng }];
@@ -102,6 +110,7 @@ export async function announce(userId: string) {
     if (!s) return;
     const now = areasOf(s);
     toAreaIds(new Set([...(lastAreas.get(userId) ?? []), ...now]), "playerMoved", s);
+    toWorld("playerMoved", s);
     lastAreas.set(userId, now);
   } catch (e) {
     console.error("[presence]", e);
@@ -120,6 +129,7 @@ export async function announceGone(userId: string) {
       areas = s ? areasOf(s) : new Set();
     }
     toAreaIds(areas, "playerLeft", { id: userId });
+    toWorld("playerLeft", { id: userId });
   } catch (e) {
     console.error("[presence]", e);
   }

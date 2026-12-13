@@ -338,6 +338,7 @@ class Game {
 		this.sendView();
 		// Only the latest view matters: drop a load that's still on its way.
 		this.mapLoad?.abort();
+		this.moversLoad?.abort();
 		const ctl = (this.mapLoad = new AbortController());
 		try {
 			const q = new URLSearchParams(Object.entries(b).map(([k, v]) => [k, v.toFixed(5)]));
@@ -351,6 +352,27 @@ class Game {
 		} catch (e) {
 			// Zoomed out too far: keep what we have.
 			if (!(e instanceof ApiError && (e.code === 'viewTooLarge' || e.code === 'aborted'))) throw e;
+		}
+	}
+
+	/**
+	 * Zoomed out too far for `loadMap`: still every player and truck on the move, so they
+	 * show at any zoom. Live updates come from the whole world then (see sendView).
+	 */
+	private moversLoad: AbortController | null = null;
+	async loadMovers(b: Bounds) {
+		this.bounds = b;
+		this.sendView();
+		this.mapLoad?.abort();
+		this.moversLoad?.abort();
+		const ctl = (this.moversLoad = new AbortController());
+		try {
+			const q = new URLSearchParams(Object.entries(b).map(([k, v]) => [k, v.toFixed(4)]));
+			const data = await get<{ trucks: Truck[]; players: OnlinePlayer[] }>(`/api/map/movers?${q}`, ctl.signal);
+			this.trucks = data.trucks;
+			this.players = data.players;
+		} catch (e) {
+			if (!(e instanceof ApiError && e.code === 'aborted')) throw e;
 		}
 	}
 
@@ -417,7 +439,9 @@ class Game {
 
 	private sendView() {
 		if (!this.bounds || this.socket?.readyState !== WebSocket.OPEN || !this.connected) return;
-		this.socket.send(JSON.stringify({ view: areasForView(this.bounds) }));
+		// Too many areas to watch one by one (zoomed far out): hear moves from the whole world.
+		const areas = areasForView(this.bounds);
+		this.socket.send(JSON.stringify({ view: areas.length ? areas : 'world' }));
 	}
 
 	private onEvent(channel: string, data: any) {
