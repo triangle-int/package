@@ -17,7 +17,7 @@ import { fail } from "../http";
 import { buildingCols, entityCols, getBuilding, pointAt, routeInBox, routeTo, selectBuildings, stationsAlong, type Bounds, type Building } from "./entities";
 import { roadRoute } from "./router";
 import { building } from "../db/schema";
-import { notify, toAreas } from "./events";
+import { notify, toAreas, toWorld } from "./events";
 import { refresh } from "./sync";
 import { tickUpgrader } from "./upgrader";
 import { collapseIfEmpty, tickCave } from "./caves";
@@ -106,6 +106,7 @@ export async function sendTruck(tx: Tx, fx: Effects, playerId: string, o: Order,
   await collapseIfEmpty(tx, fx, from);
   const t = publicTruck({ ...details, ownerId: p.id, lat: from.lat, lng: from.lng, toLat: to.lat, toLng: to.lng, route: road?.route ?? null, departsAt: now, arrivesAt });
   fx.push(() => toAreas([from, to], "truckCreated", t));
+  fx.push(() => toWorld("truckCreated", t));
   const { ownerId: _owner, ...shown } = t;
   fx.push(() => live.truck({ ...shown, count: o.count, startedAt: now.getTime(), arrivesAt: arrivesAt.getTime() }, p.nickname));
   return { truck: t, cost: route.cost, stations };
@@ -134,6 +135,7 @@ onJob("truckArrive", async (tx, fx, { truckId }) => {
   const [icon, name] = truckLabel(t.type);
   fx.push(() => notify(t.ownerId!, `${icon} The ${name} has arrived`, `The ${name} with ${t.count} ${emoji} in place`));
   fx.push(() => toAreas([t, { lat: t.toLat!, lng: t.toLng! }], "truckArrived", { id: t.id, ownerId: t.ownerId }));
+  fx.push(() => toWorld("truckArrived", { id: t.id, ownerId: t.ownerId }));
   fx.push(() => live.arrived(t.id));
 });
 

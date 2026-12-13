@@ -9,6 +9,10 @@ test("a city-sized view maps to a few dozen live-update areas", () => {
   expect(areas).toContain(areaOf({ lat: 42.87, lng: 74.6 }));
   expect(areas.every(isArea)).toBe(true);
   expect(areasForView({ minLat: 30, minLng: 60, maxLat: 50, maxLng: 90 })).toEqual([]);
+  // The whole world (zoomed all the way out) answers at once instead of listing millions of cells.
+  const t = performance.now();
+  expect(areasForView({ minLat: -85, minLng: -540, maxLat: 85, maxLng: 540 })).toEqual([]);
+  expect(performance.now() - t).toBeLessThan(50);
   expect(isArea("not-a-cell")).toBe(false);
 });
 

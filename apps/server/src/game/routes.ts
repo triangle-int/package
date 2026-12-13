@@ -51,7 +51,7 @@ import { inTx, type Effects } from "./tx";
 import { live } from "./live";
 import { ruinsInView } from "./ruins";
 import { farView } from "./far";
-import { announce, playersInView } from "./presence";
+import { allPlayers, announce, playersInView } from "./presence";
 import { capture } from "../analytics";
 import { blockedIds, isReason, playerCard, report, say, setBlock } from "./chat";
 import { contracts } from "./contracts";
@@ -292,6 +292,18 @@ export const gameRoutes = {
         crewsInView(db, user.id, b),
       ]);
       return { buildings, trucks, players, ruins, crews };
+    }),
+  },
+
+  // Zoomed out: the players and trucks on the move in a view of any size (all of them,
+  // so they stay on the map at every zoom).
+  "/api/map/movers": {
+    GET: read(async ({ user, query }) => {
+      const clamp = (name: string, lim: number) => Math.max(-lim, Math.min(lim, num(query.get(name), name)));
+      const b = { minLat: clamp("minLat", 90), minLng: clamp("minLng", 180), maxLat: clamp("maxLat", 90), maxLng: clamp("maxLng", 180) };
+      if (b.minLat > b.maxLat || b.minLng > b.maxLng) fail("invalid_bounds", 400);
+      const [trucks, players] = await Promise.all([trucksInView(db, b), allPlayers(db, user.id)]);
+      return { trucks, players };
     }),
   },
 

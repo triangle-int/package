@@ -7,7 +7,9 @@ import { areaOf, isArea, MAX_AREAS, type Coords } from "@package/game";
 // Live updates over /api/ws on the main port (Bun pub/sub). Topics:
 // - `user:<id>`: the player's own snapshot and notices;
 // - `area:<h3 res-6 cell>`: changes inside that part of the map. Clients send
-//   {"view": [cells]} whenever their screen moves (see areasForView).
+//   {"view": [cells]} whenever their screen moves (see areasForView);
+// - `world`: players and trucks moving anywhere, for a view too large for areas
+//   (zoomed far out). Clients send {"view": "world"} instead of cells.
 // One instance for now; a second one would need Redis (or Postgres) pub/sub to fan out.
 /** `away`: the app is in the background (tab hidden, Telegram Mini App minimized). */
 export type SocketData = { userId: string; areas?: Set<string>; away?: boolean };
@@ -64,10 +66,17 @@ export function toAreaIds(areas: Iterable<string>, channel: string, data: unknow
   for (const a of areas) send(`area:${a}`, channel, data);
 }
 
-/** Replaces a socket's area subscriptions with the cells it sent. */
+/** Players and trucks moving anywhere, for maps zoomed out too far to watch areas. */
+const WORLD_TOPIC = "world";
+export const toWorld = (channel: string, data: unknown) => send(WORLD_TOPIC, channel, data);
+
+/** Replaces a socket's area subscriptions with the cells it sent, or "world" for a zoomed-out map. */
 export function setView(ws: ServerWebSocket<SocketData>, cells: unknown) {
-  if (!Array.isArray(cells)) return;
-  const next = new Set(cells.slice(0, MAX_AREAS).filter(isArea));
+  const world = cells === "world";
+  if (!world && !Array.isArray(cells)) return;
+  if (world) ws.subscribe(WORLD_TOPIC);
+  else ws.unsubscribe(WORLD_TOPIC);
+  const next = new Set(world ? [] : (cells as unknown[]).slice(0, MAX_AREAS).filter(isArea));
   const prev = ws.data.areas ?? new Set<string>();
   for (const a of prev) if (!next.has(a)) ws.unsubscribe(`area:${a}`);
   for (const a of next) if (!prev.has(a)) ws.subscribe(`area:${a}`);
