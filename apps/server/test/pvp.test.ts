@@ -1,9 +1,9 @@
 import { describe, expect, test } from "bun:test";
 import { and, eq } from "drizzle-orm";
-import { cellCenter, cellOf, cellsInRadius, config, RAID, UNITS, WALLS, craftSeconds, type Coords } from "@package/game";
+import { BOOSTER, cellCenter, cellOf, cellsInRadius, config, RAID, UNITS, WALLS, craftSeconds, type Coords } from "@package/game";
 import { makeUser } from "./db";
 import { db } from "../src/db";
-import { building, crew, entity, inventoryItem, job, player, raid, seasonScore, unitStack } from "../src/db/schema";
+import { booster, building, crew, entity, inventoryItem, job, player, raid, seasonScore, unitStack } from "../src/db/schema";
 import { GameError } from "../src/http";
 import { createAccount, me, setLocation } from "../src/game/account";
 import { buildBusiness, buildStorage, buildingsInView, removeBuilding } from "../src/game/buildings";
@@ -102,6 +102,14 @@ describe("pvp", () => {
     expect(await code(inTx((tx) => craftUnits(tx, a, w.id, "breacher", 1)))).toBe("workbenchLevelTooLow");
     await runJob(`unitCraft:${c.id}`);
     expect(await stackAt(db, { buildingId: w.id })).toEqual({ raider: 2 });
+    // The production booster speeds up the workbench too.
+    await db.insert(booster).values({ playerId: a, type: BOOSTER.factoryProduction, endsAt: new Date(Date.now() + 3600_000) });
+    await addToBuilding(db, w.id, "wheat", 30);
+    await addToBuilding(db, w.id, "gloves", 20);
+    const fast = await inTx((tx) => craftUnits(tx, a, w.id, "raider", 1));
+    expect(fast.doneAt.getTime() - fast.startsAt.getTime()).toBe(Math.ceil(craftSeconds("raider") / config.boosterFactoryFactor) * 1000);
+    await runJob(`unitCraft:${fast.id}`);
+    await db.delete(booster).where(eq(booster.playerId, a));
     await inTx((tx, fx) => upgradeWorkbench(tx, fx, a, w.id));
     expect((await getWorkbench(db, a, w.id)).level).toBe(2);
     // Someone else's workbench shows whose it is, not what's in it.

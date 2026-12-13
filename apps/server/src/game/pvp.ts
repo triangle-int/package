@@ -274,7 +274,7 @@ export async function craftUnits(tx: Tx, playerId: string, id: number, type: Uni
   if (queue.length >= WORKBENCH.queue) fail("craftQueueFull");
   for (const r of def.recipe) await takeFromBuilding(tx, w.id, r.name, r.count * n);
   const start = Math.max(Date.now(), queue[0]?.doneAt.getTime() ?? 0);
-  const doneAt = new Date(start + craftSeconds(type) * n * 1000);
+  const doneAt = new Date(start + craftSeconds(type, await activeBoosters(tx, p.id)) * n * 1000);
   const [c] = await tx.insert(unitCraft).values({ workbenchId: w.id, ownerId: p.id, type, count: n, startsAt: new Date(start), doneAt }).returning();
   await schedule(tx, "unitCraft", craftKey(c.id), doneAt, { craftId: c.id });
   return c;
