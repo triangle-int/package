@@ -5,6 +5,7 @@
 	import { onMount } from 'svelte';
 	import { initTelegram, telegram } from '#lib/telegram.ts';
 	import { initAnalytics } from '#lib/analytics.ts';
+	import { initHorizontalScroll } from '#lib/hscroll.ts';
 	import type { LayoutProps } from './$types';
 	let { children }: LayoutProps = $props();
 
@@ -16,6 +17,8 @@
 			for (const t of ['gesturestart', 'gesturechange', 'gestureend']) document.removeEventListener(t, block);
 		};
 	});
+	// Mouse wheel and drag for horizontal pickers on desktop.
+	onMount(initHorizontalScroll);
 	onMount(() => {
 		(window as unknown as { __booted?: boolean }).__booted = true;
 		document.getElementById('boot-error')?.remove();

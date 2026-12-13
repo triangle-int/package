@@ -110,42 +110,21 @@
 	}
 
 	/**
-	 * Buildings without art, drawn from an emoji on a dark disc, the same size as the building art.
-	 * Ring: amber when it's yours, white otherwise; `dim` for a cave someone else holds.
-	 */
-	function discImage(name: string, char: string, mine: boolean, dim = false, px = 128) {
-		emojiMapImage(name, () => {
-			const c = document.createElement('canvas');
-			c.width = c.height = px;
-			const g = c.getContext('2d')!;
-			const r = px * 0.34;
-			g.beginPath();
-			g.arc(px / 2, px / 2, r, 0, Math.PI * 2);
-			g.fillStyle = 'rgba(12, 14, 22, 0.88)';
-			g.fill();
-			g.lineWidth = 5;
-			g.strokeStyle = mine ? 'rgba(255, 196, 107, 0.95)' : dim ? 'rgba(255, 255, 255, 0.25)' : 'rgba(255, 255, 255, 0.6)';
-			g.stroke();
-			g.globalAlpha = dim ? 0.6 : 1;
-			g.font = `${px * 0.4}px ${emojiFontStack}`;
-			g.textAlign = 'center';
-			g.textBaseline = 'middle';
-			g.fillText(char, px / 2, px / 2 + px * 0.02);
-			return g.getImageData(0, 0, px, px);
-		});
-	}
-
-	/**
 	 * Buildings without art drawn like the art: a big emoji standing on a coloured bar,
 	 * green when it's yours, red when it's someone else's, no bar when nobody owns it (a free cave).
 	 * Matches the 128 px building pictures: emoji in a 64 px box, bar at x 30-97, y 98-103.
 	 */
-	function buildingEmojiImage(name: string, char: string, side: 'mine' | 'theirs' | 'free') {
+	function buildingEmojiImage(name: string, char: string, side: 'mine' | 'theirs' | 'free', { dim = false, scale = 1 } = {}) {
 		emojiMapImage(name, () => {
 			const px = 128;
 			const c = document.createElement('canvas');
 			c.width = c.height = px;
 			const g = c.getContext('2d')!;
+			// `scale` shrinks the whole picture about its centre (wall segments are smaller); `dim` fades a broken wall.
+			g.translate(px / 2, px / 2);
+			g.scale(scale, scale);
+			g.translate(-px / 2, -px / 2);
+			g.globalAlpha = dim ? 0.45 : 1;
 			drawBuildingEmoji(g, char, side);
 			return g.getImageData(0, 0, px, px);
 		});
@@ -488,7 +467,7 @@
 					'icon-ignore-placement': true
 				}
 			});
-			// Links between touching wall segments of one owner: amber for yours, red for a rival's.
+			// Links between touching wall segments of one owner, coloured like the bars under them: green yours, red a rival's.
 			map.addLayer({
 				id: 'walls',
 				type: 'line',
@@ -496,7 +475,7 @@
 				minzoom: MIN_ZOOM - 0.4,
 				layout: { 'line-cap': 'round' },
 				paint: {
-					'line-color': ['case', ['get', 'mine'], '#ffc46b', '#ff6b6b'],
+					'line-color': ['case', ['get', 'mine'], 'rgb(151, 214, 70)', 'rgb(234, 65, 35)'],
 					'line-width': ['interpolate', ['linear'], ['zoom'], 14, 3, 18, 8],
 					'line-opacity': ['interpolate', ['linear'], ['zoom'], MIN_ZOOM - 0.4, 0, MIN_ZOOM + 0.2, 0.75]
 				}
@@ -851,8 +830,9 @@
 		// Gas stations and caves have no art: they're drawn from emoji.
 		const drawn = (b: Building) => b.kind === 'gas_station' || b.kind === 'cave' || b.kind === 'wall' || b.kind === 'workbench';
 		for (const { b, icon } of list) {
-			if (b.kind === 'wall') discImage(icon, '🧱', b.owner?.id === myId, (b.hp ?? 0) <= 0, 96);
-			if (b.kind === 'workbench') discImage(icon, '🛠️', b.owner?.id === myId);
+			if (b.kind === 'wall')
+				buildingEmojiImage(icon, '🧱', b.owner?.id === myId ? 'mine' : 'theirs', { dim: (b.hp ?? 0) <= 0, scale: 0.75 });
+			if (b.kind === 'workbench') buildingEmojiImage(icon, '🛠️', b.owner?.id === myId ? 'mine' : 'theirs');
 			if (b.kind === 'gas_station') buildingEmojiImage(icon, '⛽', b.owner?.id === myId ? 'mine' : 'theirs');
 			if (b.kind === 'cave') caveImage(icon, caveState(b), emoji(b.resource ?? ''));
 		}

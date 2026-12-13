@@ -165,7 +165,12 @@ async function lockOwn(tx: Tx, id: number, ownerId: string, kind: string) {
 
 export async function getWorkbench(q: Q, playerId: string, id: number) {
   const w = await getBuilding(q, id);
-  if (!w || w.kind !== "workbench" || w.ownerId !== playerId) fail("workbenchNotFound", 404);
+  if (!w || w.kind !== "workbench") fail("workbenchNotFound", 404);
+  // Someone else's: only whose it is and its level.
+  if (w!.ownerId !== playerId) {
+    const [owner] = await q.select(publicOwner).from(player).where(eq(player.id, w!.ownerId!));
+    return { ...w!, owner: owner ?? null, mine: false as const };
+  }
   const [stock, queue, units] = await Promise.all([
     buildingStock(q, [w!.id]),
     q.select().from(unitCraft).where(eq(unitCraft.workbenchId, w!.id)).orderBy(asc(unitCraft.doneAt)),
@@ -177,6 +182,7 @@ export async function getWorkbench(q: Q, playerId: string, id: number) {
     queue,
     units,
     upgradeCost: w!.level < WORKBENCH.maxLevel ? workbenchUpgradeCost(w!.level) : null,
+    mine: true as const,
   };
 }
 
@@ -272,7 +278,7 @@ export async function getWall(q: Q, id: number) {
 /**
  * What protects a building: the owner's ring around it (if their intact walls
  * shut it in), its weakest segment, and the units that defend it (stationed
- * anywhere inside the ring, or at the building itself when there's no ring).
+ * at any of the owner's posts within RAID.guardRadiusM, or anywhere inside the ring).
  */
 export async function compound(q: Q, b: Pick<Building, "id" | "cell" | "lat" | "lng" | "ownerId">) {
   const ownerId = b.ownerId!;
@@ -285,7 +291,12 @@ export async function compound(q: Q, b: Pick<Building, "id" | "cell" | "lat" | "
     .where(and(eq(entity.ownerId, ownerId), eq(entity.kind, "wall"), near(b, reach)));
   const intact = new Set(walls.filter((w) => (w.hp ?? 0) > 0).map((w) => w.cell));
   const region = enclosure(b.cell, intact);
-  let posts: number[] = [b.id];
+  // Units at the owner's posts nearby come to help, walls or not.
+  const nearby = await q
+    .select({ id: entity.id })
+    .from(entity)
+    .where(and(eq(entity.ownerId, ownerId), inArray(entity.kind, [...POSTS]), near(b, RAID.guardRadiusM)));
+  let posts: number[] = [b.id, ...nearby.map((r) => r.id).filter((id) => id !== b.id)];
   let ring: typeof walls = [];
   if (region) {
     const ringCells = new Set(ringOf(region, intact));
@@ -294,7 +305,7 @@ export async function compound(q: Q, b: Pick<Building, "id" | "cell" | "lat" | "
       .select({ id: entity.id })
       .from(entity)
       .where(and(eq(entity.ownerId, ownerId), inArray(entity.kind, [...POSTS]), inArray(entity.cell, region.map(h3ToBig))));
-    posts = [b.id, ...inside.map((r) => r.id).filter((id) => id !== b.id)];
+    posts = [...new Set([...posts, ...inside.map((r) => r.id)])];
   }
   const weakest = ring.reduce<(typeof walls)[number] | null>((m, w) => (!m || (w.hp ?? 0) < (m.hp ?? 0) ? w : m), null);
   const rows = await q.select({ buildingId: unitStack.buildingId, type: unitStack.type, count: unitStack.count }).from(unitStack).where(inArray(unitStack.buildingId, posts));
@@ -561,7 +572,7 @@ async function resolveRaid(
   const comp = await compound(tx, target);
   const f = fight(units, comp.garrison);
 
-  // Defenders' losses come off the target first, then the other posts inside the ring.
+  // Defenders' losses come off the target first, then the other posts that helped.
   const lost = { ...f.defendersLost };
   const order = [...comp.stacks].sort((a, b) => Number(b.buildingId === target.id) - Number(a.buildingId === target.id));
   for (const s of order) {

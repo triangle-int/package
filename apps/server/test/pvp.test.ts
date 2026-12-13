@@ -104,6 +104,10 @@ describe("pvp", () => {
     expect(await stackAt(db, { buildingId: w.id })).toEqual({ raider: 2 });
     await inTx((tx, fx) => upgradeWorkbench(tx, fx, a, w.id));
     expect((await getWorkbench(db, a, w.id)).level).toBe(2);
+    // Someone else's workbench shows whose it is, not what's in it.
+    const seen = await getWorkbench(db, await veteran(), w.id);
+    expect(seen.mine).toBe(false);
+    expect("stock" in seen).toBe(false);
     expect(await code(inTx((tx, fx) => upgradeWorkbench(tx, fx, a, w.id)))).toBe("maxLevelReached");
     // Units stationed: it can't be removed.
     expect(await code(inTx((tx, fx) => removeBuilding(tx, fx, a, w.id)))).toBe("unitsStationed");
@@ -258,6 +262,21 @@ describe("pvp", () => {
     await runJob(`crewHome:${sent.crew.id}`);
     const moneyAfter = (await db.select().from(player).where(eq(player.id, atk)))[0].money;
     expect(Number(moneyAfter - moneyBefore)).toBe(cash.home);
+  });
+
+  test("units at your buildings nearby help defend, walls or not", async () => {
+    const def = await veteran(near(0.93));
+    const s = await storageAt(def, near(0.93));
+    // About 220 m away: within RAID.guardRadiusM. About 1.1 km: too far to help.
+    const close = await workbenchAt(def, near(0.932));
+    await go(def, near(0.94));
+    const far = await inTx((tx, fx) => buildBusiness(tx, fx, def, near(0.94)));
+    await addUnits(db, def, { buildingId: close.id }, { guard: 5 });
+    await addUnits(db, def, { buildingId: far.id }, { guard: 7 });
+    const c = await compound(db, (await getBuilding(db, s.id))!);
+    expect(c.enclosed).toBe(false);
+    expect(c.garrison).toEqual({ guard: 5 });
+    expect((await defenseOf(db, def, s.id)).defenders).toBe(5);
   });
 
   test("protection, range and limits", async () => {
