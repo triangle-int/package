@@ -1,6 +1,6 @@
-import { and, inArray, sql } from "drizzle-orm";
+import { eq, inArray } from "drizzle-orm";
 import { db } from "../db";
-import { entity, STATIC_KINDS } from "../db/schema";
+import { building, entity, STATIC_KINDS } from "../db/schema";
 
 /**
  * The far view: every building on the map, at any zoom, like a city's lights seen from a plane.
@@ -13,6 +13,8 @@ import { entity, STATIC_KINDS } from "../db/schema";
  */
 
 type Row = { lat: number; lng: number; owner: string | null; market: boolean };
+/** A cave, kept apart from the dots: caves show one by one, with their good, at any zoom. */
+type CaveRow = { id: number; lat: number; lng: number; owner: string | null; resource: string };
 
 /** How long the in-memory copy may be old before the next request reloads it. */
 const TTL_MS = 15_000;
@@ -24,6 +26,7 @@ const MAX_DOTS = 15_000;
 const MAX_ROWS = 1_000_000;
 
 let rows: Row[] = [];
+let caves: CaveRow[] = [];
 let loadedAt = 0;
 let loading: Promise<Row[]> | null = null;
 
@@ -35,13 +38,15 @@ export function farChanged() {
 async function all(): Promise<Row[]> {
   if (Date.now() - loadedAt < TTL_MS) return rows;
   loading ??= db
-    .select({ lat: entity.lat, lng: entity.lng, owner: entity.ownerId, kind: entity.kind })
+    .select({ id: entity.id, lat: entity.lat, lng: entity.lng, owner: entity.ownerId, kind: entity.kind, resource: building.resource })
     .from(entity)
-    // Free caves are scenery, not anyone's building: they don't count in the far view.
-    .where(and(inArray(entity.kind, [...STATIC_KINDS]), sql`not (${entity.kind} = 'cave' and ${entity.ownerId} is null)`))
+    .leftJoin(building, eq(building.id, entity.id))
+    .where(inArray(entity.kind, [...STATIC_KINDS]))
     .limit(MAX_ROWS)
     .then((r) => {
-      rows = r.map((b) => ({ lat: b.lat, lng: b.lng, owner: b.owner, market: b.kind === "market" }));
+      const [c, b] = splitCaves(r);
+      rows = b.map((x) => ({ lat: x.lat, lng: x.lng, owner: x.owner, market: x.kind === "market" }));
+      caves = c;
       loadedAt = Date.now();
       return rows;
     })
@@ -49,9 +54,22 @@ async function all(): Promise<Row[]> {
   return loading;
 }
 
+/** Caves (all of them, free or held) go to their own list; they're not part of the dots. */
+export function splitCaves<T extends { id: number; lat: number; lng: number; owner: string | null; kind: string; resource: string | null }>(r: T[]) {
+  const c: CaveRow[] = [];
+  const b: T[] = [];
+  for (const x of r) {
+    if (x.kind !== "cave") b.push(x);
+    else if (x.resource) c.push({ id: x.id, lat: x.lat, lng: x.lng, owner: x.owner, resource: x.resource });
+  }
+  return [c, b] as const;
+}
+
 export type FarView = { minLat: number; minLng: number; maxLat: number; maxLng: number; zoom: number };
 /** [lng, lat, buildings, mine, markets] */
 export type FarDot = [number, number, number, number, number];
+/** [id, lng, lat, resource, 0 free / 1 mine / 2 someone else's] */
+export type FarCave = [number, number, number, string, 0 | 1 | 2];
 
 // Web Mercator, in pixels of a 512 px world at zoom 0 (MapLibre's tile size).
 const mx = (lng: number) => ((lng + 180) / 360) * 512;
@@ -86,6 +104,14 @@ export function farDots(list: Row[], v: FarView, me: string | null): FarDot[] {
   }
 }
 
+/** Pure part, for tests: every cave in the view, unmerged (there are only a few hundred). */
+export function farCaves(list: CaveRow[], v: FarView, me: string | null): FarCave[] {
+  return list
+    .filter((c) => c.lat >= v.minLat && c.lat <= v.maxLat && c.lng >= v.minLng && c.lng <= v.maxLng)
+    .map((c) => [c.id, round(c.lng), round(c.lat), c.resource, !c.owner ? 0 : c.owner === me ? 1 : 2]);
+}
+
 export async function farView(v: FarView, me: string | null) {
-  return { dots: farDots(await all(), v, me) };
+  const dots = farDots(await all(), v, me);
+  return { dots, caves: farCaves(caves, v, me) };
 }
