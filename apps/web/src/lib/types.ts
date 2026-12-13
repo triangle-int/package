@@ -386,7 +386,10 @@ export type Workbench = Building & {
 	mine: boolean;
 	owner?: Owner | null;
 	stock: Stack[];
-	queue: { id: number; type: string; count: number; startsAt: string; doneAt: string }[];
+	/** In queue order. The server tick makes units one by one; `nextAt` is the next one, `doneAt` the batch's last. */
+	queue: { id: number; type: string; count: number; nextAt: string; doneAt: string }[];
+	/** Above 1 while the factory production booster speeds up the queue. */
+	craftSpeed: number;
 	units: Units;
 	upgradeCost: number | null;
 };

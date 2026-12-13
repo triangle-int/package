@@ -1,5 +1,5 @@
 import { gridDisk, gridDistance } from 'h3-js';
-import { itemByName, resources } from './config';
+import { BOOSTER, config, itemByName, resources } from './config';
 import { soloSellPrice } from './rules';
 
 /**
@@ -128,6 +128,8 @@ export const tier1Equiv = (name: string, count: number) => count * 3 ** ((itemBy
 export const unitValue = (t: UnitType) => UNITS[t].recipe.reduce((s, r) => s + tier1Equiv(r.name, r.count), 0);
 /** Craft time: 1 minute per 25 tier 1 equivalents. */
 export const craftSeconds = (t: UnitType) => Math.round((unitValue(t) / 25) * 60);
+/** How much faster the workbench works under the factory production booster. */
+export const craftSpeed = (boosters: ReadonlySet<string>) => (boosters.has(BOOSTER.factoryProduction) ? config.boosterFactoryFactor : 1);
 
 /** Metres per second. Below a truck's 25 m/s so crews stay readable on the map. */
 export const SPEED = { foot: 5, vehicle: 15 } as const;

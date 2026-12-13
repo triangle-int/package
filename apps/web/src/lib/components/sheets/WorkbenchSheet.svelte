@@ -32,6 +32,8 @@
 	const canMake = (t: UnitType) => Math.min(...UNITS[t].recipe.map((r) => Math.floor(stock(r.name) / r.count)));
 	const n = (t: UnitType) => batch[t] ?? 1;
 
+	const left = (at: string) => duration(Math.max(0, (new Date(at).getTime() - game.now) / 1000));
+
 	async function craft(t: UnitType) {
 		const r = await game.act(post(`/api/workbench/${id}/craft`, { type: t, count: n(t) }), `${UNITS[t].emoji} ${n(t)} queued`, 'click');
 		if (r) game.version++;
@@ -91,9 +93,17 @@
 		{/each}
 		{#if w.queue.length}
 			<div class="queue">
-				{#each w.queue as q (q.id)}
-					<span>{UNITS[q.type as UnitType]?.emoji} {q.count} ready in {duration(Math.max(0, (new Date(q.doneAt).getTime() - game.now) / 1000))}</span>
+				{#each w.queue as q, i (q.id)}
+					<span>
+						{UNITS[q.type as UnitType]?.emoji} {q.count}
+						{#if i === 0}
+							next in {left(q.nextAt)}{q.count > 1 ? `, all in ${left(q.doneAt)}` : ''}
+						{:else}
+							all in {left(q.doneAt)}
+						{/if}
+					</span>
 				{/each}
+				{#if w.craftSpeed > 1}<span class="fast">⚡ x{w.craftSpeed} faster with your booster</span>{/if}
 			</div>
 		{/if}
 		<div class="row">
@@ -175,5 +185,8 @@
 		gap: 10px;
 		font-size: 13px;
 		color: var(--c-text-2);
+	}
+	.fast {
+		color: var(--c-good);
 	}
 </style>

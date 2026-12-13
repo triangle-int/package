@@ -15,6 +15,8 @@ import {
   cellsInRadius,
   config,
   craftSeconds,
+  craftSpeed,
+  BOOSTER,
   crewSeconds,
   decodePath,
   distance,
@@ -41,7 +43,7 @@ import {
   wallDetourM,
 } from "@package/game";
 import type { Q, Tx } from "../db";
-import { building, crew, entity, job, player, raid, unitCraft, unitStack } from "../db/schema";
+import { booster, building, crew, entity, job, player, raid, unitCraft, unitStack } from "../db/schema";
 import { fail } from "../http";
 import { place } from "./buildings";
 import { getBuilding, h3ToBig, near, pointAt, publicOwner, routeInBox, routeTo, selectBuildings, type Bounds, type Building } from "./entities";
@@ -66,7 +68,6 @@ import type { Effects } from "./tx";
  */
 
 const DAY_MS = 24 * 3600_000;
-const craftKey = (id: number) => `unitCraft:${id}`;
 const crewKey = (id: number) => `crew:${id}`;
 /** A separate key: the arrival job that schedules the way home is deleted when it finishes. */
 const homeKey = (id: number) => `crewHome:${id}`;
@@ -249,20 +250,26 @@ export async function getWorkbench(q: Q, playerId: string, id: number) {
   }
   const [stock, queue, units] = await Promise.all([
     buildingStock(q, [w!.id]),
-    q.select().from(unitCraft).where(eq(unitCraft.workbenchId, w!.id)).orderBy(asc(unitCraft.doneAt)),
+    q.select().from(unitCraft).where(eq(unitCraft.workbenchId, w!.id)).orderBy(asc(unitCraft.id)),
     stackAt(q, { buildingId: w!.id }),
   ]);
+  const speed = craftSpeed(await activeBoosters(q, playerId));
   return {
     ...w!,
     stock: stock.map(({ name, count }) => ({ name, count })),
-    queue,
+    queue: craftEtas(queue, speed, Date.now()).map(({ id, type, count, nextAt, doneAt }) => ({ id, type, count, nextAt, doneAt })),
+    craftSpeed: speed,
     units,
     upgradeCost: w!.level < WORKBENCH.maxLevel ? workbenchUpgradeCost(w!.level) : null,
     mine: true as const,
   };
 }
 
-/** Queues a batch of units: their goods come out of the workbench's stock now; they're done after the batches before. */
+/**
+ * Queues a batch of units: their goods come out of the workbench's stock now.
+ * The server tick makes them one by one after the batches before (see
+ * advanceCrafts), so the queue stands still while the server is down.
+ */
 export async function craftUnits(tx: Tx, playerId: string, id: number, type: UnitType, n: number) {
   await assertPvp(playerId);
   const p = await lockPlayer(tx, playerId);
@@ -270,25 +277,101 @@ export async function craftUnits(tx: Tx, playerId: string, id: number, type: Uni
   const def = UNITS[type];
   if (def.workbench > w.level) fail("workbenchLevelTooLow");
   if (n < 1 || n > WORKBENCH.maxBatch) fail("invalid_count", 400);
-  const queue = await tx.select().from(unitCraft).where(eq(unitCraft.workbenchId, w.id)).orderBy(desc(unitCraft.doneAt));
+  const queue = await tx.select().from(unitCraft).where(eq(unitCraft.workbenchId, w.id)).orderBy(asc(unitCraft.id));
   if (queue.length >= WORKBENCH.queue) fail("craftQueueFull");
   for (const r of def.recipe) await takeFromBuilding(tx, w.id, r.name, r.count * n);
-  const start = Math.max(Date.now(), queue[0]?.doneAt.getTime() ?? 0);
-  const doneAt = new Date(start + craftSeconds(type) * n * 1000);
-  const [c] = await tx.insert(unitCraft).values({ workbenchId: w.id, ownerId: p.id, type, count: n, startsAt: new Date(start), doneAt }).returning();
-  await schedule(tx, "unitCraft", craftKey(c.id), doneAt, { craftId: c.id });
+  const unitMs = craftSeconds(type) * 1000;
+  const speed = craftSpeed(await activeBoosters(tx, p.id));
+  const now = Date.now();
+  const start = Math.max(now, ...craftEtas(queue, speed, now).map((q) => q.doneAt.getTime()));
+  const doneAt = new Date(start + (unitMs * n) / speed);
+  const [c] = await tx
+    .insert(unitCraft)
+    .values({ workbenchId: w.id, ownerId: p.id, type, count: n, startsAt: new Date(start), doneAt, leftMs: unitMs })
+    .returning();
   return c;
 }
 
-onJob("unitCraft", async (tx, fx, { craftId }) => {
-  const [c] = await tx.delete(unitCraft).where(eq(unitCraft.id, craftId)).returning();
-  if (!c) return;
-  await addUnits(tx, c.ownerId, { buildingId: c.workbenchId }, { [c.type]: c.count });
-  const def = UNITS[c.type as UnitType];
-  fx.push(() => refresh(c.ownerId));
-  fx.push(() => toUser(c.ownerId, "unitsReady", { type: c.type, count: c.count }));
-  fx.push(() => notify(c.ownerId, `${def?.emoji ?? ""} ${c.count} ${def?.title ?? c.type}${c.count === 1 ? "" : "s"} ready`, "They wait at your workbench"));
-});
+type Craft = typeof unitCraft.$inferSelect;
+const unitMsOf = (type: string) => craftSeconds(type as UnitType) * 1000;
+
+/**
+ * Work left on a batch's current unit. Batches queued before the tick took over
+ * the workbench have no `leftMs` yet: it comes from their old `doneAt`.
+ */
+function leftOf(c: Craft, now: number) {
+  if (c.leftMs != null) return c.leftMs;
+  const unitMs = unitMsOf(c.type);
+  if (c.startsAt.getTime() >= now) return unitMs;
+  const rest = Math.max(0, c.doneAt.getTime() - now);
+  return Math.max(1, rest - (Math.ceil(rest / unitMs) - 1) * unitMs);
+}
+
+/** When each queued batch (in queue order) makes its next unit and its last one, at `speed`. */
+export function craftEtas(queue: Craft[], speed: number, now: number) {
+  let t = now;
+  return [...queue]
+    .sort((a, b) => a.id - b.id)
+    .map((c) => {
+      const left = leftOf(c, now);
+      const nextAt = new Date(t + left / speed);
+      t += (left + (c.count - 1) * unitMsOf(c.type)) / speed;
+      return { ...c, leftMs: left, nextAt, doneAt: new Date(t) };
+    });
+}
+
+/**
+ * One server tick of every workbench: `dtMs` of work (faster under the factory
+ * production booster) goes to the first batch in each queue, spilling into the
+ * next one. Each finished unit lands at the workbench straight away.
+ */
+export async function advanceCrafts(tx: Tx, fx: Effects, dtMs: number, now = Date.now()) {
+  if (dtMs <= 0) return;
+  const rows = await tx.select().from(unitCraft).orderBy(asc(unitCraft.workbenchId), asc(unitCraft.id)).for("update");
+  if (rows.length === 0) return;
+  const owners = [...new Set(rows.map((r) => r.ownerId))];
+  const boosted = await tx
+    .select({ playerId: booster.playerId })
+    .from(booster)
+    .where(and(inArray(booster.playerId, owners), eq(booster.type, BOOSTER.factoryProduction), gt(booster.endsAt, new Date(now))));
+  const fast = new Set(boosted.map((b) => b.playerId));
+  const byBench = new Map<number, Craft[]>();
+  for (const r of rows) byBench.set(r.workbenchId, [...(byBench.get(r.workbenchId) ?? []), r]);
+  for (const queue of byBench.values()) {
+    const ownerId = queue[0].ownerId;
+    const speed = fast.has(ownerId) ? craftSpeed(new Set([BOOSTER.factoryProduction])) : 1;
+    let budget = dtMs * speed;
+    for (const c of queue) {
+      if (budget <= 0) break;
+      const unitMs = unitMsOf(c.type);
+      let left = leftOf(c, now);
+      let made = 0;
+      while (budget > 0 && made < c.count) {
+        if (budget >= left) {
+          budget -= left;
+          made++;
+          left = unitMs;
+        } else {
+          left -= budget;
+          budget = 0;
+        }
+      }
+      const rest = c.count - made;
+      if (rest === 0) await tx.delete(unitCraft).where(eq(unitCraft.id, c.id));
+      else await tx.update(unitCraft).set({ count: rest, leftMs: Math.round(left) }).where(eq(unitCraft.id, c.id));
+      if (made === 0) continue;
+      await addUnits(tx, ownerId, { buildingId: c.workbenchId }, { [c.type]: made });
+      const def = UNITS[c.type as UnitType];
+      fx.push(() => refresh(ownerId));
+      fx.push(() => toUser(ownerId, "unitsReady", { type: c.type, count: made, left: rest, workbenchId: c.workbenchId }));
+      if (rest === 0)
+        fx.push(() => notify(ownerId, `${def?.emoji ?? ""} ${c.count} ${def?.title ?? c.type}${c.count === 1 ? "" : "s"} ready`, "They wait at your workbench"));
+    }
+  }
+}
+
+// Batches queued before the tick took over had a job each; the tick makes them now.
+onJob("unitCraft", async () => {});
 
 // ---- Walls ----------------------------------------------------------------------------
 

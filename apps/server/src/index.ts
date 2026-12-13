@@ -2,6 +2,7 @@ import { join, normalize } from "node:path";
 import { requireUser, verifyToken } from "./auth";
 import { attachServer, setAway, setView, socketClosed, socketOpened, type SocketData } from "./game/events";
 import { startWorker } from "./game/jobs";
+import { startTicker, tick } from "./game/ticker";
 import { announce, announceGone } from "./game/presence";
 import { playAreas } from "./game/area";
 import { gameRoutes } from "./game/routes";
@@ -154,6 +155,9 @@ const server = Bun.serve<SocketData | PendingSocket>({
 
 attachServer(server as any);
 if (process.env.JOBS !== "off") {
+  // First tick before any job runs: if the server was down, game timers move back by that long.
+  await tick().catch((e) => console.error("[tick] first tick failed", e));
+  startTicker();
   // Markets at their real places (markets.json); old markets' goods move to the nearest one.
   await inTx((tx) => seedMarkets(tx)).catch((e) => console.error("[markets] seeding failed", e));
   // Caves appear by themselves: keep the play area stocked.
