@@ -135,6 +135,36 @@
 		});
 	}
 
+	/**
+	 * Buildings without art drawn like the art: a big emoji standing on a coloured bar,
+	 * green when it's yours, red when it's someone else's, no bar when nobody owns it (a free cave).
+	 * Matches the 128 px building pictures: emoji in a 64 px box, bar at x 30-97, y 98-103.
+	 */
+	function buildingEmojiImage(name: string, char: string, side: 'mine' | 'theirs' | 'free') {
+		emojiMapImage(name, () => {
+			const px = 128;
+			const c = document.createElement('canvas');
+			c.width = c.height = px;
+			const g = c.getContext('2d')!;
+			g.textAlign = 'center';
+			g.textBaseline = 'alphabetic';
+			// Fit the glyph into the art's 64 px box and stand it on the bar, whatever the font.
+			g.font = `64px ${emojiFontStack}`;
+			let m = g.measureText(char);
+			const w = m.actualBoundingBoxLeft + m.actualBoundingBoxRight;
+			const h = m.actualBoundingBoxAscent + m.actualBoundingBoxDescent;
+			const size = w > 0 && h > 0 ? Math.round((64 * 64) / Math.max(w, h)) : 64;
+			g.font = `${size}px ${emojiFontStack}`;
+			m = g.measureText(char);
+			g.fillText(char, px / 2 + (m.actualBoundingBoxLeft - m.actualBoundingBoxRight) / 2, 96 - m.actualBoundingBoxDescent);
+			if (side !== 'free') {
+				g.fillStyle = side === 'mine' ? 'rgb(151, 214, 70)' : 'rgb(234, 65, 35)';
+				g.fillRect(30, 98, 68, 6);
+			}
+			return g.getImageData(0, 0, px, px);
+		});
+	}
+
 	/** A bare emoji, no frame or background: the resource a business needs for its next level, or a cave digs. */
 	function needImage(name: string, char: string, px = 104) {
 		emojiMapImage(
@@ -728,7 +758,7 @@
 		if (!ready) return;
 		const myId = game.me?.id;
 		const now = Date.now();
-		// Caves are a ⛏️ disc: free ones ringed white, yours amber, other players' dimmed.
+		// Caves are a ⛏️ on a bar like the building art: green yours, red someone else's, no bar when free.
 		const caveState = (b: Building) => (!b.owner ? 'free' : b.owner.id === myId ? 'mine' : 'taken');
 		const list = game.buildings.map((b) => ({
 			b,
@@ -773,8 +803,8 @@
 		for (const { b, icon } of list) {
 			if (b.kind === 'wall') discImage(icon, '🧱', b.owner?.id === myId, (b.hp ?? 0) <= 0, 96);
 			if (b.kind === 'workbench') discImage(icon, '🛠️', b.owner?.id === myId);
-			if (b.kind === 'gas_station') discImage(icon, '⛽', b.owner?.id === myId);
-			if (b.kind === 'cave') discImage(icon, '⛏️', caveState(b) === 'mine', caveState(b) === 'taken');
+			if (b.kind === 'gas_station') buildingEmojiImage(icon, '⛽', b.owner?.id === myId ? 'mine' : 'theirs');
+			if (b.kind === 'cave') buildingEmojiImage(icon, '⛏️', caveState(b) === 'mine' ? 'mine' : caveState(b) === 'taken' ? 'theirs' : 'free');
 		}
 		Promise.all(list.map(({ b, icon }) => (drawn(b) ? null : ensureImage(icon, buildingImage(icon.slice(2)))))).then(() =>
 			source('buildings')?.setData(
