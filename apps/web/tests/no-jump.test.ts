@@ -76,33 +76,32 @@ test.describe('sheets keep still while their data loads', () => {
 			await page.waitForTimeout(300);
 			slow = true;
 			step = 0;
-			// Every frame from the first one the sheet shows in: where its title bar is.
-			await page.evaluate(async (panel) => {
-				const w = window as unknown as { frames_: Frame[] };
+			const minFrames = 11;
+			const settled = await page.evaluate(async ({ panel, minFrames }) => {
+				const { game } = await import('/src/lib/game.svelte.ts');
 				// What changed size, to say why it moved: each block in the sheet's body and its height.
 				const describe = (s: Element) =>
 					[...s.querySelectorAll('.body > *, .card > *, .card .line > *')]
 						.map((e) => `${e.tagName.toLowerCase()}${e.className ? '.' + String(e.className).split(' ')[0] : ''}=${Math.round(e.getBoundingClientRect().height)}`)
 						.join(' ');
-				w.frames_ = [];
+				const frames: Frame[] = [];
 				const t0 = performance.now();
-				const tick = () => {
+				game.open(panel as never);
+				// Cover the whole loading window even on fast machines. Slow CI renderers
+				// may need longer to collect enough frames after the opening transition.
+				while (performance.now() - t0 < 15_000) {
+					await new Promise(requestAnimationFrame);
 					const s = document.querySelector('.vsheet');
 					const h = s?.querySelector('header, .float');
 					// Only once its opening animation (or vaul's slide-in transition) is over.
 					if (s && h && !s.getAnimations().some((a) => (a instanceof CSSAnimation || a instanceof CSSTransition) && a.playState === 'running'))
-						w.frames_.push({ t: performance.now() - t0, top: h.getBoundingClientRect().top, parts: describe(s) });
-					if (performance.now() - t0 < 3500) requestAnimationFrame(tick);
-				};
-				requestAnimationFrame(tick);
-				const { game } = await import('/src/lib/game.svelte.ts');
-				game.open(panel as never);
-			}, panel);
-			await page.waitForTimeout(3700);
+						frames.push({ t: performance.now() - t0, top: h.getBoundingClientRect().top, parts: describe(s) });
+					if (performance.now() - t0 >= 3500 && frames.length >= minFrames) break;
+				}
+				return frames;
+			}, { panel, minFrames });
 			slow = false;
-			const frames = await page.evaluate(() => (window as unknown as { frames_: Frame[] }).frames_);
-			const settled = frames;
-			expect(settled.length, 'the sheet never showed').toBeGreaterThan(10);
+			expect(settled.length, 'too few settled sheet frames within 15s').toBeGreaterThanOrEqual(minFrames);
 			const tops = settled.map((f) => Math.round(f.top));
 			const moves = settled
 				.map((f, i) => ({ f, prev: settled[i - 1] }))

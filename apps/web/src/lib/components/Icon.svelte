@@ -1,7 +1,7 @@
 <script lang="ts" module>
 	const emoji = {
 		locate: '📍',
-		coin: '🪙',
+		coin: '💰',
 		taxi: '🚕',
 		plane: '✈️',
 		walk: '🚶',
