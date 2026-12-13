@@ -25,6 +25,7 @@ import { ensureUpkeepJob } from "./game/pvp";
 import { seedMarkets } from "./game/markets";
 import { topUpCaves } from "./game/caves";
 import { inTx } from "./game/tx";
+import { publicIdeas } from "./game/feedback";
 
 const port = Number(process.env.PORT ?? 3000);
 const webRoot = process.env.WEB_ROOT ?? join(import.meta.dir, "../../web/build");
@@ -95,6 +96,14 @@ const server = Bun.serve<SocketData | PendingSocket>({
     "/api/public/veterans": async () => {
       try {
         return new Response(JSON.stringify(await veterans(db)), { headers: { ...publicHeaders, "Cache-Control": "public, max-age=300" } });
+      } catch (e) {
+        return errorResponse(e);
+      }
+    },
+    // The landing site's "players asked for" list.
+    "/api/public/ideas": async () => {
+      try {
+        return new Response(JSON.stringify(await publicIdeas(db)), { headers: { ...publicHeaders, "Cache-Control": "public, max-age=60" } });
       } catch (e) {
         return errorResponse(e);
       }

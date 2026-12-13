@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
-	import { itemByName } from '@package/game';
+	import { IDEA_STATUS_LABEL, itemByName, type IdeaStatus } from '@package/game';
 	import LiveMap, { type Focus } from '#lib/LiveMap.svelte';
 	import { i18n } from '#lib/i18n.svelte.ts';
 	import { live, type FeedItem } from '#lib/live.svelte.ts';
@@ -18,6 +18,8 @@
 	type Founder = { rank: number; nickname: string; avatar: string | null; businesses: number; bestLevel: number };
 	let founders = $state<Founder[]>([]);
 	let veterans = $state<string[]>([]);
+	type PublicIdea = { id: number; title: string; status: IdeaStatus; votes: number; comments: number; nickname: string };
+	let ideas = $state<{ ideas: PublicIdea[]; done: number }>({ ideas: [], done: 0 });
 
 	// Prerendered before the release, so the HTML starts in announcement mode.
 	const released = $derived(now >= RELEASE_AT);
@@ -39,6 +41,11 @@
 		fetch('/api/public/veterans')
 			.then((r) => (r.ok ? r.json() : []))
 			.then((v: string[]) => (veterans = v))
+			.catch(() => {});
+		// Players' top ideas; the section stays hidden until there are some.
+		fetch('/api/public/ideas')
+			.then((r) => (r.ok ? r.json() : null))
+			.then((d) => d && (ideas = d))
 			.catch(() => {});
 		// Every second while counting down, then only for the feed's "5m ago".
 		const tick = setInterval(() => (now = Date.now()), 1000);
@@ -274,6 +281,32 @@
 			<p class="veterans">
 				{#each veterans as name (name)}<span>{name}</span>{/each}
 			</p>
+		{/if}
+	</section>
+{/if}
+
+{#if ideas.ideas.length}
+	<section class="ideas">
+		<h2>{t.ideasTitle}</h2>
+		<p class="founders-lead">{t.ideasLead}</p>
+		<ol>
+			{#each ideas.ideas as idea (idea.id)}
+				{@const st = IDEA_STATUS_LABEL[idea.status]}
+				<li class="glass">
+					<span class="votes"><span class="emoji">👍</span><b>{num(idea.votes)}</b></span>
+					<div>
+						<b>{idea.title}</b>
+						<small>
+							{#if idea.status !== 'open'}<span class="status"><span class="emoji">{st.emoji}</span> {st[i18n.lang]}</span>{/if}
+							{idea.nickname}
+						</small>
+					</div>
+				</li>
+			{/each}
+		</ol>
+		{#if ideas.done}<p class="ideas-done"><span class="emoji">✅</span> {t.ideasDone(num(ideas.done))}</p>{/if}
+		{#if released}
+			<div class="actions center"><a class="btn glass-btn" href={PLAY_URL}><span class="emoji">💡</span> {t.ideasVote}</a></div>
 		{/if}
 	</section>
 {/if}
@@ -845,6 +878,53 @@
 		background: var(--chrome);
 		color: var(--c-on-chrome);
 		font-weight: 800;
+	}
+	.ideas ol {
+		display: grid;
+		grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+		gap: 10px;
+		list-style: none;
+		margin: 0 0 16px;
+		padding: 0;
+	}
+	.ideas li {
+		display: flex;
+		align-items: center;
+		gap: 14px;
+		padding: 12px 14px;
+		min-width: 0;
+	}
+	.ideas li div {
+		display: flex;
+		flex-direction: column;
+		gap: 2px;
+		min-width: 0;
+	}
+	.ideas li b {
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+	}
+	.ideas small {
+		color: var(--c-text-2);
+		font-size: 12px;
+	}
+	.ideas .status {
+		margin-right: 8px;
+		color: var(--c-amber, #ffc46b);
+	}
+	.votes {
+		flex: none;
+		display: flex;
+		flex-direction: column;
+		align-items: center;
+		width: 44px;
+		font-variant-numeric: tabular-nums;
+	}
+	.ideas-done {
+		color: var(--c-text-2);
+		font-size: var(--t-sm);
+		margin: 0 0 16px;
 	}
 	.cta {
 		text-align: center;

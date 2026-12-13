@@ -57,6 +57,7 @@ import { blockedIds, isReason, playerCard, report, say, setBlock } from "./chat"
 import { contracts } from "./contracts";
 import { leaderboard } from "./season";
 import { answerOffer, letterbox, letters, sendLetter } from "./letters";
+import { commentIdea, createIdea, getIdea, isIdeaTab, listIdeas, sendSupport, supportThread, supportUnread, voteIdea } from "./feedback";
 import {
   army,
   buildWall,
@@ -235,6 +236,45 @@ export const gameRoutes = {
       t("player_reported", (b) => ({ reason: b.reason })),
     ),
   },
+  // ---- Ideas board and support chat (feedback.ts; the team answers in Telegram)
+  /** ?tab=top|new|planned|done|mine, or ?q=words for similar ideas while writing one. */
+  "/api/ideas": {
+    GET: read(({ user, query }) => {
+      const tab = query.get("tab") ?? "top";
+      const q = query.get("q")?.slice(0, 80);
+      return listIdeas(db, user.id, isIdeaTab(tab) ? tab : "top", q || undefined, q ? 5 : 50);
+    }),
+    POST: act(async ({ tx, fx, user, body }) => {
+      const b = await body();
+      return createIdea(tx, fx, user.id, b.title, b.body);
+    }, t("idea_posted")),
+  },
+  "/api/ideas/:id": { GET: read(({ user, id }) => getIdea(db, user.id, id())) },
+  /** { on: boolean } */
+  "/api/ideas/:id/vote": {
+    POST: act(async ({ tx, user, id, body }) => voteIdea(tx, user.id, id(), bool((await body()).on, "on")), t("idea_voted", (b) => ({ on: b.on }))),
+  },
+  "/api/ideas/:id/comments": {
+    POST: act(async ({ tx, user, id, body }) => commentIdea(tx, user.id, id(), (await body()).text), t("idea_commented")),
+  },
+  "/api/support": {
+    GET: read(({ user }) => supportThread(user.id)),
+    // Not an `act`: banned players can still write to support.
+    POST: async (req: Request): Promise<Response> => {
+      try {
+        const user = await requireUser(req);
+        if (!user) return json({ error: "unauthorized" }, 401);
+        const b = await body(req);
+        const out = await sendSupport(user.id, b.text, b.context);
+        capture(user.id, "support_sent", {});
+        return json(out);
+      } catch (e) {
+        return errorResponse(e);
+      }
+    },
+  },
+  "/api/support/unread": { GET: read(async ({ user }) => ({ unread: await supportUnread(db, user.id) })) },
+
   // Letters: private messages that fly across the map.
   "/api/letters": { GET: read(({ user }) => letterbox(db, user.id)) },
   "/api/letters/:pid": {

@@ -11,3 +11,4 @@ export * from './contracts';
 export * from './gas';
 export * from './caves';
 export * from './raid';
+export * from './feedback';

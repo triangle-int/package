@@ -27,6 +27,8 @@
 	import ArmySheet from './sheets/ArmySheet.svelte';
 	import CrewSheet from './sheets/CrewSheet.svelte';
 	import RaidSheet from './sheets/RaidSheet.svelte';
+	import IdeasSheet from './sheets/IdeasSheet.svelte';
+	import SupportSheet from './sheets/SupportSheet.svelte';
 
 	const p = $derived(game.panel);
 </script>
@@ -79,6 +81,10 @@
 			<CrewSheet targetId={p.targetId} fromId={p.fromId} mission={p.mission} />
 		{:else if p.kind === 'raid'}
 			<RaidSheet id={p.id} />
+		{:else if p.kind === 'ideas'}
+			<IdeasSheet id={p.id} tab={p.tab} write={p.write} />
+		{:else if p.kind === 'support'}
+			<SupportSheet />
 		{/if}
 	{/key}
 {/if}

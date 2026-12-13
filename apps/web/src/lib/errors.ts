@@ -3,6 +3,10 @@ import { BIDS, PLANE } from '@package/game';
 // Server error codes (kept from the original game) to readable messages.
 const messages: Record<string, string> = {
 	unauthorized: 'Please sign in again.',
+	ideaNotFound: 'That idea is gone.',
+	ideaTooShort: 'Give your idea a title of a few words.',
+	ideaLevel: 'You can post ideas and comments from level 3. Voting is open now.',
+	tooManyIdeas: "That's 3 ideas today. Come back tomorrow, or vote for others.",
 	noAccount: 'Create your player first.',
 	banned: 'This account is banned.',
 	notEnoughMoney: 'Not enough money.',

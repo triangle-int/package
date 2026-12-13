@@ -45,7 +45,7 @@ export async function setupBot() {
     await callBot("setWebhook", {
       url: `${publicApiUrl}/api/telegram/webhook`,
       secret_token: webhookSecret,
-      allowed_updates: ["message", "pre_checkout_query"],
+      allowed_updates: ["message", "pre_checkout_query", "callback_query"],
     });
     const me = await callBot<{ username?: string }>("getMe");
     if (me.username) mainAppLink = `https://t.me/${me.username}?startapp`;

@@ -34,7 +34,7 @@
 	const isOn = (t: Tab) => (t.hub ? activeHub === t.hub : active === t.kind);
 	// The tutorial points at a sheet; light up the dock tab that leads to it.
 	const isHint = (t: Tab) => !!tutorial.hint && !isOn(t) && (t.hub ? hubOf(tutorial.hint) === t.hub : tutorial.hint === t.kind);
-	const badge = (t: Tab) => (t.hub === 'market' ? game.contracts.length : t.hub === 'social' ? game.unread : 0);
+	const badge = (t: Tab) => (t.hub === 'market' ? game.contracts.length : t.hub === 'social' ? game.unread + game.supportUnread : 0);
 
 	function openTab(t: Tab) {
 		// Tapping the tab of the hub you're in closes it, like the other tabs toggle their sheet.

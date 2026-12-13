@@ -414,3 +414,21 @@ export type RaidReplay = {
 		stolen: number;
 	} | null;
 };
+
+/** The ideas board (server: game/feedback.ts). */
+export type Idea = {
+	id: number;
+	title: string;
+	body: string;
+	status: import('@package/game').IdeaStatus;
+	/** The team's latest answer. */
+	reply: string | null;
+	votes: number;
+	comments: number;
+	voted: boolean;
+	mine: boolean;
+	author: { id: string; nickname: string; avatar: string };
+	createdAt: number;
+};
+export type IdeaComment = { id: number; text: string; team: boolean; author: { id: string; nickname: string; avatar: string } | null; mine: boolean; createdAt: number };
+export type SupportMessage = { id: number; text: string; team: boolean; createdAt: number };
