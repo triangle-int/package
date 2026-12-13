@@ -583,16 +583,10 @@
 				minzoom: 13,
 				layout: {
 					'icon-image': ['concat', 'u:', ['get', 'type']],
-					'icon-size': ['interpolate', ['linear'], ['zoom'], 13, 0.3, 16, 0.45, 19, 0.65],
+					'icon-size': ['interpolate', ['linear'], ['zoom'], 13, 0.4, 16, 0.65, 19, 0.9],
 					'icon-allow-overlap': true,
-					'icon-ignore-placement': true,
-					'text-field': ['get', 'more'],
-					'text-font': ['Noto Sans Bold'],
-					'text-size': 11,
-					'text-offset': [0, 1.2],
-					'text-allow-overlap': true
-				},
-				paint: { 'text-color': '#f0f0f0', 'text-halo-color': 'rgba(0, 0, 0, 0.85)', 'text-halo-width': 1.4 }
+					'icon-ignore-placement': true
+				}
 			});
 			// The Send sheet's choices: a ring under every building it can pick, and the chosen
 			// start and end in amber with a dashed line between them.
@@ -1321,8 +1315,8 @@
 		return { lng: c.from.lng + (c.to.lng - c.from.lng) * k, lat: c.from.lat + (c.to.lat - c.from.lat) * k };
 	}
 
-	/** Most figures drawn per group; the rest show as a +N under the last one. */
-	const FIGURES = 16;
+	/** Golden angle: figures laid out like sunflower seeds, evenly filling a disc however many there are. */
+	const GOLDEN = Math.PI * (3 - Math.sqrt(5));
 	/** A slow random walk around a spot, the same on every phone for the same unit. */
 	function wander(seed: number, now: number, radius: number) {
 		const t = now / 1000;
@@ -1362,24 +1356,24 @@
 		if (!any && !hadUnits) return;
 		hadUnits = any;
 		const out: Feature[] = [];
-		const place = (at: { lat: number; lng: number }, units: Partial<Record<string, number>>, props: Record<string, unknown>, id: number, ring: number, roam: number) => {
+		// Every unit is drawn: a sunflower of figures starting `inner` metres out, about
+		// `gap` metres apart, each wandering a little around its own spot.
+		const place = (at: { lat: number; lng: number }, units: Partial<Record<string, number>>, props: Record<string, unknown>, id: number, inner: number, gap: number, roam: number) => {
 			const list = UNIT_TYPES.flatMap((t) => Array.from({ length: units[t] ?? 0 }, () => t));
-			const shown = list.slice(0, FIGURES);
 			const cosLat = Math.cos((at.lat * Math.PI) / 180);
-			shown.forEach((type, i) => {
-				const seed = id * 31 + i;
-				const angle = (i / Math.max(1, shown.length)) * Math.PI * 2 + id;
-				const w = wander(seed, now, roam);
-				const dx = Math.cos(angle) * ring + w.x;
-				const dy = Math.sin(angle) * ring + w.y;
-				const more = i === shown.length - 1 && list.length > shown.length ? `+${list.length - shown.length}` : '';
-				out.push(pt(at.lng + dx / (111_320 * cosLat), at.lat + dy / 111_320, { ...props, type, more }));
+			list.forEach((type, i) => {
+				const r = Math.sqrt(inner * inner + ((i + 0.5) * gap * gap) / Math.PI * 1.1);
+				const angle = i * GOLDEN + id;
+				const w = wander(id * 31 + i, now, roam);
+				const dx = Math.cos(angle) * r + w.x;
+				const dy = Math.sin(angle) * r + w.y;
+				out.push(pt(at.lng + dx / (111_320 * cosLat), at.lat + dy / 111_320, { ...props, type }));
 			});
 		};
-		// Around a building: on a ring just outside it, wandering a little.
-		for (const p of game.posts) place(p, p.units, { post: p.buildingId }, p.buildingId, 40, 10);
-		// In the open: wandering up to 30 m around their spot. On the move: bunched up.
-		for (const c of game.crews) place(crewAt(c, now), c.units, { group: c.id }, c.id, c.phase === 'idle' ? 8 : 4, c.phase === 'idle' ? 22 : 2);
+		// Around a building: just outside it, wandering a little.
+		for (const p of game.posts) place(p, p.units, { post: p.buildingId }, p.buildingId, 40, 22, 4);
+		// In the open: around their spot. On the move: bunched up.
+		for (const c of game.crews) place(crewAt(c, now), c.units, { group: c.id }, c.id, 0, c.phase === 'idle' ? 22 : 10, c.phase === 'idle' ? 5 : 1);
 		source('units')?.setData(fc(out));
 	}
 
