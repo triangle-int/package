@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { and, eq, inArray, sql } from "drizzle-orm";
-import { cellCenter, cellOf, cellsInRadius, config, decodePath, distance, encodePath, CAVE, pathLength, upgraderUpgradeResources, UPGRADE_RATIO, PLANE, resourcesOfLevel, type Path } from "@package/game";
+import { businessBuildCost, cellCenter, cellOf, cellsInRadius, config, decodePath, distance, encodePath, CAVE, pathLength, upgraderUpgradeResources, UPGRADE_RATIO, PLANE, resourcesOfLevel, type Path } from "@package/game";
 import { makeUser } from "./db";
 import { db } from "../src/db";
 import { bid, building, entity, inventoryItem, job, player, trade, truck } from "../src/db/schema";
@@ -137,7 +137,8 @@ describe("buildings", () => {
 
   test("concurrent spending can't overdraw", async () => {
     const id = await newPlayer();
-    await setMoney(id, config.businessCosts[0] * 2);
+    // Exactly enough for two: the second one costs 5% more.
+    await setMoney(id, businessBuildCost(0) + businessBuildCost(1));
     await go(id, near(0.1));
     const cells = cellsInRadius(cellOf(near(0.1)), 1).slice(0, 6);
     const tries = cells.map((c) => inTx((tx, fx) => buildBusiness(tx, fx, id, cellCenter(c))));

@@ -19,8 +19,8 @@ export const CAVE = {
 	minGapM: 500,
 	/** Units a new cave holds. */
 	reserve: 20_000,
-	/** Units dug per minute while owned (the cave booster speeds it up). */
-	perMinute: 100,
+	/** Units dug per minute while owned (the cave booster speeds it up). Was 100 before the 2026-12-14 rebalance. */
+	perMinute: 20,
 	/** Money to claim one. */
 	claimCost: 5_000,
 	/** Caves one player can hold at once. */

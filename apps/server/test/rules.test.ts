@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { areaOf, cellOf, cellsInRadius, cellOutlines, cellsAlong, wallDetourM, areasForView, inPlayArea, isArea, MOSCOW, parsePlayAreas, truckFlies, truckRoute } from "@package/game";
+import { businessBuildCost, businessMoneyPerMinute, areaOf, cellOf, cellsInRadius, cellOutlines, cellsAlong, wallDetourM, areasForView, inPlayArea, isArea, MOSCOW, parsePlayAreas, truckFlies, truckRoute } from "@package/game";
 
 test("a city-sized view maps to a few dozen live-update areas", () => {
   const view = { minLat: 42.82, minLng: 74.52, maxLat: 42.92, maxLng: 74.66 };
@@ -128,4 +128,15 @@ describe("walls on the way", () => {
     const c = cellOf({ lat: 55.75, lng: 37.6 });
     expect(cellOutlines(cellsInRadius(c, 1)).length).toBe(1);
   });
+});
+
+test("each business costs 5% more than the last, up to a safe cap", () => {
+  expect(businessBuildCost(0)).toBe(1000);
+  expect(businessBuildCost(1)).toBe(1050);
+  expect(businessBuildCost(50)).toBe(11467);
+  expect(businessBuildCost(5000)).toBe(1e15);
+});
+
+test("business income rises at every level", () => {
+  for (let l = 2; l <= 100; l++) expect(businessMoneyPerMinute(l)).toBeGreaterThan(businessMoneyPerMinute(l - 1));
 });

@@ -99,7 +99,9 @@ export async function place(
 
 export async function buildBusiness(tx: Tx, fx: Effects, playerId: string, at: Coords) {
   const p = await lockPlayer(tx, playerId);
-  const b = await place(tx, fx, p, at, businessBuildCost(), { kind: "business" }, { upgrade1: sample(resourcesOfLevel(1)).name });
+  // Each business costs 5% more than the last (the player row lock keeps the count steady).
+  const [{ n }] = await tx.select({ n: count() }).from(entity).where(and(eq(entity.ownerId, p.id), eq(entity.kind, "business")));
+  const b = await place(tx, fx, p, at, businessBuildCost(n), { kind: "business" }, { upgrade1: sample(resourcesOfLevel(1)).name });
   await giveExperience(tx, p, config.expForBusiness, fx);
   // Built in a ruin of 2021: the first one pays out its salvage.
   const salvage = await rebuildRuin(tx, p.id, b);
