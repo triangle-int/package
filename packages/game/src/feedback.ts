@@ -17,7 +17,7 @@ export const IDEA_STATUS_LABEL: Record<IdeaStatus, { emoji: string; en: string; 
 
 export const IDEA_TITLE_MIN = 6;
 export const IDEA_TITLE_MAX = 80;
-export const IDEA_BODY_MAX = 1000;
+export const IDEA_BODY_MAX = 5000;
 export const IDEA_COMMENT_MAX = 500;
 /** New ideas per player per day, so the board stays readable. */
 export const IDEAS_PER_DAY = 3;

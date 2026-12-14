@@ -171,6 +171,7 @@
 			<input id="idea-title" bind:value={title} maxlength={IDEA_TITLE_MAX} placeholder="Your idea, e.g. Trucks that carry two goods" autocomplete="off" disabled={!canPost} />
 			<label for="idea-body" class="hidden">Details</label>
 			<textarea id="idea-body" bind:value={body} maxlength={IDEA_BODY_MAX} rows="4" placeholder="Why it would make the game better (optional)" disabled={!canPost}></textarea>
+			{#if body.length > IDEA_BODY_MAX * 0.8}<small class="muted count">{body.length} / {IDEA_BODY_MAX}</small>{/if}
 			{#if similar.length}
 				<div class="similar">
 					<small class="muted">Already suggested? Vote for it instead:</small>
@@ -361,6 +362,9 @@
 		font-size: var(--t-lg);
 		line-height: 1.25;
 		overflow-wrap: anywhere;
+	}
+	.count {
+		align-self: flex-end;
 	}
 	.body {
 		margin: var(--s-3) 0 0;
