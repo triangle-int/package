@@ -85,3 +85,15 @@ describe("telegram stars", () => {
     expect(row!.telegramUserId).toBe(42);
   });
 });
+
+describe("idea posts in the team chat", () => {
+  test("a long idea is clipped to fit Telegram, escaping included", async () => {
+    const { ideaBodyForTelegram } = await import("../src/telegram/support");
+    expect(ideaBodyForTelegram("short <b>")).toBe("short &lt;b&gt;");
+    const long = "a&<".repeat(2000);
+    const out = ideaBodyForTelegram(long);
+    expect(out.length).toBeLessThan(3500);
+    expect(out).toContain("6000 characters in total");
+    expect(out).not.toMatch(/&(?!amp;|lt;|gt;)/);
+  });
+});

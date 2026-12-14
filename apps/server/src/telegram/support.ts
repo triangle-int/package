@@ -50,9 +50,27 @@ const keyboard = (id: number) => ({
   inline_keyboard: [STATUS_BUTTONS.slice(0, 3), STATUS_BUTTONS.slice(3)].map((row) => row.map((s) => ({ text: buttonLabel(s), callback_data: `idea:${id}:${s}` }))),
 });
 
+// Telegram caps a message at 4096 characters and post() cuts the raw HTML at 4000,
+// which could split a tag or an entity and fail the whole send. Ideas can be
+// longer than that, so clip the escaped body to a budget that leaves room for
+// the header and title.
+const IDEA_TG_BODY = 3300;
+
+export function ideaBodyForTelegram(body: string, budget = IDEA_TG_BODY): string {
+  if (esc(body).length <= budget) return esc(body);
+  let cut = 0;
+  for (let used = 0; cut < body.length; cut++) {
+    used += esc(body[cut]!).length;
+    if (used > budget) break;
+  }
+  // Don't leave half of an emoji (a lone surrogate) at the cut.
+  if (cut > 0 && /[\ud800-\udbff]/.test(body[cut - 1]!)) cut--;
+  return `${esc(body.slice(0, cut).trimEnd())}...\n<i>(cut, ${body.length} characters in total, read the rest in the game)</i>`;
+}
+
 export function staffIdeaPosted(i: { id: number; title: string; body: string; nickname: string; level: number }) {
   return post(
-    `💡 <b>New idea #${i.id}</b> from ${esc(i.nickname)} (level ${i.level + 1})\n\n<b>${esc(i.title)}</b>\n${esc(i.body)}\n\n↩️ Reply to post a team answer. Buttons set the status.`,
+    `💡 <b>New idea #${i.id}</b> from ${esc(i.nickname)} (level ${i.level + 1})\n\n<b>${esc(i.title)}</b>\n${ideaBodyForTelegram(i.body)}\n\n↩️ Reply to post a team answer. Buttons set the status.`,
     { reply_markup: keyboard(i.id) },
   ).catch((e) => {
     console.error("[support] idea post failed", e);
