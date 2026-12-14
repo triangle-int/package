@@ -43,8 +43,8 @@
 			path: 'business',
 			title: 'Business',
 			icon: 'business',
-			price: cost(businessBuildCost()),
-			note: 'Earns money every minute. Upgrade it with resources.',
+			price: cost(businessBuildCost(count('business'))),
+			note: `Earns money every minute. Upgrade it with resources. Each one costs 5% more than the last (you have ${count('business')}).`,
 			ok: true
 		},
 		{

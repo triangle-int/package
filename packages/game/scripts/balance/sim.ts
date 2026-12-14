@@ -6,7 +6,7 @@
 //
 // It is a model, not the server: one player, every business at a level is the same,
 // a session collects everything (satellites), caves are always free nearby.
-import { CAVE, addExperience, businessUpgradeExp, config, resources } from '../../src';
+import { CAVE, addExperience, businessBuildCost, businessUpgradeExp, config, resources } from '../../src';
 
 export type Variant = {
 	name: string;
@@ -36,8 +36,8 @@ const base = (g: number, tier: number) => 100 + g * tier * 25;
 const tierOf = (level: number) => Math.min(8, Math.floor(level / config.businessLevelsPerResource) + 1);
 
 export const baseline: Variant = {
-	name: 'today',
-	buildCost: () => config.businessCosts[0],
+	name: 'current',
+	buildCost: (owned) => businessBuildCost(owned),
 	maxBusinesses: () => Infinity,
 	income: (l) => config.businessMoneyPerMinute[l - 1],
 	upgradeUnits: (l) => config.businessCosts[l],
@@ -48,8 +48,8 @@ export const baseline: Variant = {
 	caveReserve: CAVE.reserve,
 	caveClaim: CAVE.claimCost,
 	maxCaves: CAVE.maxPerPlayer,
-	// Doggy after PR 161: 0.05 $/m for 50 units.
-	haulPerUnitM: 0.05 / 50
+	// Doggy: $ per metre per carrier, spread over its load.
+	haulPerUnitM: config.trucksCost[0] / config.truckCapacity[0]
 };
 
 export type Profile = { name: string; hours: number[]; actionsPerSession: number };

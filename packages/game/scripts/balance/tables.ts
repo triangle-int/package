@@ -11,7 +11,6 @@ for (let t = 1; t <= 8; t++) {
 }
 
 const costs = [...config.trucksCost];
-costs[0] = 0.05; // doggy after PR 161
 console.log('\nDelivery, $ per unit (and % of a tier 1 good at State sell) for 100 units');
 for (const km of [1, 3, 10, 20]) {
 	const row = [0, 1, 2].map((type) => {

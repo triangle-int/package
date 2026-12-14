@@ -62,7 +62,13 @@ export const canBuildSatellite = (businesses: number, satellites: number) =>
 
 // ---- Businesses -------------------------------------------------------------
 
-export const businessBuildCost = () => config.businessCosts[0];
+/** Each business costs this much more than the one before it (5%), so building wide has a limit. */
+export const BUSINESS_PRICE_GROWTH = 1.05;
+/** Highest build price, so huge counts stay a safe integer. */
+const BUSINESS_PRICE_MAX = 1e15;
+/** Money to build a business when you already own `owned` of them: $1,000, then 5% more for each. */
+export const businessBuildCost = (owned = 0) =>
+	Math.min(BUSINESS_PRICE_MAX, Math.round(config.businessCosts[0] * BUSINESS_PRICE_GROWTH ** Math.max(0, owned)));
 export const businessMaxLevel = config.businessCosts.length;
 /** Resources needed to upgrade a business from `level` to `level + 1`. */
 export const businessUpgradeResources = (level: number) => config.businessCosts[level];
